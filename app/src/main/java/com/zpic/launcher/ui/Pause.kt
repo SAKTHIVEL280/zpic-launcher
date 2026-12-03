@@ -1,5 +1,8 @@
 package com.zpic.launcher.ui
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
@@ -50,7 +53,9 @@ fun PauseOverlay(label: String, seconds: Int, opensToday: Int, onOpen: () -> Uni
         0f, 1f, infiniteRepeatable(tween(2600), RepeatMode.Reverse), label = "b",
     )
     Column(
-        Modifier.fillMaxSize().graphicsLayer { alpha = appear.value.coerceIn(0f, 1f) }.background(colors.surface).padding(32.dp),
+        // Takes every touch on it, so a tap on its blank space can't open whatever is underneath.
+        Modifier.fillMaxSize().graphicsLayer { alpha = appear.value.coerceIn(0f, 1f) }.background(colors.surface)
+            .pointerInput(Unit) { detectTapGestures { } }.padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

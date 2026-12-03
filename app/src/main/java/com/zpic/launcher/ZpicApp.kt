@@ -3,9 +3,12 @@ package com.zpic.launcher
 import android.app.Application
 import com.zpic.launcher.ui.ZpicWidgetHost
 import com.zpic.launcher.data.AppRepository
+import com.zpic.launcher.data.HomeArrangement
+import com.zpic.launcher.data.WidgetBindings
 import com.zpic.launcher.data.SettingsRepo
 import com.zpic.launcher.icons.IconEngine
 import com.zpic.launcher.system.WallpaperController
+import com.zpic.launcher.system.WallpaperState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,5 +21,9 @@ class ZpicApp : Application() {
     val wallpaper by lazy {
         WallpaperController(this, { seed -> settings.update { it.copy(wallpaperSeed = seed) } }, { luma -> settings.update { it.copy(wallLuma = luma) } })
     }
+    /** The wallpaper on screen, watched once for every screen that needs it. */
+    val wallpaperState by lazy { WallpaperState(this, wallpaper, scope) }
     val widgetHost by lazy { ZpicWidgetHost(this) }
+    /** Every change to the home screen goes through this. */
+    val home by lazy { HomeArrangement(settings, WidgetBindings { id -> runCatching { widgetHost.deleteAppWidgetId(id) } }) }
 }

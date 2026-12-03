@@ -3,6 +3,8 @@ package com.zpic.launcher.ui
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.graphics.drawscope.scale
 import com.zpic.launcher.system.inkFor
+import com.zpic.launcher.system.measured
+import com.zpic.launcher.system.protection
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.Image
 import androidx.core.view.drawToBitmap
@@ -14,8 +16,9 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.FitScreen
+import com.zpic.launcher.data.fitToAspect
 import com.zpic.launcher.data.SpanLimits
-import com.zpic.launcher.data.fullWidth
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
@@ -116,6 +119,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -146,6 +151,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.zpic.launcher.R
 import com.zpic.launcher.ZpicApp
 import com.zpic.launcher.data.AppEntry
 import com.zpic.launcher.data.ClockStyle
@@ -153,15 +159,12 @@ import com.zpic.launcher.data.HomeAlign
 import com.zpic.launcher.data.HomeCell
 import com.zpic.launcher.data.HomeKind
 import com.zpic.launcher.data.Settings
-import com.zpic.launcher.data.addApps
-import com.zpic.launcher.data.addFolder
+import com.zpic.launcher.data.appSpanX
+import com.zpic.launcher.data.appSpanY
 import com.zpic.launcher.data.drop
 import com.zpic.launcher.data.gridOf
 import com.zpic.launcher.data.label
-import com.zpic.launcher.data.removePage
 import com.zpic.launcher.data.resizedCell
-import com.zpic.launcher.data.unstack
-import com.zpic.launcher.data.withoutFromFolder
 import com.zpic.launcher.icons.IconColors
 import com.zpic.launcher.system.SystemActions
 import com.zpic.launcher.system.WaitingApp
@@ -170,6 +173,10 @@ import kotlinx.coroutines.launch
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** Whether a placed widget can be set up again: it says so itself, and needs a setup screen. */
+internal fun canReconfigure(info: AppWidgetProviderInfo?): Boolean =
+    info?.configure != null && info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE != 0
+
 /** A widget host whose views report a long press, so a widget can be picked up like anything else. */
 class ZpicWidgetHost(context: Context) : AppWidgetHost(context, 2048) {
     var onLongPress: ((Int) -> Unit)? = null
@@ -177,28 +184,65 @@ class ZpicWidgetHost(context: Context) : AppWidgetHost(context, 2048) {
         ZpicWidgetView(context) { onLongPress?.invoke(appWidgetId) }
 }
 
+// Made only in code, by the widget host, never inflated from a layout.
+@android.annotation.SuppressLint("ViewConstructor")
 private class ZpicWidgetView(context: Context, private val onHold: () -> Unit) : AppWidgetHostView(context) {
     private val main = Handler(Looper.getMainLooper())
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f; private var downY = 0f; private var held = false
     private val hold = Runnable { held = true; parent?.requestDisallowInterceptTouchEvent(true); onHold() }
 
-    override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+    private fun track(e: MotionEvent) {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { held = false; downX = e.x; downY = e.y; main.postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong()) }
+            MotionEvent.ACTION_DOWN -> {
+                held = false; downX = e.x; downY = e.y
+                main.removeCallbacks(hold)
+                main.postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
+            }
             MotionEvent.ACTION_MOVE -> if (kotlin.math.hypot(e.x - downX, e.y - downY) > slop) main.removeCallbacks(hold)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> main.removeCallbacks(hold)
         }
+    }
+
+    /** Sees every event while one of the widget's own views handles the touch. */
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+        track(e)
         return held
+    }
+
+    /**
+     * Sees every event when no view inside the widget wanted the touch. Claiming it keeps the rest of the
+     * gesture coming, including the lift: without that, a plain tap on an empty part of a widget never
+     * cancelled the hold timer and turned into a long press. Drags still reach the home screen, as Compose
+     * passes movement on to it.
+     */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        track(e)
+        super.onTouchEvent(e)
+        return true
+    }
+
+    override fun onDetachedFromWindow() {
+        main.removeCallbacks(hold)
+        super.onDetachedFromWindow()
     }
 }
 
 /** Scales its child to fill the space, so resizing changes the content and not just the frame around it. */
 @Composable
-fun FitBox(maxScale: Float = 6f, modifier: Modifier = Modifier, alignX: Float = 0f, alignY: Float = .5f, content: @Composable () -> Unit) {
+fun FitBox(
+    modifier: Modifier = Modifier, maxScale: Float = 6f, alignX: Float = 0f, alignY: Float = .5f,
+    /** Told the content's own size in px, so arrange mode can resize the item in its shape. */
+    onNatural: ((Int, Int) -> Unit)? = null,
+    /** Lay text out at the box's width, so it wraps onto more lines instead of shrinking to fit one. */
+    wrap: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     Layout(content, modifier) { measurables, c ->
         // An empty shelf draws nothing, and that has to be a valid state.
-        val p = measurables.firstOrNull()?.measure(Constraints()) ?: return@Layout layout(c.maxWidth, c.maxHeight) {}
+        val p = measurables.firstOrNull()?.measure(if (wrap) Constraints(maxWidth = c.maxWidth) else Constraints()) ?: return@Layout layout(c.maxWidth, c.maxHeight) {}
+        onNatural?.invoke(p.width, p.height)
         val scale = min(min(c.maxWidth.toFloat() / p.width.coerceAtLeast(1), c.maxHeight.toFloat() / p.height.coerceAtLeast(1)), maxScale)
         layout(c.maxWidth, c.maxHeight) {
             val x = ((c.maxWidth - p.width * scale) * alignX).toInt()
@@ -217,7 +261,16 @@ class HomeEditor {
     var resizing by mutableStateOf<HomeCell?>(null)
     /** The page's real size in px, unaffected by the arrange zoom. */
     var pageSize by mutableStateOf(androidx.compose.ui.unit.IntSize.Zero)
-    var dragPage by mutableStateOf(0)
+    var dragPage by androidx.compose.runtime.mutableIntStateOf(0)
+    /** Where in the dragged item the finger is, so edge paging follows the finger rather than the item's middle. */
+    var grabX by androidx.compose.runtime.mutableFloatStateOf(0f)
+    /** Each scaled item's content size in px, as last laid out. Not state: it's only read when resizing starts. */
+    val natural = HashMap<String, Pair<Int, Int>>()
+
+    /** The width-to-height ratio, in cells, that an item's content keeps; 0 if unknown. */
+    fun aspect(id: String, cellW: Float, cellH: Float): Float =
+        natural[id]?.let { (w, h) -> if (w <= 0 || h <= 0 || cellW <= 0f) 0f else (w.toFloat() / h) * (cellH / cellW) } ?: 0f
+
     fun open(id: String? = null) { editing = true; selected = id }
     fun close() { editing = false; selected = null; dragged = null; resizing = null }
 }
@@ -248,7 +301,9 @@ internal fun widgetSnapshot(id: Int): ImageBitmap? = liveWidgets[id]?.get()
 private fun OneWidget(id: Int, box: DpSize) {
     val context = LocalContext.current
     val app = context.applicationContext as ZpicApp
-    val info = remember(id) { AppWidgetManager.getInstance(context).getAppWidgetInfo(id) }
+    // Read again whenever apps change: a widget whose app was mid-update when this first ran comes back by itself.
+    val installed by app.apps.apps.collectAsState()
+    val info = remember(id, installed) { AppWidgetManager.getInstance(context).getAppWidgetInfo(id) }
     if (info == null) {
         Box(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), Alignment.Center) {
             Text("Widget unavailable", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
@@ -263,11 +318,16 @@ private fun OneWidget(id: Int, box: DpSize) {
             }
         },
         update = { view ->
-            view.setPadding(0, 0, 0, 0)
-            // Android 12+ widgets pick their layout from this exact size. The old min/max form makes many of
-            // them choose a smaller layout and leave empty space inside their cell.
-            if (Build.VERSION.SDK_INT >= 31) view.updateAppWidgetSize(Bundle(), listOf(SizeF(box.width.value, box.height.value)))
-            else { val w = box.width.value.toInt(); val h = box.height.value.toInt(); view.updateAppWidgetSize(Bundle(), w, h, w, h) }
+            // The widget host's own padding is left alone: widgets made before Android 12 count on that margin, and
+            // without it they sit flush against their neighbours. Newer widgets get none and draw their own edges.
+            // Each size sent wakes the widget's app to lay itself out again, so only a real change is sent.
+            if (view.getTag(R.id.widget_size) != box) {
+                view.setTag(R.id.widget_size, box)
+                // Android 12+ widgets pick their layout from this exact size. The old min/max form makes many of
+                // them choose a smaller layout and leave empty space inside their cell.
+                if (Build.VERSION.SDK_INT >= 31) view.updateAppWidgetSize(Bundle(), listOf(SizeF(box.width.value, box.height.value)))
+                else { val w = box.width.value.toInt(); val h = box.height.value.toInt(); @Suppress("DEPRECATION") view.updateAppWidgetSize(Bundle(), w, h, w, h) }
+            }
         },
         // No clip or frame of our own: widgets draw their own shape and background, exactly as their app designed them.
         modifier = Modifier.fillMaxSize(),
@@ -402,36 +462,59 @@ private fun FolderTile(cell: HomeCell, apps: List<AppEntry>, s: Settings, ink: C
 private fun CellContent(
     cell: HomeCell, box: DpSize, apps: List<AppEntry>, s: Settings, dots: Set<String>, waiting: List<Pair<AppEntry, WaitingApp>>, ink: Color,
     colors: IconColors, resumeTick: Int, icon: Int, onLaunch: Launch, onMenu: (AppEntry) -> Unit, onFolder: (HomeCell) -> Unit,
+    onNatural: ((Int, Int) -> Unit)? = null,
 ) {
     val editing = LocalHomeEditing.current
     when (cell.kind) {
         HomeKind.Clock -> {
             // A wide cell reads better on one line, so the clock reflows instead of floating in space.
+            // The clock re-lays itself out for its frame: stacked in a tall one, on one line in a wide one, so
+            // stretching either edge makes the digits bigger instead of leaving empty space beside them.
             val wide = box.width > box.height * 1.4f
+            val tall = box.height > box.width * 1.1f
             val face = when {
                 wide && s.clock == ClockStyle.Stacked -> s.copy(clock = ClockStyle.Inline)
+                tall && s.clock == ClockStyle.Inline -> s.copy(clock = ClockStyle.Stacked)
                 wide && s.clock == ClockStyle.Analog -> s.copy(showDate = false, showAlarm = false, showBattery = false)
                 else -> s
             }
-            FitBox(alignX = alignOf(s.clockAlignment())) { ClockFace(face, ink, resumeTick, s.clockAlignment().horizontal()) }
+            FitBox(alignX = alignOf(s.clockAlignment()), onNatural = onNatural) { ClockFace(face, ink, resumeTick, s.clockAlignment().horizontal()) }
         }
-        HomeKind.Intention -> if (s.intention.isNotBlank()) FitBox(2f, alignX = alignOf(s.align)) { Intention(s, ink) }
+        HomeKind.Intention -> if (s.intention.isNotBlank()) FitBox(maxScale = 2f, alignX = alignOf(s.align), wrap = true) { Intention(s, ink) }
         else if (editing) Text("Today's intention", color = ink.copy(alpha = .7f), fontSize = 13.sp)
         HomeKind.Pins -> PinnedApps(apps, s, dots, ink, colors, box, onLaunch)
         HomeKind.Widget -> WidgetCell(cell, box)
         HomeKind.App -> apps.firstOrNull { it.key == cell.app }?.let { a ->
             SingleApp(a, s, s.dots && a.packageName in dots, ink, colors, icon, onLaunch, s.appDouble[a.key]?.let { k -> apps.firstOrNull { it.key == k } })
         }
-        HomeKind.Media, HomeKind.Battery, HomeKind.Calendar -> BuiltInWidget(cell, box, ink, s)
+        HomeKind.Media, HomeKind.Battery, HomeKind.Calendar -> BuiltInWidget(cell, box, ink, s, resumeTick = resumeTick)
         HomeKind.Folder -> FolderTile(cell, apps, s, ink, colors, icon) { onFolder(cell) }
         HomeKind.Shelf -> {
             // A wide cell gets a row; the alignment runs along whichever way the shelf grows.
             val horizontal = box.width > box.height
             val along = alignOf(s.shelfAlign)
-            FitBox(2f, alignX = if (horizontal) along else .5f, alignY = if (horizontal) .5f else along) { NotificationShelf(waiting, s, colors, horizontal, onLaunch) }
+            FitBox(maxScale = 2f, alignX = if (horizontal) along else .5f, alignY = if (horizontal) .5f else along) { NotificationShelf(waiting, s, colors, horizontal, onLaunch) }
         }
     }
 }
+
+/**
+ * The smallest a built-in widget can be and still draw everything in it, in app-sized units of the grid: a music
+ * card needs room for its art and controls, a bar player one row, a month view two rows of weeks.
+ */
+internal fun builtInMinimum(cell: HomeCell, cols: Int, rows: Int): Pair<Int, Int> {
+    val ax = appSpanX(cols); val ay = appSpanY(rows)
+    val (w, h) = when (cell.kind) {
+        HomeKind.Media -> when (cell.musicStyle()) { MusicStyle.Bar -> 3 to 1; MusicStyle.Minimal -> 2 to 1; else -> 2 to 2 }
+        HomeKind.Battery -> if (cell.batteryStyle() == BatteryStyle.Bar) 2 to 1 else 1 to 1
+        HomeKind.Calendar -> when (cell.dateStyle()) { DateStyle.Agenda -> 2 to 1; else -> 2 to 2 }
+        else -> 1 to 1
+    }
+    return (ax * w).coerceAtMost(cols) to (ay * h).coerceAtMost(rows)
+}
+
+/** Items whose content scales to fill its frame, so their frame should keep the content's shape. */
+internal val HomeKind.scalesToFit get() = this == HomeKind.Clock
 
 internal fun alignOf(a: HomeAlign) = when (a) {
     HomeAlign.Start -> 0f
@@ -440,8 +523,8 @@ internal fun alignOf(a: HomeAlign) = when (a) {
 }
 
 
-/** Edges a selected item can be pulled from: left, right, top, bottom. One axis at a time, like the system launcher. */
-private val edges = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
+/** Handles a selected item can be pulled by: the four edges (one axis each), then the four corners (both). */
+private val edges = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1, -1 to -1, 1 to -1, -1 to 1, 1 to 1)
 
 /**
  * The selection's resize handles, drawn over the whole page so they're never clipped by the item.
@@ -468,17 +551,22 @@ private fun ResizeFrame(
         // Kept a finger's width inside the page, so a handle at the edge is still fully grabbable.
         return Offset(x.coerceIn(inset, (pageW - inset).coerceAtLeast(inset)), y.coerceIn(inset, (pageH - inset).coerceAtLeast(inset)))
     }
-    edges.filter { (sx, _) -> if (sx != 0) limits.canX else limits.canY }.forEach { (sx, sy) ->
+    // Edges stretch one way; corners resize both, and keep a clock's shape while doing it.
+    edges.filter { (sx, sy) -> (sx == 0 || limits.canX) && (sy == 0 || limits.canY) }.forEach { (sx, sy) ->
         // The visible handle sits on the real edge; only its grab area is pulled inside the page.
         val knob = anchor(shown, sx, sy, inset = with(density) { 6.dp.toPx() })
-        val vertical = sx != 0
+        val vertical = sx != 0 && sy == 0
+        val corner = sx != 0 && sy != 0
         Box(Modifier.offset { IntOffset((knob.x - half).roundToInt(), (knob.y - half).roundToInt()) }.size(48.dp), Alignment.Center) {
             Box(
-                Modifier.size(if (vertical) 10.dp else 40.dp, if (vertical) 40.dp else 10.dp)
+                Modifier.size(if (corner) 16.dp else if (vertical) 10.dp else 40.dp, if (corner) 16.dp else if (vertical) 40.dp else 10.dp)
                     .shadow(3.dp, CircleShape).clip(CircleShape).background(Color.White).border(2.dp, scheme.primary, CircleShape),
             )
         }
-        val grab = anchor(saved, sx, sy)
+        // On a small item the four grab areas would cover all of it, leaving nothing to move it by; there they sit
+        // mostly outside the edge instead.
+        val small = corner || (if (sx != 0) saved.spanX * cw < half * 4 else saved.spanY * ch < half * 4)
+        val grab = anchor(saved, sx, sy).let { if (small) Offset(it.x + sx * half * .9f, it.y + sy * half * .9f) else it }
         Box(
             Modifier.offset { IntOffset((grab.x - half).roundToInt(), (grab.y - half).roundToInt()) }.size(48.dp)
                 .pointerInput(saved.id, sx, sy, cw, ch) {
@@ -491,7 +579,13 @@ private fun ResizeFrame(
                     ) { change, delta ->
                         change.consume()
                         dx += delta.x; dy += delta.y
-                        val next = resizedCell(latestItems, base, (dx / cw).roundToInt(), (dy / ch).roundToInt(), sx, sy, cols, rows, latestLimits)
+                        var tx = (dx / cw).roundToInt(); var ty = (dy / ch).roundToInt()
+                        var next = resizedCell(latestItems, base, tx, ty, sx, sy, cols, rows, latestLimits)
+                        // A fast pull past what fits lands on the largest size that does, rather than being ignored.
+                        while (next == null && (tx != 0 || ty != 0)) {
+                            tx -= Integer.signum(tx); ty -= Integer.signum(ty)
+                            next = resizedCell(latestItems, base, tx, ty, sx, sy, cols, rows, latestLimits)
+                        }
                         if (next != null && next != editor.resizing) { haptics?.tick(); editor.resizing = next }
                     }
                 },
@@ -505,7 +599,7 @@ private fun ResizeFrame(
         val x = (shown.col + shown.spanX / 2f) * cw - pageW / 2
         Box(Modifier.fillMaxWidth().offset { IntOffset(x.roundToInt(), y.roundToInt()) }, Alignment.TopCenter) {
             Surface(shape = CircleShape, color = scheme.inverseSurface, shadowElevation = 6.dp) {
-                Text("${shown.spanX} × ${shown.spanY}", Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = scheme.inverseOnSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(spanLabel(shown.spanX, shown.spanY), Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = scheme.inverseOnSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -548,8 +642,10 @@ private fun PageCanvas(
         val live = editor.dragged
         // Grid guides only while something is moving or resizing. At rest they were just noise over the wallpaper.
         val guiding = editor.editing && (live != null || editor.resizing != null)
-        val guide by animateFloatAsState(if (guiding) 1f else 0f, motion.effects(), label = "guides")
-        if (guide > 0f) Canvas(Modifier.fillMaxSize()) {
+        val guideState = animateFloatAsState(if (guiding) 1f else 0f, motion.effects(), label = "guides")
+        Canvas(Modifier.fillMaxSize()) {
+            val guide = guideState.value
+            if (guide <= 0f) return@Canvas
             val dot = Color.White.copy(alpha = .5f * guide)
             for (c in 1 until s.homeColumns) for (r in 1 until s.homeRows) drawCircle(dot, 1.5.dp.toPx(), Offset(c * cwPx, r * chPx))
         }
@@ -565,6 +661,8 @@ private fun PageCanvas(
             Box(Modifier.offset { at }.size(cw * live.spanX, ch * live.spanY).padding(4.dp).clip(RoundedCornerShape(20.dp)).background(scheme.primaryContainer.copy(alpha = .4f)))
         }
         items.filter { it.page == page }.forEach { base ->
+        // Keyed by id: when an item before it goes, each one keeps its own state, and a widget keeps its live view.
+        key(base.id) {
             val cell = if (editor.resizing?.id == base.id) editor.resizing!! else base
             val selected = editor.selected == base.id
             val isDragged = live?.id == base.id
@@ -576,16 +674,16 @@ private fun PageCanvas(
                 Modifier.offset { at }.size(size)
                     .graphicsLayer { alpha = if (isDragged) 0f else 1f }
                     .then(
-                        if (s.lockLayout) Modifier else Modifier.pointerInput(base.id) {
+                        if (s.lockLayout) Modifier else Modifier.pointerInput(base.id, cwPx, chPx) {
                             var moved = false
                             var mine = false
                             detectDragGesturesAfterLongPress(
-                                onDragStart = {
+                                onDragStart = { at ->
                                     // Already arranging: the overlay owns this touch, and two owners would double every move.
                                     mine = !editor.editing
                                     if (!mine) return@detectDragGesturesAfterLongPress
                                     haptics?.longPress(); moved = false
-                                    editor.open(grabbed.id); editor.dragged = grabbed; editor.dragOffset = Offset.Zero; editor.dragPage = grabbed.page
+                                    editor.open(grabbed.id); editor.dragged = grabbed; editor.dragOffset = Offset.Zero; editor.dragPage = grabbed.page; editor.grabX = at.x
                                 },
                                 onDragEnd = {
                                     if (!mine) return@detectDragGesturesAfterLongPress
@@ -613,8 +711,10 @@ private fun PageCanvas(
                 val onWallpaper = !empty && (cell.kind in setOf(HomeKind.Clock, HomeKind.Pins, HomeKind.Intention) || (cell.kind.isBuiltInWidget && cell.currentLook() == WidgetLook.Clear))
                 val region = if (onWallpaper) LocalInkAt.current(Rect(at.x.toFloat(), at.y.toFloat(), at.x + cell.spanX * cwPx, at.y + cell.spanY * chPx)) else null
                 val itemInk = region?.ink ?: ink
-                val protect by animateFloatAsState(region?.protect ?: 0f, motion.effects(), label = "protect")
-                if (protect > .02f) Canvas(Modifier.matchParentSize()) {
+                val protectState = animateFloatAsState(region?.protect ?: 0f, motion.effects(), label = "protect")
+                Canvas(Modifier.matchParentSize()) {
+                    val protect = protectState.value
+                    if (protect <= .02f) return@Canvas
                     val shade = if (itemInk == Color.White) Color.Black else Color.White
                     val a = .42f * protect
                     val area = this.size
@@ -623,7 +723,7 @@ private fun PageCanvas(
                     }
                 }
                 Box(Modifier.padding(horizontal = pad.width, vertical = pad.height)) {
-                    CellContent(cell, DpSize(size.width - pad.width * 2, size.height - pad.height * 2), apps, s, dots, waiting, itemInk, colors, resumeTick, homeIconSize(s, cell.spanX, cell.spanY, cw, ch), onLaunch, onMenu, onFolder)
+                    CellContent(cell, DpSize(size.width - pad.width * 2, size.height - pad.height * 2), apps, s, dots, waiting, itemInk, colors, resumeTick, homeIconSize(s, cell.spanX, cell.spanY, cw, ch), onLaunch, onMenu, onFolder) { w, h -> editor.natural[cell.id] = w to h }
                 }
                 if (editor.editing) {
                     // Launcher items show their bounds while arranging, so empty or quiet ones can still be found.
@@ -642,7 +742,7 @@ private fun PageCanvas(
                             .pointerInput(base.id) { detectTapGestures { haptics?.tick(); editor.selected = if (editor.selected == base.id) null else base.id } }
                             .pointerInput(base.id, cwPx, chPx, s.lockLayout) {
                                 if (!s.lockLayout) detectDragGestures(
-                                    onDragStart = { editor.selected = grabbed.id; editor.dragged = grabbed; editor.dragOffset = Offset.Zero; editor.dragPage = grabbed.page; haptics?.tick() },
+                                    onDragStart = { at -> editor.selected = grabbed.id; editor.dragged = grabbed; editor.dragOffset = Offset.Zero; editor.dragPage = grabbed.page; editor.grabX = at.x; haptics?.tick() },
                                     onDragEnd = {
                                         val d = editor.dragged
                                         if (d != null) onDrop(d.copy(page = editor.dragPage, col = ((d.col * cwPx + editor.dragOffset.x) / cwPx).roundToInt(), row = ((d.row * chPx + editor.dragOffset.y) / chPx).roundToInt()))
@@ -654,22 +754,41 @@ private fun PageCanvas(
                     )
                 }
             }
+                }
         }
         // The action pill sits by the item, above it unless it's at the top of the page.
         val sel = items.firstOrNull { it.id == editor.selected && it.page == page }
         if (sel != null && live == null && editor.editing && sel.resizable && !s.lockLayout) {
-            val limits = remember(sel.id, sel.widgetId, cwPx, chPx, s.homeColumns, s.homeRows) {
-                if (sel.kind != HomeKind.Widget) SpanLimits()
-                else widgetLimits(AppWidgetManager.getInstance(context).getAppWidgetInfo(sel.widgetId), cwPx, chPx, s.homeColumns, s.homeRows)
+            val limits = remember(sel.id, sel.widgetId, sel.spanX, sel.spanY, cwPx, chPx, s.homeColumns, s.homeRows) {
+                // Content that scales to fit its frame resizes in its own shape; anything that lays itself out is free.
+                if (sel.kind.scalesToFit) SpanLimits(aspect = editor.aspect(sel.id, cwPx, chPx))
+                else if (sel.kind.isBuiltInWidget) builtInMinimum(sel, s.homeColumns, s.homeRows).let { (x, y) -> SpanLimits(minX = x, minY = y) }
+                else if (sel.kind != HomeKind.Widget) SpanLimits()
+                else widgetLimits(AppWidgetManager.getInstance(context).getAppWidgetInfo(sel.widgetId)?.spec(), cwPx, chPx, s.homeColumns, s.homeRows, sel)
             }
             ResizeFrame(sel, items, cwPx, chPx, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), s.homeColumns, s.homeRows, limits, editor, onCommit)
         }
         // Hidden while resizing, so it never sits on top of the edge being dragged.
         if (sel != null && live == null && editor.resizing == null) {
-            val above = sel.row > 0
             // Room for the pill plus the frame's edge handle between it and the item.
             val pill = with(density) { 68.dp.toPx() }
-            val y = (if (above) (sel.row * chPx) - pill else (sel.row + sel.spanY) * chPx + with(density) { 28.dp.toPx() }).coerceIn(0f, (constraints.maxHeight - pill).coerceAtLeast(0f))
+            val band = with(density) { 48.dp.toPx() }
+            val maxY = (constraints.maxHeight - pill).coerceAtLeast(0f)
+            val top = sel.row * chPx; val bottom = (sel.row + sel.spanY) * chPx
+            // How much of the other items a pill at y would cover, by area: the pill takes the clearer side.
+            fun covers(y: Float): Float = items.filter { it.page == page && it.id != sel.id }.sumOf { o ->
+                val overlap = (minOf(y + band, (o.row + o.spanY) * chPx) - maxOf(y, o.row * chPx)).coerceAtLeast(0f)
+                (overlap * o.spanX * cwPx).toDouble()
+            }.toFloat()
+            val aboveY = (top - pill).coerceIn(0f, maxY)
+            val belowY = (bottom + with(density) { 28.dp.toPx() }).coerceIn(0f, maxY)
+            val candidates = buildList {
+                if (sel.row > 0) add(aboveY)
+                add(belowY)
+                // Both sides crowded: over the item's own top edge, covering only itself.
+                if (bottom - top > pill * 2) add((top + with(density) { 28.dp.toPx() }).coerceIn(0f, maxY))
+            }
+            val y = candidates.minBy { covers(it) }
             Box(Modifier.fillMaxWidth().offset { IntOffset(0, y.roundToInt()) }, Alignment.Center) { ContextPill(pillFor(sel)) }
         }
     }
@@ -733,6 +852,8 @@ internal fun FolderPopup(cell: HomeCell, apps: List<AppEntry>, s: Settings, colo
         ) {
             Column(Modifier.padding(20.dp)) {
                 Text(cell.title, Modifier.fillMaxWidth().clickable { renaming = true }.padding(bottom = 16.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
+                // However many apps it holds, the folder stays on screen and scrolls.
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 inside.chunked(4).forEach { row ->
                     Row(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                         row.forEach { a ->
@@ -749,7 +870,8 @@ internal fun FolderPopup(cell: HomeCell, apps: List<AppEntry>, s: Settings, colo
                         repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
-                Text("Hold an app to take it out", fontSize = 12.sp, color = scheme.onSurfaceVariant)
+                }
+                Text("Hold an app to take it out", Modifier.padding(top = 4.dp), fontSize = 12.sp, color = scheme.onSurfaceVariant)
             }
         }
     }
@@ -778,14 +900,14 @@ fun HomePages(
     val context = LocalContext.current
     val app = context.applicationContext as ZpicApp
     val repo = app.settings
+    val arrangement = app.home
     val motion = LocalMotion.current
     val haptics = LocalHaptics.current
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val items = remember(s.grid, s.widgetId, s.homeColumns, s.homeRows) { gridOf(s) }
-    val pages = (items.maxOfOrNull { it.page + 1 } ?: 1).coerceAtLeast(s.homePages)
+    val pages = remember(s.grid, s.widgetId, s.homeColumns, s.homeRows, s.homePages) { arrangement.pageCount(s) }
     val pager = rememberPagerState(initialPage = s.homeMain.coerceIn(0, pages - 1)) { pages }
-    fun save(next: List<HomeCell>) = repo.update { it.copy(grid = next) }
     LaunchedEffect(modePage) { if (modePage in 0 until pages) pager.animateScrollToPage(modePage, animationSpec = motion.settle()) }
     LaunchedEffect(home) { if (home > 0) pager.animateScrollToPage(s.homeMain.coerceIn(0, pages - 1), animationSpec = motion.settle()) }
     BackHandler(editor.editing) { editor.close() }
@@ -796,19 +918,21 @@ fun HomePages(
     var dockSheet by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<HomeCell?>(null) }
     var styling by remember { mutableStateOf<HomeCell?>(null) }
-    var undo by remember { mutableStateOf<HomeCell?>(null) }
-    var undoTick by remember { mutableStateOf(0) }
-    val current = rememberUpdatedState(items)
+    // Home also closes anything open over the home screen, as the system launcher does.
+    LaunchedEffect(home) { if (home > 0) { folder = null; peeking = null; addSheet = false; dockSheet = false; renaming = null; styling = null } }
+    val undo by arrangement.undoable.collectAsState()
     val shown = remember(waiting, apps, s.shelfExcluded) {
         waiting.mapNotNull { w -> apps.firstOrNull { it.packageName == w.packageName && it.key !in s.shelfExcluded }?.let { it to w } }
     }
     // Arrange mode fits the page exactly between its top bar and bottom toolbar, measured on this screen,
     // so nothing at the bottom of the page ends up hidden (and stuck) under the toolbar on any phone shape.
-    val zoomT by animateFloatAsState(if (editor.editing) 1f else 0f, motion.settle(), label = "zoom")
+    // Animated values are read only in layer and draw blocks below, so animating them never re-runs the pages.
+    val zoomT = animateFloatAsState(if (editor.editing) 1f else 0f, motion.settle(), label = "zoom")
     var frame by remember { mutableStateOf(Rect.Zero) }
     var screen by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    val luma = measuredWallpaper(s.wallLuma)
-    val fallback = if (luma == null) unmeasuredProtection() * (1f - s.wallpaperDim * 2f).coerceAtLeast(0f) else 0f
+    val wallpaper = rememberWallpaper()
+    val luma = wallpaper.measured(s.wallLuma)
+    val fallback = if (luma == null) wallpaper.protection() * (1f - s.wallpaperDim * 2f).coerceAtLeast(0f) else 0f
     val inkAt: (Rect) -> com.zpic.launcher.system.RegionInk? = remember(luma, frame, screen, s.wallpaperDim, fallback, ink) {
         { r ->
             if (luma == null) com.zpic.launcher.system.RegionInk(ink, fallback).takeIf { fallback > 0f }
@@ -823,22 +947,15 @@ fun HomePages(
     val measured = frame.height > 0f && topBarBottom > 0f && room > 0f
     val fit = if (measured) (room / frame.height).coerceIn(.55f, .9f) else .8f
     val shiftY = if (measured) topBarBottom + gap + (room - frame.height * fit) / 2 - frame.top else frame.height * .1f
-    val zoom = 1f + (fit - 1f) * zoomT
+    val zoomAt = { 1f + (fit - 1f) * zoomT.value }
     var pageWidth by remember { mutableFloatStateOf(1f) }
     var pageRect by remember { mutableStateOf(Rect.Zero) }
 
-    fun remove(c: HomeCell) {
-        undo = c
-        undoTick++
-        save(current.value.filter { it.id != c.id })
-        editor.selected = null
-    }
-    // A removed widget's binding is only released once undo has passed.
-    LaunchedEffect(undoTick) {
+    // The undo window: once it passes without Undo, the removal is final (and a widget's binding is released).
+    LaunchedEffect(undo) {
         val c = undo ?: return@LaunchedEffect
         delay(5000)
-        if (c.kind == HomeKind.Widget) (c.stack + c.widgetId).forEach { app.widgetHost.deleteAppWidgetId(it) }
-        undo = null
+        arrangement.settle(c)
     }
     val pillFor = { c: HomeCell ->
         buildList<Triple<ImageVector, String, () -> Unit>> {
@@ -848,8 +965,8 @@ fun HomePages(
                 HomeKind.Intention -> add(Triple(Icons.Outlined.Edit, "Edit") { editor.close(); onSettingsPage("Home screen") })
                 HomeKind.Shelf -> add(Triple(Icons.Outlined.Tune, "Options") { editor.close(); onSettingsPage("Notifications") })
                 HomeKind.Widget -> {
-                    if (c.stack.isNotEmpty()) add(Triple(Icons.Outlined.Remove, "Unstack") { save(unstack(current.value, c.id, s.homeColumns, s.homeRows)) })
-                    if (AppWidgetManager.getInstance(context).getAppWidgetInfo(c.widgetId)?.configure != null) add(Triple(Icons.Outlined.Tune, "Setup") { onConfigure(c) })
+                    if (c.stack.isNotEmpty()) add(Triple(Icons.Outlined.Remove, "Unstack") { arrangement.unstack(c.id) })
+                    if (canReconfigure(AppWidgetManager.getInstance(context).getAppWidgetInfo(c.widgetId))) add(Triple(Icons.Outlined.Tune, "Setup") { onConfigure(c) })
                 }
                 HomeKind.Media, HomeKind.Battery, HomeKind.Calendar -> add(Triple(Icons.Outlined.Palette, "Style") { styling = c })
                 HomeKind.Folder -> add(Triple(Icons.Outlined.DriveFileRenameOutline, "Rename") { renaming = c })
@@ -860,21 +977,28 @@ fun HomePages(
                 val cw = pageWidth / s.homeColumns
                 val ch = editor.pageSize.height.toFloat().coerceAtLeast(1f) / s.homeRows
                 val canWiden = c.kind != HomeKind.Widget ||
-                    widgetLimits(AppWidgetManager.getInstance(context).getAppWidgetInfo(c.widgetId), cw, ch, s.homeColumns, s.homeRows).let { it.canX && it.maxX >= s.homeColumns }
-                if (canWiden) fullWidth(current.value, c, s.homeColumns)?.let { wide ->
-                    add(Triple(Icons.Outlined.SwapHoriz, "Full width") { haptics?.confirm(); save(current.value.map { if (it.id == c.id) wide else it }) })
-                }
+                    widgetLimits(AppWidgetManager.getInstance(context).getAppWidgetInfo(c.widgetId)?.spec(), cw, ch, s.homeColumns, s.homeRows, c).let { it.canX && it.maxX >= s.homeColumns }
+                if (c.kind.scalesToFit) {
+                    // Trims the empty space beside or under a clock, leaving the frame the shape of what's in it.
+                    fitToAspect(arrangement.items, c, editor.aspect(c.id, cw, ch), s.homeColumns, s.homeRows)?.let { fitted ->
+                        add(Triple(Icons.Outlined.FitScreen, "Fit") { haptics?.confirm(); arrangement.replace(fitted) })
+                    }
+                } else if (canWiden && arrangement.canWiden(c)) add(Triple(Icons.Outlined.SwapHoriz, "Full width") { haptics?.confirm(); arrangement.widen(c.id) })
             }
-            if (!s.lockLayout) add(Triple(Icons.Outlined.Delete, "Remove") { remove(c) })
+            if (!s.lockLayout) add(Triple(Icons.Outlined.Delete, "Remove") { arrangement.remove(c.id); editor.selected = null })
         }
     }
 
-    CompositionLocalProvider(LocalHomeEditing provides editor.editing, LocalInkAt provides inkAt, LocalShelfPeek provides { a: AppEntry -> haptics?.tick(); peeking = a.key }) {
+    // Remembered: a static local given a new value re-runs everything below it, and this one was new every time.
+    val peek = remember(haptics) { { a: AppEntry -> haptics?.tick(); peeking = a.key } }
+    CompositionLocalProvider(LocalHomeEditing provides editor.editing, LocalInkAt provides inkAt, LocalShelfPeek provides peek) {
         Box(modifier.fillMaxSize()) {
         // Everything but the page is dimmed, so the page reads as a card and its edges are obvious.
-        val dim by animateFloatAsState(if (editor.editing) .62f else 0f, motion.settle(), label = "dim")
-        if (dim > 0f) Canvas(Modifier.fillMaxSize()) {
-            val r = 28.dp.toPx() * zoom
+        val dimState = animateFloatAsState(if (editor.editing) .62f else 0f, motion.settle(), label = "dim")
+        Canvas(Modifier.fillMaxSize()) {
+            val dim = dimState.value
+            if (dim <= 0f) return@Canvas
+            val r = 28.dp.toPx() * zoomAt()
             val hole = Path().apply {
                 fillType = PathFillType.EvenOdd
                 addRect(Rect(0f, 0f, size.width, size.height))
@@ -886,7 +1010,7 @@ fun HomePages(
             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 4.dp)) {
                 BoxWithConstraints(
                     Modifier.fillMaxSize().onGloballyPositioned { frame = it.boundsInRoot(); screen = it.findRootCoordinates().size }
-                        .graphicsLayer { scaleX = zoom; scaleY = zoom; translationY = shiftY * zoomT; transformOrigin = TransformOrigin(.5f, 0f) }
+                        .graphicsLayer { val z = zoomAt(); scaleX = z; scaleY = z; translationY = shiftY * zoomT.value; transformOrigin = TransformOrigin(.5f, 0f) }
                         .onGloballyPositioned { pageRect = it.boundsInRoot() },
                 ) {
                     pageWidth = constraints.maxWidth.toFloat()
@@ -900,8 +1024,8 @@ fun HomePages(
                         ) {
                             PageCanvas(
                                 page, items, editor, apps, s, dots, shown, ink, iconColors, resumeTick, onLaunch, onMenu, { folder = it.id },
-                                onCommit = { c -> save(current.value.map { if (it.id == c.id) c else it }) },
-                                onDrop = { c -> haptics?.confirm(); save(drop(current.value, c, s.homeColumns, s.homeRows)) },
+                                onCommit = { c -> arrangement.replace(c) },
+                                onDrop = { c -> haptics?.confirm(); arrangement.move(c) },
                                 pillFor = pillFor,
                             )
                         }
@@ -924,7 +1048,7 @@ fun HomePages(
                                 else Box(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).background(scheme.surfaceContainerHigh), Alignment.Center) {
                                     Icon(Icons.Outlined.Widgets, null, tint = scheme.onSurfaceVariant)
                                 }
-                            } else CellContent(d, size, apps, s, dots, shown, ink, iconColors, resumeTick, homeIconSize(s, d.spanX, d.spanY, with(density) { cw.toDp() }, with(density) { ch.toDp() }), onLaunch, onMenu) {}
+                            } else CellContent(d, size, apps, s, dots, shown, ink, iconColors, resumeTick, homeIconSize(s, d.spanX, d.spanY, with(density) { cw.toDp() }, with(density) { ch.toDp() }), onLaunch, onMenu, onFolder = {})
                         }
                     }
                 }
@@ -935,7 +1059,8 @@ fun HomePages(
                         delay(450)
                         val d = editor.dragged ?: break
                         val cw = pageWidth / s.homeColumns
-                        val x = d.col * cw + editor.dragOffset.x + d.spanX * cw / 2
+                        // Where the finger is, not the item's middle: a wide item grabbed by one end still pages at the edge.
+                        val x = d.col * cw + editor.dragOffset.x + editor.grabX
                         val dir = when { x < cw * .5f -> -1; x > pageWidth - cw * .5f -> 1; else -> 0 }
                         val to = pager.currentPage + dir
                         if (dir == 0) armed = true
@@ -966,24 +1091,23 @@ fun HomePages(
                         .onGloballyPositioned { topBarBottom = it.boundsInRoot().bottom },
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    PageChip(Icons.Outlined.Home, if (s.homeMain == pager.currentPage) "Main" else "Make main", s.homeMain == pager.currentPage) { repo.update { it.copy(homeMain = pager.currentPage) } }
+                    PageChip(Icons.Outlined.Home, if (s.homeMain == pager.currentPage) "Main" else "Make main", s.homeMain == pager.currentPage) { arrangement.makeMain(pager.currentPage) }
                     PageChip(Icons.Outlined.Add, "Page") {
-                        repo.update { it.copy(homePages = pages + 1) }
-                        scope.launch { delay(120); pager.animateScrollToPage(pages, animationSpec = motion.settle()) }
+                        val added = arrangement.addPage()
+                        scope.launch { delay(120); pager.animateScrollToPage(added, animationSpec = motion.settle()) }
                     }
                     if (pages > 1) PageChip(Icons.Outlined.Delete, "Page") {
-                        val at = pager.currentPage
-                        repo.update { it.copy(grid = removePage(gridOf(it), at, it.homeColumns, it.homeRows), homePages = pages - 1, homeMain = it.homeMain.coerceAtMost(pages - 2)) }
+                        arrangement.deletePage(pager.currentPage)
                     }
                     Spacer(Modifier.weight(1f))
                     Button({ haptics?.confirm(); editor.close() }) { Text("Done") }
                 }
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp).padding(bottom = 12.dp)) {
-                    undo?.let { gone ->
+                    if (undo != null) {
                         Surface(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp), shape = CircleShape, color = scheme.inverseSurface) {
                             Row(Modifier.padding(start = 20.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("Removed", color = scheme.inverseOnSurface, fontSize = 14.sp)
-                                TextButton({ save(drop(current.value, gone, s.homeColumns, s.homeRows)); undo = null }) { Text("Undo", color = scheme.inversePrimary) }
+                                TextButton({ arrangement.undo() }) { Text("Undo", color = scheme.inversePrimary) }
                             }
                         }
                     }
@@ -1003,11 +1127,11 @@ fun HomePages(
                 FolderPopup(
                     cell, apps, s, iconColors, editor.editing, onLaunch,
                     onRemove = { key ->
-                        val without = withoutFromFolder(current.value, id, key)
-                        save(addApps(without, listOf(key), cell.page, s.homeColumns, s.homeRows))
-                        if (without.none { it.id == id && it.kind == HomeKind.Folder }) folder = null
+                        arrangement.takeOutOfFolder(id, key)
+                        // A folder down to one app turns back into it, so there's nothing left to show open.
+                        if (arrangement.items.none { it.id == id && it.kind == HomeKind.Folder }) folder = null
                     },
-                    onRename = { t -> save(current.value.map { if (it.id == id) it.copy(title = t) else it }) },
+                    onRename = { t -> arrangement.rename(id, t) },
                     onClose = { folder = null },
                 )
             }
@@ -1021,15 +1145,15 @@ fun HomePages(
         styling?.let { c ->
             val live = items.firstOrNull { it.id == c.id }
             if (live == null) styling = null
-            else WidgetStyleSheet(live, s, ink, { styling = null }) { n -> save(current.value.map { if (it.id == n.id) n else it }) }
+            else WidgetStyleSheet(live, s, ink, { styling = null }) { n -> arrangement.replace(n) }
         }
-        renaming?.let { c -> RenameDialog(c.title, { renaming = null }) { t -> save(current.value.map { if (it.id == c.id) it.copy(title = t) else it }); renaming = null } }
-        if (addSheet) AddToHomeSheet(apps, s, items, pager.currentPage, { addSheet = false }, { dockSheet = true; addSheet = false }) { next ->
-            save(next); addSheet = false
+        renaming?.let { c -> RenameDialog(c.title, { renaming = null }) { t -> arrangement.rename(c.id, t); renaming = null } }
+        if (addSheet) AddToHomeSheet(apps, s, items, pager.currentPage, { addSheet = false }, { dockSheet = true; addSheet = false }) { added ->
+            addSheet = false
             // Whatever was just added is shown and selected, so it's never placed somewhere out of sight.
-            next.singleOrNull { n -> items.none { it.id == n.id } }?.let { added ->
-                editor.open(added.id)
-                if (added.page != pager.currentPage) scope.launch { pager.animateScrollToPage(added.page, animationSpec = motion.settle()) }
+            added.singleOrNull()?.let { id -> arrangement.items.firstOrNull { it.id == id } }?.let { cell ->
+                editor.open(cell.id)
+                if (cell.page != pager.currentPage) scope.launch { delay(120); pager.animateScrollToPage(cell.page, animationSpec = motion.settle()) }
             }
         }
         if (dockSheet) DockSheet(apps, s, { dockSheet = false }) { keys -> repo.update { it.copy(dock = keys, showDock = keys.isNotEmpty()) }; dockSheet = false }
@@ -1046,8 +1170,6 @@ private fun Dock(
     val scheme = MaterialTheme.colorScheme
     val docked = remember(apps, s.dock) { s.dock.mapNotNull { k -> apps.firstOrNull { it.key == k } }.take(DOCK_MAX) }
     if (docked.isEmpty()) return
-    val size = s.iconSize.coerceAtMost(56)
-    val scrolls = docked.size > 5
     val background = when (s.dockStyle) {
         DockStyle.Plain -> Modifier
         DockStyle.Pill -> Modifier.clip(RoundedCornerShape(percent = 50)).background(scheme.surfaceContainerHigh.copy(alpha = .72f)).padding(vertical = 10.dp)
@@ -1060,17 +1182,27 @@ private fun Dock(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val row = Modifier.fillMaxWidth().then(background)
-        val icon: @Composable (AppEntry) -> Unit = { a ->
+        // The tap handlers outlive recompositions, so they call the latest launch, with the current pauses and limits.
+        val launch by rememberUpdatedState(onLaunch)
+        val menu by rememberUpdatedState(onMenu)
+        val dockIcon: @Composable (AppEntry, Int) -> Unit = { a, size ->
             val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
             Box(
                 Modifier.onGloballyPositioned { coords[0] = it }
-                    .then(if (editing) Modifier else Modifier.pointerInput(a.key) { detectTapGestures(onTap = { onLaunch(a, coords[0]?.toRect()) }, onLongPress = { onMenu(a) }) }),
+                    .then(if (editing) Modifier else Modifier.pointerInput(a.key) { detectTapGestures(onTap = { launch(a, coords[0]?.toRect()) }, onLongPress = { menu(a) }) }),
             ) { AppIcon(a, s, size, colors) }
         }
+        // Icons shrink a little so the whole dock fits on screen; it scrolls only when they'd get too small to tap.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val roomy = (maxWidth - 24.dp - 8.dp * (docked.size + 1)) / docked.size
+        val size = minOf(s.iconSize.coerceAtMost(56), roomy.value.toInt())
+        val scrolls = size < 40
+        val icon: @Composable (AppEntry) -> Unit = { a -> dockIcon(a, if (scrolls) s.iconSize.coerceAtMost(56) else size) }
         if (scrolls) Row(
             row.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically,
         ) { docked.forEach { icon(it) } }
         else Row(row, horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) { docked.forEach { icon(it) } }
+        }
     }
 }

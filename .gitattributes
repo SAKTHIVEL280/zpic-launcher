@@ -1,0 +1,4 @@
+# The launch scripts need these line endings on every checkout, whatever the local git setting.
+/gradlew        text eol=lf
+*.bat           text eol=crlf
+*.jar           binary

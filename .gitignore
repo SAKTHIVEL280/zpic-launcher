@@ -3,5 +3,17 @@ build/
 app/build/
 local.properties
 *.apk
+*.aab
 .kotlin/
 dist/
+
+# IDE and OS files
+.idea/
+*.iml
+captures/
+.DS_Store
+
+# Signing keys: the README asks for your own upload key, which must never be committed
+*.jks
+*.keystore
+keystore.properties

@@ -1,5 +1,6 @@
 package com.zpic.launcher.system
 
+import androidx.core.net.toUri
 import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.Activity
@@ -35,30 +36,36 @@ object SystemActions {
     }
 
     fun isLockServiceOn(context: Context): Boolean =
-        Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-            ?.contains(ComponentName(context, LockService::class.java).flattenToString()) == true
+        isListed(context, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, ComponentName(context, LockService::class.java))
 
     fun isDotsOn(context: Context): Boolean =
-        Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
-            ?.contains(ComponentName(context, DotsService::class.java).flattenToString()) == true
+        isListed(context, "enabled_notification_listeners", ComponentName(context, DotsService::class.java))
+
+    /**
+     * Whether a component is in one of the system's colon-separated service lists. Entries may be written in
+     * full or short form (pkg/.Class), so each is parsed and compared as a component, never as raw text.
+     */
+    private fun isListed(context: Context, key: String, component: ComponentName): Boolean =
+        Settings.Secure.getString(context.contentResolver, key).orEmpty().split(':')
+            .any { ComponentName.unflattenFromString(it.trim()) == component }
 
     fun openClock(context: Context) = start(context, Intent(AlarmClock.ACTION_SHOW_ALARMS))
 
     fun openCalendar(context: Context) = start(
         context,
-        Intent(Intent.ACTION_VIEW, Uri.parse("content://com.android.calendar/time/${System.currentTimeMillis()}")),
+        Intent(Intent.ACTION_VIEW, "content://com.android.calendar/time/${System.currentTimeMillis()}".toUri()),
     )
 
     fun webSearch(context: Context, query: String) = start(
         context, Intent(Intent.ACTION_WEB_SEARCH).putExtra("query", query),
-    ) || start(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))))
+    ) || start(context, Intent(Intent.ACTION_VIEW, ("https://www.google.com/search?q=" + Uri.encode(query)).toUri()))
 
     fun nextAlarm(context: Context): Long? =
         context.getSystemService(AlarmManager::class.java).nextAlarmClock?.triggerTime
 
     fun uninstall(context: Context, app: AppEntry) = start(
         context,
-        Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}"))
+        Intent(Intent.ACTION_DELETE, "package:${app.packageName}".toUri())
             .putExtra(Intent.EXTRA_USER, app.user),
     )
 

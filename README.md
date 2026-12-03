@@ -33,10 +33,10 @@ A free, open-source alternative to launchers like Nova, Niagara, Lawnchair and O
 |---|---|
 | Colour | System colours (Material You, or tools such as ColorBlendr), directly from the wallpaper, or 6 fixed palettes; light/dark, pure black |
 | Motion | Expressive, Standard, Reduced; speed and bounce sliders; 4 app-open animations; haptics with a strength control |
-| Clock | Pixel stacked, Android inline, One UI slim, iOS bold, Nothing dot matrix, OxygenOS two-tone, HyperOS condensed, Material cards, analog, words, small, none. Size, weight, colour, hour format, leading zero, AM/PM, date format and position |
+| Clock | Pixel stacked, Android inline, One UI slim, iOS bold, Nothing (pixel blocks, dot matrix, hollow dots), OxygenOS two-tone, HyperOS condensed, Material cards, analog, words, small, none, each in three designs. Digits that roll, flip, fade or rebuild pixel by pixel, an entrance each time you come home, seconds, a pulsing separator. Weight, colour, hour format, leading zero, AM/PM, date format and position |
 | Home | Fine grid of up to 16 columns and 20 rows, multiple pages, widgets, folders, a dock, widget stacks, a notification shelf, a music player, undo, layout presets, shareable layouts, a layout lock, and a hidden status bar option |
 | Search | Apps, contacts, app shortcuts, phone settings, a calculator, and web fallback |
-| App pages | Names A to Z, icons with labels, custom pages (drag apps to any cell), smart groups. A separate Recent card with how long ago each app was used |
+| App pages | Names A to Z, icons with labels, custom pages (drag apps to any cell), smart groups you can add to, rename, rearrange and sort (by name, use, recency or by hand), with a scroll bar that jumps group by group. A separate Recent card with how long ago each app was used |
 | Icons | Full colour, Tonal, Surface, Two-tone, Glyph only, Monogram; 7 shapes; Nova/ADW icon packs |
 | Wallpaper | 60 original designs, 10 in the spirit of each of Pixel, Nothing, One UI, iOS, OxygenOS and HyperOS. Tap one to set its colours, detail and light version. Or use a photo; apply to Home, Lock or both; keep the lock screen matched; dim |
 | Focus | Focus modes with schedules, a pause before distracting apps, daily open counts, hidden apps, notification dots |

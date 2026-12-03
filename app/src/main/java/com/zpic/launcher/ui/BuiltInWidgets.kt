@@ -1,5 +1,53 @@
 package com.zpic.launcher.ui
 
+import kotlin.math.roundToInt
+
+import androidx.compose.ui.geometry.CornerRadius
+
+import androidx.compose.runtime.withFrameMillis
+
+import androidx.compose.runtime.mutableFloatStateOf
+
+import androidx.compose.runtime.staticCompositionLocalOf
+
+import androidx.compose.runtime.CompositionLocalProvider
+
+import androidx.compose.foundation.basicMarquee
+
+import androidx.compose.animation.togetherWith
+
+import androidx.compose.animation.slideOutVertically
+
+import androidx.compose.animation.slideInVertically
+
+import androidx.compose.animation.scaleOut
+
+import androidx.compose.animation.scaleIn
+
+import androidx.compose.animation.fadeOut
+
+import androidx.compose.animation.fadeIn
+
+import androidx.compose.animation.core.spring
+
+import androidx.compose.animation.core.animateFloat
+
+import androidx.compose.animation.core.rememberInfiniteTransition
+
+import androidx.compose.animation.core.infiniteRepeatable
+
+import androidx.compose.animation.core.RepeatMode
+
+import androidx.compose.animation.core.LinearOutSlowInEasing
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+
+import androidx.compose.animation.core.animateFloatAsState
+
+import androidx.compose.animation.animateColorAsState
+
+import androidx.compose.animation.AnimatedContent
+
 import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -69,7 +117,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -116,8 +163,13 @@ import com.zpic.launcher.data.HomeKind
 import com.zpic.launcher.data.Settings
 import com.zpic.launcher.system.DotsService
 import com.zpic.launcher.system.SystemActions
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -165,14 +217,34 @@ fun Modifier.lookSurface(look: WidgetLook, shape: Shape, scheme: ColorScheme): M
     WidgetLook.Accent -> clip(shape).background(scheme.primaryContainer)
 }
 
-/** Any built-in widget, by kind. [preview] makes it inert, for the style picker. */
+/** How far a widget's entrance has got, 0 to 1; read it only in draw and layer blocks. */
+internal val LocalWidgetIntro = staticCompositionLocalOf<() -> Float> { { 1f } }
+
+/**
+ * Any built-in widget, by kind. [preview] makes it inert, for the style picker. Each time home comes back
+ * ([resumeTick] changes) it settles in, and its own parts animate in with it: rings sweep, counts climb.
+ */
 @Composable
-fun BuiltInWidget(cell: HomeCell, box: DpSize, ink: Color, s: Settings, preview: Boolean = false) {
-    when (cell.kind) {
-        HomeKind.Media -> MusicWidget(cell, box, ink, s, preview)
-        HomeKind.Battery -> BatteryWidget(cell, ink)
-        HomeKind.Calendar -> DateWidget(cell, ink, preview)
-        else -> Unit
+fun BuiltInWidget(cell: HomeCell, box: DpSize, ink: Color, s: Settings, preview: Boolean = false, resumeTick: Int = 0) {
+    val level = LocalMotion.current.level
+    val intro = remember { Animatable(1f) }
+    LaunchedEffect(resumeTick) {
+        if (resumeTick > 0 && !preview && level != com.zpic.launcher.data.MotionLevel.Reduced) { intro.snapTo(0f); intro.animateTo(1f, tween(800, easing = LinearOutSlowInEasing)) }
+    }
+    val at = remember { { intro.value } }
+    CompositionLocalProvider(LocalWidgetIntro provides at) {
+        Box(Modifier.graphicsLayer {
+            val t = FastOutSlowInEasing.transform(intro.value)
+            alpha = (t * 1.4f).coerceAtMost(1f)
+            scaleX = .94f + .06f * t; scaleY = .94f + .06f * t
+        }) {
+            when (cell.kind) {
+                HomeKind.Media -> MusicWidget(cell, box, ink, s, preview)
+                HomeKind.Battery -> BatteryWidget(cell, ink)
+                HomeKind.Calendar -> DateWidget(cell, ink, preview)
+                else -> Unit
+            }
+        }
     }
 }
 
@@ -183,17 +255,23 @@ private data class MusicState(val access: Boolean, val now: NowPlaying?)
 
 private fun hasAccess(context: Context) = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
-/** What's playing, refreshed every second or two, and straight away when [refresh] changes. */
+/**
+ * What's playing, refreshed every second or two while the home screen is visible, and straight away when
+ * [refresh] changes. The session lookups are binder calls, so they run off the main thread, and polling
+ * waits while the home screen is in the background instead of running all day behind other apps.
+ */
 @Composable
 private fun rememberMusic(refresh: Int): MusicState {
     val context = LocalContext.current
-    val state by produceState(MusicState(hasAccess(context), null), refresh) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val state by produceState(MusicState(hasAccess(context), null), refresh, lifecycle) {
         if (refresh > 0) delay(350)
         var lastKey: String? = null
         var lastArt: ImageBitmap? = null
         while (true) {
+            lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.STARTED) }
             val access = hasAccess(context)
-            val now = if (!access) null else runCatching {
+            val now = if (!access) null else withContext(Dispatchers.Default) { runCatching {
                 val sessions = context.getSystemService(MediaSessionManager::class.java).getActiveSessions(ComponentName(context, DotsService::class.java))
                 val active = setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING, PlaybackState.STATE_CONNECTING)
                 // Only real media counts: something playing, or a paused session that still knows its track.
@@ -215,7 +293,7 @@ private fun rememberMusic(refresh: Int): MusicState {
                     }
                     NowPlaying(it, it.packageName, title, artist, it.playbackState?.state in active, lastArt)
                 }
-            }.getOrNull()
+            }.getOrNull() }
             value = MusicState(access, now)
             delay(if (now?.playing == true) 1000 else 2000)
         }
@@ -326,10 +404,12 @@ fun MusicWidget(cell: HomeCell, box: DpSize, ink: Color, s: Settings, preview: B
         scope.launch { delay(4000); if (latest.now?.playing != true) MusicControl.open(context, pkg) }
     }
 
+    // Looked up once per playing app, not on every refresh: it's a package manager call.
+    val playerLabel = remember(now?.pkg) { now?.pkg?.let { MusicControl.label(context, it) } }
     val ui = MusicUi(
-        title = now?.title?.ifBlank { null } ?: when { now != null -> MusicControl.label(context, now.pkg); !music.access -> "Music"; else -> "Nothing playing" },
+        title = now?.title?.ifBlank { null } ?: when { now != null -> playerLabel.orEmpty(); !music.access -> "Music"; else -> "Nothing playing" },
         subtitle = when {
-            now != null -> now.artist.ifBlank { MusicControl.label(context, now.pkg) }
+            now != null -> now.artist.ifBlank { playerLabel.orEmpty() }
             !music.access -> "Tap to allow access"
             fixedLabel != null -> "Tap play for $fixedLabel"
             else -> "Tap play to pick an app"
@@ -374,21 +454,36 @@ private fun Modifier.tap(enabled: Boolean, onClick: () -> Unit) =
 
 /** Previous, play or pause, next. The play button is solid so it's the obvious thing to press. */
 @Composable
-private fun Controls(ui: MusicUi, actions: MusicActions, colors: LookColors, enabled: Boolean, size: Dp = 44.dp, modifier: Modifier = Modifier, skips: Boolean = true) {
+private fun Controls(ui: MusicUi, actions: MusicActions, colors: LookColors, enabled: Boolean, modifier: Modifier = Modifier, size: Dp = 44.dp, skips: Boolean = true) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(size * .18f)) {
         if (ui.hasTrack && skips) Icon(Icons.Outlined.SkipPrevious, "Previous", Modifier.size(size * .8f).clip(CircleShape).tap(enabled, actions.previous).padding(size * .12f), tint = colors.content)
         Box(Modifier.size(size).clip(CircleShape).background(colors.content).tap(enabled, actions.playPause), Alignment.Center) {
-            Icon(if (ui.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (ui.playing) "Pause" else "Play", Modifier.size(size * .56f), tint = colors.onContent)
+            // Play turns into pause with a quarter turn and a pop, rather than swapping.
+            AnimatedContent(
+                ui.playing,
+                transitionSpec = { (fadeIn(tween(220)) + scaleIn(spring(.5f, 600f), .6f)) togetherWith (fadeOut(tween(120)) + scaleOut(tween(120), .6f)) },
+                label = "play",
+            ) { playing ->
+                Icon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playing) "Pause" else "Play", Modifier.size(size * .56f), tint = colors.onContent)
+            }
         }
         if (ui.hasTrack && skips) Icon(Icons.Outlined.SkipNext, "Next", Modifier.size(size * .8f).clip(CircleShape).tap(enabled, actions.next).padding(size * .12f), tint = colors.content)
     }
 }
 
 @Composable
-private fun Titles(ui: MusicUi, colors: LookColors, align: TextAlign = TextAlign.Start, scale: Float = 1f, modifier: Modifier = Modifier) {
-    Column(modifier, horizontalAlignment = if (align == TextAlign.Center) Alignment.CenterHorizontally else Alignment.Start) {
-        Text(ui.title, color = colors.content, fontSize = (16 * scale).sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align)
-        Text(ui.subtitle, color = colors.muted, fontSize = (13 * scale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align)
+private fun Titles(ui: MusicUi, colors: LookColors, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Start, scale: Float = 1f) {
+    // A new track slides in from below; a title too long for its space scrolls gently instead of being cut off.
+    AnimatedContent(
+        ui.title to ui.subtitle, modifier,
+        transitionSpec = { (slideInVertically(tween(380)) { it / 2 } + fadeIn(tween(380))) togetherWith (slideOutVertically(tween(240)) { -it / 2 } + fadeOut(tween(240))) },
+        contentAlignment = if (align == TextAlign.Center) Alignment.TopCenter else Alignment.TopStart,
+        label = "track",
+    ) { (title, subtitle) ->
+        Column(horizontalAlignment = if (align == TextAlign.Center) Alignment.CenterHorizontally else Alignment.Start) {
+            Text(title, Modifier.basicMarquee(iterations = 3, repeatDelayMillis = 2400), color = colors.content, fontSize = (16 * scale).sp, fontWeight = FontWeight.Medium, maxLines = 1, textAlign = align)
+            Text(subtitle, color = colors.muted, fontSize = (13 * scale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align)
+        }
     }
 }
 
@@ -396,11 +491,17 @@ private fun Titles(ui: MusicUi, colors: LookColors, align: TextAlign = TextAlign
 @Composable
 private fun Disc(ui: MusicUi, onClick: () -> Unit, enabled: Boolean, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
-    val turn = remember { Animatable(0f) }
+    // Spins up when music starts and coasts to a stop when it pauses, like a real turntable.
+    val turn = remember { mutableFloatStateOf(0f) }
+    val speed = remember { Animatable(0f) }
     LaunchedEffect(ui.playing) {
-        if (ui.playing) while (true) {
-            turn.snapTo(turn.value % 360f)
-            turn.animateTo(turn.value + 360f, tween(9000, easing = LinearEasing))
+        val playing = ui.playing
+        launch { speed.animateTo(if (playing) 1f else 0f, tween(if (playing) 700 else 1600, easing = FastOutSlowInEasing)) }
+        // Frames only while the record is actually turning: playing, or still coasting after a pause.
+        var last = 0L
+        while (playing || speed.value > 0f) withFrameMillis { t ->
+            if (last != 0L) turn.floatValue = (turn.floatValue + (t - last) * speed.value * 360f / 9000f) % 360f
+            last = t
         }
     }
     Box(modifier.aspectRatio(1f).clip(CircleShape).tap(enabled, onClick), Alignment.Center) {
@@ -413,7 +514,7 @@ private fun Disc(ui: MusicUi, onClick: () -> Unit, enabled: Boolean, modifier: M
             drawCircle(Brush.linearGradient(listOf(Color.White.copy(alpha = .16f), Color.Transparent, Color.Transparent, Color.White.copy(alpha = .08f)), Offset.Zero, Offset(size.width, size.height)), r)
             drawCircle(Color.White.copy(alpha = .22f), r, style = Stroke(1.dp.toPx()))
         }
-        Box(Modifier.fillMaxSize(.42f).graphicsLayer { rotationZ = turn.value }.clip(CircleShape).background(scheme.primary), Alignment.Center) {
+        Box(Modifier.fillMaxSize(.42f).graphicsLayer { rotationZ = turn.floatValue }.clip(CircleShape).background(scheme.primary), Alignment.Center) {
             if (ui.art != null) Image(ui.art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else {
                 Icon(Icons.Outlined.MusicNote, null, Modifier.fillMaxSize(.5f), tint = scheme.onPrimary)
@@ -441,7 +542,7 @@ private fun DiscPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, col
         } else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
             val disc = min(mw, mh - 96.dp).coerceAtLeast(48.dp)
             Disc(ui, actions.open, enabled, Modifier.size(disc))
-            Titles(ui, colors, TextAlign.Center)
+            Titles(ui, colors, align = TextAlign.Center)
             Controls(ui, actions, colors, enabled, size = 40.dp)
         }
     }
@@ -466,7 +567,12 @@ private fun CardPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, col
             Icon(Icons.Outlined.MusicNote, null, Modifier.align(Alignment.Center).fillMaxSize(.42f), tint = Color.White.copy(alpha = .22f))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .5f to Color.Transparent, 1f to Color.Black.copy(alpha = .55f))))
         }
-        Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        // A narrow card puts the controls above the titles, so the title keeps the full width to itself.
+        if (maxWidth < 200.dp) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Controls(ui, actions, c, enabled, Modifier.align(Alignment.End), size = 40.dp, skips = false)
+            Titles(ui, c, modifier = Modifier.fillMaxWidth())
+        }
+        else Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Titles(ui, c, modifier = Modifier.weight(1f).padding(end = 12.dp))
             Controls(ui, actions, c, enabled, size = 44.dp, skips = roomy)
         }
@@ -478,9 +584,10 @@ private fun BarPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, colo
     val scheme = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val mw = maxWidth; val mh = maxHeight
+        // The controls keep a bar's proportions, but the card fills the cell, leaving no empty band around it.
         val h = min(maxHeight, 72.dp)
         Row(
-            Modifier.fillMaxWidth().height(h).lookSurface(look, RoundedCornerShape(h / 2), scheme).padding(horizontal = h * .14f),
+            Modifier.fillMaxSize().lookSurface(look, RoundedCornerShape(h / 2), scheme).padding(horizontal = h * .14f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(h * .7f).clip(CircleShape).background(scheme.primary).tap(enabled, actions.open), Alignment.Center) {
@@ -566,13 +673,27 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
     val (level, charging) = rememberBattery()
     val look = cell.currentLook()
     val colors = lookColors(look, ink, scheme)
-    val pct = if (level < 0) "–" else "$level%"
-    val fill = (level.coerceAtLeast(0) / 100f)
     val low = level in 0..15 && !charging
-    val bar = if (low) Color(0xFFFF6B5E) else colors.content
+    // Level changes glide, low battery fades to red, and on the entrance the fill sweeps up from empty.
+    val fill = animateFloatAsState(level.coerceAtLeast(0) / 100f, tween(900, easing = FastOutSlowInEasing), label = "fill")
+    val bar by animateColorAsState(if (low) Color(0xFFFF6B5E) else colors.content, tween(600), label = "low")
+    val intro = LocalWidgetIntro.current
+    // The number climbs with the sweep; read here only while the entrance runs.
+    val shown = (level * FastOutSlowInEasing.transform(intro().coerceIn(0f, 1f))).roundToInt()
+    val pct = if (level < 0) "–" else "$shown%"
+    val glow = rememberInfiniteTransition(label = "charge")
+    val pulse by glow.animateFloat(.2f, .55f, infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
+    fun swept() = fill.value * FastOutSlowInEasing.transform(intro().coerceIn(0f, 1f))
     // The bar is a slim card centred in its space; the ring and number fill theirs.
     val slim = cell.batteryStyle() == BatteryStyle.Bar
-    BoxWithConstraints(Modifier.fillMaxSize().then(if (slim) Modifier else Modifier.lookSurface(look, RoundedCornerShape(28.dp), scheme)).padding(if (slim) 0.dp else 14.dp), contentAlignment = Alignment.Center) {
+    // The ring's panel is square around the ring, so a narrow cell gives a smaller ring rather than a tall pill.
+    val ring = cell.batteryStyle() == BatteryStyle.Ring
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    val square = min(maxWidth, maxHeight)
+    BoxWithConstraints(
+        (if (ring) Modifier.size(square) else Modifier.fillMaxSize()).then(if (slim) Modifier else Modifier.lookSurface(look, RoundedCornerShape(28.dp), scheme)).padding(if (slim) 0.dp else 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
         val mw = maxWidth; val mh = maxHeight
         val side = min(maxWidth, maxHeight)
         val density = LocalDensity.current
@@ -582,21 +703,29 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
                     val w = size.minDimension * .09f
                     val inset = w / 2
                     drawArc(colors.content.copy(alpha = .18f), 0f, 360f, false, Offset(inset, inset), Size(size.width - w, size.height - w), style = Stroke(w))
-                    drawArc(bar, -90f, 360f * fill, false, Offset(inset, inset), Size(size.width - w, size.height - w), style = Stroke(w, cap = StrokeCap.Round))
+                    // While charging, a soft glow breathes under the filled arc.
+                    if (charging) drawArc(bar.copy(alpha = pulse * .5f), -90f, 360f * swept(), false, Offset(inset, inset), Size(size.width - w, size.height - w), style = Stroke(w * 2.2f, cap = StrokeCap.Round))
+                    drawArc(bar, -90f, 360f * swept(), false, Offset(inset, inset), Size(size.width - w, size.height - w), style = Stroke(w, cap = StrokeCap.Round))
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (charging) Icon(Icons.Outlined.Bolt, "Charging", Modifier.size(side * .14f), tint = colors.content)
+                    if (charging) Icon(Icons.Outlined.Bolt, "Charging", Modifier.size(side * .14f).graphicsLayer { val k = .9f + pulse * .3f; scaleX = k; scaleY = k }, tint = colors.content)
                     Text(pct, color = colors.content, fontSize = with(density) { (side * .2f).toSp() }, fontWeight = FontWeight.Medium)
                 }
             }
-            BatteryStyle.Bar -> Column(Modifier.fillMaxWidth().lookSurface(look, RoundedCornerShape(24.dp), scheme).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // The card fills its whole cell, so no empty band is left above or below it.
+            BatteryStyle.Bar -> Column(Modifier.fillMaxSize().lookSurface(look, RoundedCornerShape(24.dp), scheme).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (charging) "Charging" else "Battery", Modifier.weight(1f), color = colors.muted, fontSize = 14.sp)
+                    Text(if (charging) "Charging" else "Battery", Modifier.weight(1f), color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (charging) Icon(Icons.Outlined.Bolt, null, Modifier.size(18.dp), tint = colors.content)
                     Text(pct, color = colors.content, fontSize = 18.sp, fontWeight = FontWeight.Medium)
                 }
-                Box(Modifier.fillMaxWidth().height(14.dp).clip(CircleShape).background(colors.content.copy(alpha = .18f))) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(fill).clip(CircleShape).background(bar))
+                // Drawn rather than laid out, so the fill can move every frame without re-measuring anything.
+                Canvas(Modifier.fillMaxWidth().height(14.dp)) {
+                    val r = CornerRadius(size.height / 2)
+                    drawRoundRect(colors.content.copy(alpha = .18f), cornerRadius = r)
+                    val w = (size.width * swept()).coerceAtLeast(if (fill.value > 0f) size.height else 0f)
+                    if (charging) drawRoundRect(bar.copy(alpha = pulse * .35f), size = Size(w, size.height), cornerRadius = r)
+                    drawRoundRect(bar, size = Size(w, size.height), cornerRadius = r)
                 }
             }
             BatteryStyle.Number -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -607,6 +736,7 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
                 }
             }
         }
+    }
     }
 }
 
@@ -620,7 +750,7 @@ fun DateWidget(cell: HomeCell, ink: Color, preview: Boolean = false) {
     val colors = lookColors(look, ink, scheme)
     val today by produceState(Calendar.getInstance()) { while (true) { value = Calendar.getInstance(); delay(60_000) } }
     var asked by remember { mutableIntStateOf(0) }
-    val event by produceState<String?>(null, today.get(Calendar.MINUTE), asked) { value = nextEvent(context) }
+    val event by produceState<String?>(null, today.get(Calendar.MINUTE), asked) { value = withContext(Dispatchers.IO) { nextEvent(context) } }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { asked++ }
     val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED
     val enabled = !preview && !LocalHomeEditing.current
@@ -632,31 +762,38 @@ fun DateWidget(cell: HomeCell, ink: Color, preview: Boolean = false) {
         when (cell.dateStyle()) {
             DateStyle.Big -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
                 Text(SimpleDateFormat("EEEE", locale).format(date), color = scheme.primary.takeIf { look == WidgetLook.Solid } ?: colors.muted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Text(
-                    "${today.get(Calendar.DAY_OF_MONTH)}", color = colors.content, fontWeight = FontWeight.Light, maxLines = 1,
-                    fontSize = with(density) { min(mh * .5f, mw * .5f).toSp() },
-                )
+                // At midnight the new day number slides up into place.
+                AnimatedContent(
+                    today.get(Calendar.DAY_OF_MONTH),
+                    transitionSpec = { (slideInVertically(tween(520, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(520))) togetherWith (slideOutVertically(tween(360)) { -it } + fadeOut(tween(300))) },
+                    label = "day",
+                ) { d ->
+                    Text("$d", color = colors.content, fontWeight = FontWeight.Light, maxLines = 1, fontSize = with(density) { min(mh * .5f, mw * .5f).toSp() })
+                }
                 Text(SimpleDateFormat("MMMM yyyy", locale).format(date), color = colors.muted, fontSize = 14.sp)
             }
             DateStyle.Agenda -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                Text(SimpleDateFormat("EEE, MMM d", locale).format(date), color = colors.content, fontSize = 22.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                Text(SimpleDateFormat("EEE, MMM d", locale).format(date), color = colors.content, fontSize = min(22f, mw.value * .13f).sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(width = 3.dp, height = 32.dp).clip(CircleShape).background(colors.content.copy(alpha = .6f)))
-                    Text(
-                        when { !granted -> "Tap to show your events"; event != null -> event!!; else -> "Nothing else today" },
-                        Modifier.padding(start = 10.dp).then(if (!granted) Modifier.tap(enabled) { ask.launch(Manifest.permission.READ_CALENDAR) } else Modifier),
-                        color = colors.muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
+                    // A new next event cross-fades in rather than jumping.
+                    AnimatedContent(when { !granted -> "Tap to show your events"; event != null -> event!!; else -> "Nothing else today" }, transitionSpec = { fadeIn(tween(400)) togetherWith fadeOut(tween(250)) }, label = "event") { line ->
+                        Text(
+                            line, Modifier.padding(start = 10.dp).then(if (!granted) Modifier.tap(enabled) { ask.launch(Manifest.permission.READ_CALENDAR) } else Modifier),
+                            color = colors.muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
-            DateStyle.Month -> MonthGrid(today, colors, scheme, mh)
+            DateStyle.Month -> MonthGrid(today, colors, scheme, mh, mw)
         }
     }
 }
 
 @Composable
-private fun MonthGrid(today: Calendar, colors: LookColors, scheme: ColorScheme, height: Dp) {
+private fun MonthGrid(today: Calendar, colors: LookColors, scheme: ColorScheme, height: Dp, width: Dp = Dp.Unspecified) {
+    val intro = LocalWidgetIntro.current
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val first = (today.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, 1) }
     val offset = (first.get(Calendar.DAY_OF_WEEK) - first.firstDayOfWeek + 7) % 7
@@ -667,10 +804,14 @@ private fun MonthGrid(today: Calendar, colors: LookColors, scheme: ColorScheme, 
         val c = Calendar.getInstance().apply { set(Calendar.DAY_OF_WEEK, (first.firstDayOfWeek - 1 + i) % 7 + 1) }
         SimpleDateFormat("EEEEE", locale).format(c.time)
     }
-    val font = ((height.value - 28f) / (rows + 1.6f) * .5f).coerceIn(8f, 15f).sp
+    // Sized so every week fits: the month name, the weekday names and each week take a line of about twice the type.
+    val font = ((height.value - 8f) / ((rows + 2.2f) * 2f)).coerceIn(6f, 15f).sp
+    // Two-letter day names only where a column has room for them; otherwise one, so they never run together.
+    val letters = if (width != Dp.Unspecified && width.value / 7f < font.value * 2.3f) 1 else 2
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
-        Text(SimpleDateFormat("MMMM", locale).format(today.time), color = colors.content, fontSize = font * 1.2f, fontWeight = FontWeight.Medium)
-        Row(Modifier.fillMaxWidth()) { names.forEach { Text(it, Modifier.weight(1f), color = colors.muted, fontSize = font, textAlign = TextAlign.Center) } }
+        Text(SimpleDateFormat("MMMM", locale).format(today.time), color = colors.content, fontSize = font * 1.2f, lineHeight = font * 1.4f, fontWeight = FontWeight.Medium, maxLines = 1)
+        // One line each, whatever the locale's short names are, so the weeks below always have their room.
+        Row(Modifier.fillMaxWidth()) { names.forEach { Text(it.take(letters), Modifier.weight(1f), color = colors.muted, fontSize = font, lineHeight = font * 1.2f, textAlign = TextAlign.Center, maxLines = 1, softWrap = false) } }
         repeat(rows) { r ->
             Row(Modifier.fillMaxWidth()) {
                 repeat(7) { c ->
@@ -678,8 +819,16 @@ private fun MonthGrid(today: Calendar, colors: LookColors, scheme: ColorScheme, 
                     Box(Modifier.weight(1f), Alignment.Center) {
                         if (n in 1..days) {
                             val on = n == day
-                            Box(Modifier.size(font.value.dp * 2f).clip(CircleShape).background(if (on) colors.content else Color.Transparent), Alignment.Center) {
-                                Text("$n", color = if (on) colors.onContent else colors.content, fontSize = font, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+                            // On the entrance the days ripple in from the top left, and today's circle pops last.
+                            Box(
+                                Modifier.size(font.value.dp * 2f).graphicsLayer {
+                                    val t = FastOutSlowInEasing.transform(((intro() * 1.5f - (r + c) / 14f) / .5f).coerceIn(0f, 1f))
+                                    alpha = t; val k = if (on) .4f + .6f * t else .8f + .2f * t; scaleX = k; scaleY = k
+                                }.clip(CircleShape).background(if (on) colors.content else Color.Transparent),
+                                Alignment.Center,
+                            ) {
+                                // Its own line height: the theme's is set for body text and would push the number out of its circle.
+                                Text("$n", color = if (on) colors.onContent else colors.content, fontSize = font, lineHeight = font * 1.2f, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
                             }
                         }
                     }
@@ -707,7 +856,7 @@ fun WidgetStyleSheet(cell: HomeCell, s: Settings, ink: Color, onDismiss: () -> U
     }
     val current = cell.style.ifEmpty { styles.firstOrNull()?.first.orEmpty() }
     val title = when (cell.kind) { HomeKind.Media -> "Music player"; HomeKind.Battery -> "Battery"; else -> "Date" }
-    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismiss, sheetState = rememberFullSheetState()) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
             Text(title, Modifier.padding(start = 24.dp, bottom = 16.dp), style = MaterialTheme.typography.headlineSmall)
             Text("Style", Modifier.padding(start = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, color = scheme.primary)

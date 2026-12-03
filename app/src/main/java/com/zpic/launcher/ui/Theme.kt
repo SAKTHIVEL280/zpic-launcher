@@ -1,15 +1,7 @@
 package com.zpic.launcher.ui
 
-import android.R
-import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import com.zpic.launcher.ZpicApp
-import android.app.WallpaperColors
-import android.app.WallpaperManager
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.content.Context
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
@@ -28,10 +20,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -103,7 +94,7 @@ class Haptics(context: Context, private val enabled: Boolean, private val streng
     private fun play(primitive: Int, scale: Float, fallbackMs: Long) {
         if (!enabled || !vibrator.hasVibrator()) return
         val level = (scale * strength).coerceIn(.05f, 1f)
-        val effect = if (rich && Build.VERSION.SDK_INT >= 30) VibrationEffect.startComposition().addPrimitive(primitive, level).compose()
+        val effect = if (rich) VibrationEffect.startComposition().addPrimitive(primitive, level).compose()
         else VibrationEffect.createOneShot(fallbackMs, if (vibrator.hasAmplitudeControl()) (level * 255).toInt().coerceAtLeast(1) else VibrationEffect.DEFAULT_AMPLITUDE)
         if (Build.VERSION.SDK_INT >= 33) vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_HARDWARE_FEEDBACK))
         else vibrator.vibrate(effect)
@@ -154,7 +145,24 @@ fun ZpicTheme(settings: Settings, content: @Composable () -> Unit) {
         ThemeMode.Light -> false
         ThemeMode.Dark -> true
     }
-    val seed = rememberWallpaperSeed(settings.wallpaperSeed)
+    // The phone's own report wins; the colour Zpic noted when it set the wallpaper is the fallback.
+    val seed = rememberWallpaper().accent ?: settings.wallpaperSeed
+    // Built only when something it depends on changes. Settings change on every app launch, and a new scheme
+    // each time would redraw every screen that reads a colour. The configuration key covers system colours.
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val scheme = remember(settings.palette, settings.customHue, settings.customChroma, settings.pureBlack, dark, seed, configuration) {
+        buildScheme(context, settings, dark, seed)
+    }
+    val type = remember(settings.font) { typographyFor(settings.font) }
+    val motion = remember(settings.motion, settings.animSpeed, settings.animBounce) { ZpicMotion(settings.motion, settings.animSpeed, settings.animBounce) }
+    val motionScheme = remember(settings.motion) { if (settings.motion == MotionLevel.Expressive) MotionScheme.expressive() else MotionScheme.standard() }
+    MaterialExpressiveTheme(colorScheme = scheme, typography = type, motionScheme = motionScheme) {
+        val haptics = remember(settings.haptics, settings.hapticStrength) { Haptics(context.applicationContext, settings.haptics, settings.hapticStrength) }
+        CompositionLocalProvider(LocalMotion provides motion, LocalHaptics provides haptics, LocalWallpaperSeed provides seed, content = content)
+    }
+}
+
+private fun buildScheme(context: Context, settings: Settings, dark: Boolean, seed: Int?): ColorScheme {
     var scheme = when (settings.palette) {
         Palette.Wallpaper -> if (Build.VERSION.SDK_INT >= 31) systemScheme(context, dark) else presetScheme(225f, .35f, dark)
         Palette.Extracted -> when {
@@ -181,7 +189,11 @@ fun ZpicTheme(settings: Settings, content: @Composable () -> Unit) {
         surfaceContainerLow = Color(0xFF0A0A0B), surfaceContainer = Color.Black, surfaceContainerHigh = Color(0xFF141416),
         surfaceContainerHighest = Color(0xFF1C1C1F), surfaceBright = Color(0xFF111113), surfaceVariant = Color(0xFF141416),
     )
-    val family = when (settings.font) {
+    return scheme
+}
+
+private fun typographyFor(font: FontChoice): Typography {
+    val family = when (font) {
         FontChoice.System -> FontFamily.Default
         FontChoice.Serif -> FontFamily.Serif
         FontChoice.Mono -> FontFamily.Monospace
@@ -189,22 +201,13 @@ fun ZpicTheme(settings: Settings, content: @Composable () -> Unit) {
     }
     val base = Typography()
     fun TextStyle.f() = copy(fontFamily = family)
-    val type = base.copy(
+    return base.copy(
         displayLarge = base.displayLarge.f(), displayMedium = base.displayMedium.f(), displaySmall = base.displaySmall.f(),
         headlineLarge = base.headlineLarge.f(), headlineMedium = base.headlineMedium.f(), headlineSmall = base.headlineSmall.f(),
         titleLarge = base.titleLarge.f(), titleMedium = base.titleMedium.f(), titleSmall = base.titleSmall.f(),
         bodyLarge = base.bodyLarge.f(), bodyMedium = base.bodyMedium.f(), bodySmall = base.bodySmall.f(),
         labelLarge = base.labelLarge.f(), labelMedium = base.labelMedium.f(), labelSmall = base.labelSmall.f(),
     )
-    val motion = remember(settings.motion, settings.animSpeed, settings.animBounce) { ZpicMotion(settings.motion, settings.animSpeed, settings.animBounce) }
-    MaterialExpressiveTheme(
-        colorScheme = scheme,
-        typography = type,
-        motionScheme = if (settings.motion == MotionLevel.Expressive) MotionScheme.expressive() else MotionScheme.standard(),
-    ) {
-        val haptics = remember(settings.haptics, settings.hapticStrength) { Haptics(context.applicationContext, settings.haptics, settings.hapticStrength) }
-        CompositionLocalProvider(LocalMotion provides motion, LocalHaptics provides haptics, LocalWallpaperSeed provides seed, content = content)
-    }
 }
 
 /**
@@ -215,11 +218,11 @@ fun ZpicTheme(settings: Settings, content: @Composable () -> Unit) {
 @RequiresApi(31)
 private fun systemScheme(context: Context, dark: Boolean): ColorScheme {
     fun c(id: Int) = Color(context.getColor(id))
-    val p = mapOf(100 to R.color.system_accent1_0, 95 to R.color.system_accent1_50, 90 to R.color.system_accent1_100, 80 to R.color.system_accent1_200, 40 to R.color.system_accent1_600, 30 to R.color.system_accent1_700, 20 to R.color.system_accent1_800, 10 to R.color.system_accent1_900).mapValues { c(it.value) }
-    val s = mapOf(90 to R.color.system_accent2_100, 80 to R.color.system_accent2_200, 40 to R.color.system_accent2_600, 30 to R.color.system_accent2_700, 20 to R.color.system_accent2_800, 10 to R.color.system_accent2_900).mapValues { c(it.value) }
-    val t = mapOf(90 to R.color.system_accent3_100, 80 to R.color.system_accent3_200, 40 to R.color.system_accent3_600, 30 to R.color.system_accent3_700, 20 to R.color.system_accent3_800, 10 to R.color.system_accent3_900).mapValues { c(it.value) }
-    val n = mapOf(99 to R.color.system_neutral1_10, 95 to R.color.system_neutral1_50, 90 to R.color.system_neutral1_100, 80 to R.color.system_neutral1_200, 20 to R.color.system_neutral1_800, 10 to R.color.system_neutral1_900, 0 to R.color.system_neutral1_1000).mapValues { c(it.value) }
-    val v = mapOf(90 to R.color.system_neutral2_100, 80 to R.color.system_neutral2_200, 60 to R.color.system_neutral2_400, 50 to R.color.system_neutral2_500, 30 to R.color.system_neutral2_700).mapValues { c(it.value) }
+    val p = mapOf(100 to android.R.color.system_accent1_0, 95 to android.R.color.system_accent1_50, 90 to android.R.color.system_accent1_100, 80 to android.R.color.system_accent1_200, 40 to android.R.color.system_accent1_600, 30 to android.R.color.system_accent1_700, 20 to android.R.color.system_accent1_800, 10 to android.R.color.system_accent1_900).mapValues { c(it.value) }
+    val s = mapOf(90 to android.R.color.system_accent2_100, 80 to android.R.color.system_accent2_200, 40 to android.R.color.system_accent2_600, 30 to android.R.color.system_accent2_700, 20 to android.R.color.system_accent2_800, 10 to android.R.color.system_accent2_900).mapValues { c(it.value) }
+    val t = mapOf(90 to android.R.color.system_accent3_100, 80 to android.R.color.system_accent3_200, 40 to android.R.color.system_accent3_600, 30 to android.R.color.system_accent3_700, 20 to android.R.color.system_accent3_800, 10 to android.R.color.system_accent3_900).mapValues { c(it.value) }
+    val n = mapOf(99 to android.R.color.system_neutral1_10, 95 to android.R.color.system_neutral1_50, 90 to android.R.color.system_neutral1_100, 80 to android.R.color.system_neutral1_200, 20 to android.R.color.system_neutral1_800, 10 to android.R.color.system_neutral1_900, 0 to android.R.color.system_neutral1_1000).mapValues { c(it.value) }
+    val v = mapOf(90 to android.R.color.system_neutral2_100, 80 to android.R.color.system_neutral2_200, 60 to android.R.color.system_neutral2_400, 50 to android.R.color.system_neutral2_500, 30 to android.R.color.system_neutral2_700).mapValues { c(it.value) }
     fun mix(a: Color, b: Color, f: Float) = lerp(a, b, f)
     return if (dark) darkColorScheme(
         primary = p[80]!!, onPrimary = p[20]!!, primaryContainer = p[30]!!, onPrimaryContainer = p[90]!!, inversePrimary = p[40]!!,
@@ -249,87 +252,9 @@ private fun extracted(argb: Int, dark: Boolean): ColorScheme {
 /** The wallpaper's accent colour, or null if neither the phone nor Zpic knows it. */
 val LocalWallpaperSeed = staticCompositionLocalOf<Int?> { null }
 
+/** What's known about the wallpaper on screen, kept current for the whole app by WallpaperState. */
 @Composable
-fun rememberWallpaperSeed(stored: Int?): Int? {
-    val context = LocalContext.current
-    val app = context.applicationContext as ZpicApp
-    var live by remember { mutableStateOf<Int?>(null) }
-    val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner) {
-        val manager = WallpaperManager.getInstance(context)
-        val read = { live = app.wallpaper.currentAccent() }
-        read()
-        // Some phones skip the change callback, so re-reading on every return is the reliable path.
-        val observer = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) read() }
-        owner.lifecycle.addObserver(observer)
-        val listener = WallpaperManager.OnColorsChangedListener { _, _ -> read() }
-        manager.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
-        onDispose { owner.lifecycle.removeObserver(observer); manager.removeOnColorsChangedListener(listener) }
-    }
-    return live ?: stored
-}
-
-/** True while the home wallpaper is light enough that dark text reads better. */
-@Composable
-fun wallpaperIsLight(dim: Float, luma: com.zpic.launcher.system.WallLuma? = null): Boolean {
-    val context = LocalContext.current
-    var light by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) {
-        val manager = WallpaperManager.getInstance(context)
-        fun read(c: WallpaperColors?) {
-            light = c != null && Build.VERSION.SDK_INT >= 31 &&
-                c.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
-        }
-        read(runCatching { manager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM) }.getOrNull())
-        val listener = WallpaperManager.OnColorsChangedListener { c, which ->
-            if (which and WallpaperManager.FLAG_SYSTEM != 0) read(c)
-        }
-        manager.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
-        onDispose { manager.removeOnColorsChangedListener(listener) }
-    }
-    // A wallpaper Zpic measured itself beats the system's whole-image hint: decide from the actual pixels.
-    measuredWallpaper(luma)?.let { m ->
-        val avg = m.mean.average().toFloat() * (1f - dim)
-        return com.zpic.launcher.system.contrast(.0115f, avg) > com.zpic.launcher.system.contrast(1f, avg)
-    }
-    return light && dim < 0.2f
-}
-
-/**
- * For a wallpaper Zpic didn't measure: how much text protection it likely needs, from the colours the
- * system reports. Mid-tones are the trouble spot, where neither white nor dark text has enough contrast.
- */
-@Composable
-fun unmeasuredProtection(): Float {
-    val context = LocalContext.current
-    var need by remember { mutableStateOf(0f) }
-    DisposableEffect(Unit) {
-        val manager = WallpaperManager.getInstance(context)
-        fun read(c: WallpaperColors?) {
-            val l = c?.primaryColor?.luminance() ?: run { need = 0f; return }
-            val best = maxOf(com.zpic.launcher.system.contrast(1f, l), com.zpic.launcher.system.contrast(.0115f, l))
-            need = ((4.5f - best) / 3f).coerceIn(0f, .6f)
-        }
-        read(runCatching { manager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM) }.getOrNull())
-        val listener = WallpaperManager.OnColorsChangedListener { c, which -> if (which and WallpaperManager.FLAG_SYSTEM != 0) read(c) }
-        manager.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
-        onDispose { manager.removeOnColorsChangedListener(listener) }
-    }
-    return need
-}
-
-/** The measured brightness map, but only while it still belongs to the wallpaper on screen. */
-@Composable
-fun measuredWallpaper(luma: com.zpic.launcher.system.WallLuma?): com.zpic.launcher.system.WallLuma? {
-    val context = LocalContext.current
-    var id by remember { mutableIntStateOf(-2) }
-    DisposableEffect(Unit) {
-        val manager = WallpaperManager.getInstance(context)
-        fun read() { id = runCatching { manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM) }.getOrDefault(-2) }
-        read()
-        val listener = WallpaperManager.OnColorsChangedListener { _, which -> if (which and WallpaperManager.FLAG_SYSTEM != 0) read() }
-        manager.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
-        onDispose { manager.removeOnColorsChangedListener(listener) }
-    }
-    return luma?.takeIf { it.valid && it.id == id && id >= 0 }
+fun rememberWallpaper(): com.zpic.launcher.system.WallpaperFacts {
+    val app = LocalContext.current.applicationContext as ZpicApp
+    return app.wallpaperState.facts.collectAsState().value
 }

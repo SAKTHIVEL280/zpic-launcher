@@ -100,7 +100,7 @@ fun AppIcon(
     val label = app.label(settings)
     val override = settings.iconOverrides[app.key] ?: IconOverride.Auto
     val custom by engine.customVersion.collectAsState()
-    val bitmap by produceState<ImageBitmap?>(null, app.key, label, settings.iconStyle, settings.iconPack, sizeDp, colors, override, if (override == IconOverride.Custom) custom else 0) {
+    val bitmap by produceState<ImageBitmap?>(null, app.key, app.installPath, label, settings.iconStyle, settings.iconPack, sizeDp, colors, override, if (override == IconOverride.Custom) custom else 0) {
         value = engine.load(app, label, settings.iconStyle, settings.iconPack, engine.pxFor(sizeDp), colors, override)
     }
     val motion = LocalMotion.current

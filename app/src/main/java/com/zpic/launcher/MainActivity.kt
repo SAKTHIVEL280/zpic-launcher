@@ -5,7 +5,9 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Intent
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
+import androidx.core.content.edit
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -19,18 +21,22 @@ import androidx.compose.animation.core.spring
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -46,16 +52,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clip
 import com.zpic.launcher.data.AppAnim
 import com.zpic.launcher.data.AppEntry
-import com.zpic.launcher.data.HomeCell
-import com.zpic.launcher.data.HomeKind
-import com.zpic.launcher.data.activeMode
-import com.zpic.launcher.data.addApps
-import com.zpic.launcher.data.countOpen
-import com.zpic.launcher.data.findFree
-import com.zpic.launcher.data.gridOf
+import com.zpic.launcher.data.AppVisibility
+import com.zpic.launcher.data.Surface
+import com.zpic.launcher.data.shownOn
+import com.zpic.launcher.data.Gate
+import com.zpic.launcher.data.LaunchGate
 import com.zpic.launcher.data.Gesture
 import com.zpic.launcher.data.GestureBinding
-import com.zpic.launcher.data.RecentUse
 import com.zpic.launcher.data.Settings
 import com.zpic.launcher.data.label
 import com.zpic.launcher.system.DotsService
@@ -67,6 +70,7 @@ import com.zpic.launcher.ui.LocalHaptics
 import com.zpic.launcher.ui.HomeEditor
 import com.zpic.launcher.ui.widgetLimits
 import com.zpic.launcher.ui.widgetStartSpan
+import com.zpic.launcher.ui.spec
 import com.zpic.launcher.ui.HomePages
 import com.zpic.launcher.ui.WidgetSheet
 import com.zpic.launcher.ui.LocalMotion
@@ -74,12 +78,12 @@ import com.zpic.launcher.ui.PauseOverlay
 import com.zpic.launcher.ui.ZpicTheme
 import com.zpic.launcher.ui.rememberIconColors
 import com.zpic.launcher.ui.settings.SettingsActivity
-import com.zpic.launcher.ui.wallpaperIsLight
+import com.zpic.launcher.ui.rememberWallpaper
+import com.zpic.launcher.system.isLight
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
-import java.util.Calendar
 import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
@@ -114,8 +118,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // A widget still pending with no screen open for it will never be answered: free its binding.
+        if (!awaiting) abandonWidget()
         resumeTick.value++
-        app.apps.refresh()
+        app.apps.refreshIfStale()
+        app.wallpaperState.refresh()
         syncLockWallpaper()
     }
 
@@ -133,15 +140,11 @@ class MainActivity : ComponentActivity() {
     private fun launch(entry: AppEntry, bounds: Rect?) {
         val view = window.decorView
         val options = launchOptions(view, bounds)
-        launched.value++
         runCatching {
             app.apps.launcher.startMainActivity(entry.component, entry.user, bounds, options.toBundle())
-            app.settings.update { s ->
-                countOpen(s, entry.key, today()).copy(
-                    launchCounts = s.launchCounts + (entry.key to ((s.launchCounts[entry.key] ?: 0) + 1)),
-                    recents = (listOf(RecentUse(entry.key, System.currentTimeMillis())) + s.recents).take(80),
-                )
-            }
+            // Only once the app is really on its way: a failed launch must not leave the home screen eased back.
+            launched.value++
+            app.settings.update { LaunchGate.record(it, entry.key, LaunchGate.day(), System.currentTimeMillis()) }
         }.onFailure { SystemActions.toast(this, "Couldn't open ${entry.systemLabel}") }
     }
 
@@ -149,8 +152,6 @@ class MainActivity : ComponentActivity() {
      * The window animation is the system's. Only the phone's own launcher may drive the full shared
      * transition, so this picks the smoothest one offered to others, and the home screen moves with it.
      */
-    private fun today() = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
-
     private fun launchOptions(view: android.view.View, bounds: Rect?): ActivityOptions {
         val anim = app.settings.settings.value.appAnim
         val w = view.width.coerceAtLeast(1)
@@ -181,8 +182,10 @@ class MainActivity : ComponentActivity() {
     private fun Root(settings: Settings) {
         val allApps by app.apps.apps.collectAsState()
         val resumeForMode by resumeTick.collectAsState()
-        val mode = remember(settings.modes, settings.manualMode, resumeForMode) { activeMode(settings, Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
-        val apps = remember(allApps, mode) { if (mode == null) allApps else allApps.filter { it.key !in mode.hidden } }
+        // Which apps show where: re-read on every return, since a focus mode's schedule may have started meanwhile.
+        val visibility = remember(settings.modes, settings.manualMode, settings.hidden, settings.drawerFolders, resumeForMode) { AppVisibility.now(settings) }
+        val mode = visibility.mode
+        val apps = remember(allApps, visibility) { allApps.shownOn(visibility, Surface.Home) { it.key } }
         val waiting by DotsService.waiting.collectAsState()
         val dots = remember(waiting) { waiting.map { it.packageName }.toSet() }
         val home by homePresses.collectAsState()
@@ -205,19 +208,23 @@ class MainActivity : ComponentActivity() {
         }
         LaunchedEffect(resume) { if (leaving.value != 1f) { leaving.snapTo(.95f); leaving.animateTo(1f, motion.spatial()) } }
         DisposableEffect(Unit) {
-            app.widgetHost.onLongPress = { id -> gridOf(app.settings.settings.value).firstOrNull { it.widgetId == id }?.let { haptics.longPress(); editor.open(it.id) } }
+            app.widgetHost.onLongPress = { id -> app.home.items.firstOrNull { it.widgetId == id || id in it.stack }?.let { haptics.longPress(); editor.open(it.id) } }
             onDispose { app.widgetHost.onLongPress = null }
         }
         var pending by remember { mutableStateOf<Pair<AppEntry, Rect?>?>(null) }
         var focusSearch by remember { mutableStateOf(false) }
         var heightPx by remember { mutableIntStateOf(1) }
-        val light = wallpaperIsLight(settings.wallpaperDim, settings.wallLuma)
+        val light = rememberWallpaper().isLight(settings.wallpaperDim, settings.wallLuma)
         val ink = if (light) Color(0xFF1A1B20) else Color.White
         val iconColors = rememberIconColors(ink, settings.glyphInk, onWallpaper = true)
 
-        LaunchedEffect(light, drawer.value > .5f) {
+        // Yes/no views of the drawer's position: reading the position itself here would re-run this whole
+        // screen on every frame of the swipe. These change only when the answer does.
+        val drawerUp by remember { derivedStateOf { drawer.value > .5f } }
+        val drawerShown by remember { derivedStateOf { drawer.isShown } }
+        LaunchedEffect(light, drawerUp, settings.themeMode, settings.pureBlack) {
             val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
-            val lightBars = if (drawer.value > .5f) !isNightTheme(settings) else light
+            val lightBars = if (drawerUp) !isNightTheme(settings) else light
             controller.isAppearanceLightStatusBars = lightBars
             controller.isAppearanceLightNavigationBars = lightBars
         }
@@ -227,14 +234,15 @@ class MainActivity : ComponentActivity() {
             if (settings.hideStatusBar) controller.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
             else controller.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
         }
-        LaunchedEffect(home) { if (home > 0) { menu = null; editor.close(); pending = null; drawer.close() } }
+        LaunchedEffect(home) { if (home > 0) { menu = null; editor.close(); pending = null; widgetPage = -1; drawer.close() } }
         LaunchedEffect(stopCount) { if (stopCount > 0) { pending = null; drawer.snapClosed() } }
 
         val open: (AppEntry, Rect?) -> Unit = { entry, bounds ->
             haptics.confirm()
-            val opens = if (settings.countsDay == today()) settings.openCounts[entry.key] ?: 0 else 0
-            val overNudge = settings.openNudge > 0 && opens >= settings.openNudge
-            if (entry.key in settings.distracting || overNudge) pending = entry to bounds else launch(entry, bounds)
+            when (LaunchGate.decide(settings, entry.key, LaunchGate.day())) {
+                Gate.Open -> launch(entry, bounds)
+                is Gate.Pause -> pending = entry to bounds
+            }
         }
         val runGesture: (GestureBinding) -> Unit = { binding ->
             when (binding.action) {
@@ -251,6 +259,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // The gesture handlers below outlive recompositions, so they call these, which always hold the latest
+        // settings: a pause or daily limit set a moment ago applies to the very next swipe.
+        val latestGesture by rememberUpdatedState(runGesture)
         BackHandler(enabled = true) { }
         PredictiveBackHandler(enabled = drawer.isOpen) { events ->
             val start = drawer.value
@@ -268,35 +279,79 @@ class MainActivity : ComponentActivity() {
                 .background(Color.Black.copy(alpha = settings.wallpaperDim))
                 .pointerInput(settings.doubleTap, editor.editing) {
                     if (!editor.editing) detectTapGestures(
-                        onDoubleTap = { if (settings.doubleTap.action != Gesture.None) { haptics.tick(); runGesture(settings.doubleTap) } },
-                        onLongPress = { haptics.longPress(); if (!editor.editing) editor.open(null) },
+                        onDoubleTap = { if (settings.doubleTap.action != Gesture.None) { haptics.tick(); latestGesture(settings.doubleTap) } },
                     )
+                }
+                // Holding empty space arranges home, but only once the hold is clear: a finger that rests and then
+                // swipes (up for the apps, say) is swiping, and used to open arrange mode instead.
+                .pointerInput(editor.editing) {
+                    if (editor.editing) return@pointerInput
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        // Only the home screen itself: a hold inside the open app drawer is the drawer's business.
+                        if (drawer.isShown) return@awaitEachGesture
+                        fun moved(c: androidx.compose.ui.input.pointer.PointerInputChange, slop: Float) = (c.position - down.position).getDistance() > slop
+                        // Lifted, moved or taken by something else before the long-press time: not a hold.
+                        val early = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            var ended = false
+                            while (!ended) {
+                                val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                                ended = c == null || !c.pressed || c.isConsumed || moved(c, viewConfiguration.touchSlop)
+                            }
+                            true
+                        }
+                        if (early != null) return@awaitEachGesture
+                        // Held. It's a hold if the finger then lifts or keeps still a moment more; moving on is a swipe.
+                        // The moment is long enough for a finger that rests before swiping, as many people's do.
+                        val swiped = withTimeoutOrNull(450L) {
+                            var result: Boolean? = null
+                            while (result == null) {
+                                val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                                result = when {
+                                    c == null || !c.pressed -> false
+                                    moved(c, viewConfiguration.touchSlop * 2) -> true
+                                    else -> null
+                                }
+                            }
+                            result
+                        } ?: false
+                        // An item's own hold opens arrange mode with that item picked; this one mustn't undo it.
+                        if (!swiped && !editor.editing && !drawer.isShown) { haptics.longPress(); editor.open(null) }
+                    }
                 }
                 .pointerInput(settings.swipeDown, settings.swipeLeft, settings.swipeRight, editor.editing) {
                     if (editor.editing) return@pointerInput
                     var vertical: Boolean? = null
+                    var engaged = false
                     var dx = 0f; var dy = 0f
                     var tracker = VelocityTracker()
                     val fire = 64.dp.toPx()
                     detectDragGestures(
-                        onDragStart = { vertical = null; dx = 0f; dy = 0f; tracker = VelocityTracker() },
+                        onDragStart = { vertical = null; engaged = false; dx = 0f; dy = 0f; tracker = VelocityTracker() },
                         onDragEnd = {
                             val velocity = tracker.calculateVelocity()
                             // Before the code warms up, touch samples get dropped and velocity reads near zero,
                             // so a clear upward swipe counts as intent unless it ended in a real flick down.
                             if (vertical == true && dy < -fire && velocity.y < 700f) drawer.open()
                             else if (vertical == true && drawer.value > 0f) drawer.settle(-velocity.y)
-                            else if (vertical == true && dy > fire) runGesture(settings.swipeDown)
-                            else if (vertical == false && dx > fire) runGesture(settings.swipeRight)
-                            else if (vertical == false && dx < -fire) runGesture(settings.swipeLeft)
+                            else if (vertical == true && dy > fire) latestGesture(settings.swipeDown)
+                            else if (vertical == false && dx > fire) latestGesture(settings.swipeRight)
+                            else if (vertical == false && dx < -fire) latestGesture(settings.swipeLeft)
                         },
                         onDragCancel = { if (drawer.value > 0f) drawer.settle(0f) },
                         onDrag = { change, delta: Offset ->
                             change.consume()
                             tracker.addPointerInputChange(change)
-                            if (vertical == null) vertical = abs(delta.y) >= abs(delta.x)
                             dx += delta.x; dy += delta.y
-                            if (vertical == true && (dy < 0 || drawer.value > 0f)) drawer.drag(-delta.y)
+                            // Diagonal swipes count as vertical: anything steeper than about 30 degrees from
+                            // level. Deciding on abs(y) >= abs(x) made a north-east swipe up a coin flip.
+                            // Read again from the whole movement until the sheet follows the finger, so a thumb arc that
+                            // starts nearly level and bends upward still counts as a swipe up.
+                            if (!engaged) vertical = abs(dy) * 1.7f >= abs(dx)
+                            if (vertical == true && (dy < 0 || drawer.value > 0f)) {
+                                // The moment it turns vertical, the sheet catches up with the whole climb so far.
+                                if (!engaged) { engaged = true; drawer.drag(-dy) } else drawer.drag(-delta.y)
+                            }
                         },
                     )
                 },
@@ -309,7 +364,7 @@ class MainActivity : ComponentActivity() {
                 onWallpaper = { editor.close(); openSettings(SettingsActivity.ROUTE_WALLPAPER) },
                 onCustomize = { editor.close(); openSettings() },
                 onSettingsPage = { openSettings(it) },
-                onConfigure = { item -> runCatching { app.widgetHost.startAppWidgetConfigureActivityForResult(this@MainActivity, item.widgetId, 0, 7, null) } },
+                onConfigure = { item -> runCatching { app.widgetHost.startAppWidgetConfigureActivityForResult(this@MainActivity, item.widgetId, 0, REQUEST_SETUP_AGAIN, null) } },
                 modifier = Modifier.graphicsLayer {
                     val p = drawer.value
                     val s = (1f - p.coerceIn(0f, 1f) * .08f) * leaving.value
@@ -319,7 +374,7 @@ class MainActivity : ComponentActivity() {
                     transformOrigin = TransformOrigin(.5f, .35f)
                 },
             )
-            if (drawer.isShown) Box(
+            if (drawerShown) Box(
                 Modifier.fillMaxSize().graphicsLayer {
                     val p = drawer.value
                     // Past 1 the spring stretches the sheet from its base, so overshoot never bares the wallpaper below it.
@@ -333,7 +388,7 @@ class MainActivity : ComponentActivity() {
                 },
             ) {
                 AppDrawer(
-                    apps, settings, dots, drawer, haptics, open,
+                    apps, settings, visibility, dots, drawer, haptics, open,
                     onMenu = { haptics.longPress(); menu = it },
                     onSearchWeb = { SystemActions.webSearch(this@MainActivity, it) },
                     onSettings = { openSettings() },
@@ -343,7 +398,7 @@ class MainActivity : ComponentActivity() {
             }
             pending?.let { (entry, bounds) ->
                 PauseOverlay(
-                    entry.label(settings), settings.pauseSeconds, if (settings.countsDay == today()) settings.openCounts[entry.key] ?: 0 else 0,
+                    entry.label(settings), settings.pauseSeconds, LaunchGate.opensToday(settings, entry.key, LaunchGate.day()),
                     onOpen = { pending = null; launch(entry, bounds) },
                     onCancel = { pending = null },
                 )
@@ -355,12 +410,15 @@ class MainActivity : ComponentActivity() {
         ) { provider ->
             val page = widgetPage
             widgetPage = -1
+            // A flow that never came back is over: free its widget before starting another.
+            abandonWidget()
             pendingWidget = PendingWidget(app.widgetHost.allocateAppWidgetId(), page)
             bindWidget(provider)
         }
     }
 
-    private fun isNightTheme(s: Settings) = when (s.themeMode) {
+    // Pure black always draws the dark theme (see ZpicTheme), so the bars over it need light icons.
+    private fun isNightTheme(s: Settings) = s.pureBlack || when (s.themeMode) {
         com.zpic.launcher.data.ThemeMode.Light -> false
         com.zpic.launcher.data.ThemeMode.Dark -> true
         else -> resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
@@ -370,63 +428,72 @@ class MainActivity : ComponentActivity() {
     private val homeEditor = HomeEditor()
 
     private data class PendingWidget(val id: Int, val page: Int)
-    private var pendingWidget: PendingWidget? = null
 
-    private val bindResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        if (r.resultCode == RESULT_OK) configureWidget() else abandonWidget()
-    }
-    private val configureResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        if (r.resultCode == RESULT_OK) placeWidget() else abandonWidget()
-    }
+    /**
+     * The widget being added, kept on disk: Android may stop Zpic while a permission or setup screen is open,
+     * and the answer then arrives at a new copy of this activity, which must still know what it was for.
+     */
+    private val flow by lazy { getSharedPreferences("widget_flow", MODE_PRIVATE) }
+    private var pendingWidget: PendingWidget?
+        get() = flow.getInt("id", -1).takeIf { it != -1 }?.let { PendingWidget(it, flow.getInt("page", 0)) }
+        set(v) = flow.edit { if (v == null) clear() else putInt("id", v.id).putInt("page", v.page) }
+
+    /** True while a permission or setup screen for the pending widget is open; only ever in memory. */
+    private var awaiting = false
 
     private fun bindWidget(provider: AppWidgetProviderInfo) {
         val id = pendingWidget?.id ?: return
-        if (AppWidgetManager.getInstance(this).bindAppWidgetIdIfAllowed(id, provider.provider)) configureWidget()
-        else bindResult.launch(
-            Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, provider.provider),
-        )
+        // Bound for the profile it comes from, so work widgets work too.
+        if (AppWidgetManager.getInstance(this).bindAppWidgetIdIfAllowed(id, provider.profile, provider.provider, null)) configureWidget()
+        else {
+            awaiting = true
+            @Suppress("DEPRECATION") startActivityForResult(
+                Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, provider.provider)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, provider.profile),
+                REQUEST_BIND,
+            )
+        }
     }
 
     private fun configureWidget() {
         val id = pendingWidget?.id ?: return
-        val setup = AppWidgetManager.getInstance(this).getAppWidgetInfo(id)?.configure
-        if (setup == null) { placeWidget(); return }
-        // Some setup screens aren't exported to launchers; the widget still works with its defaults.
-        runCatching {
-            configureResult.launch(Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).setComponent(setup).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
-        }.onFailure { placeWidget() }
+        val info = AppWidgetManager.getInstance(this).getAppWidgetInfo(id)
+        val setup = info?.configure
+        // A widget whose setup is optional starts with its defaults, as on the phone's own launcher; it can be set up later.
+        val optional = Build.VERSION.SDK_INT >= 31 && info != null && info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL != 0
+        if (setup == null || optional) { placeWidget(); return }
+        // Started by the system for us, which reaches setup screens that aren't exported to launchers and those
+        // in a work profile. If even that fails, the widget still works with its defaults.
+        runCatching { awaiting = true; app.widgetHost.startAppWidgetConfigureActivityForResult(this, id, 0, REQUEST_SETUP_NEW, null) }
+            .onFailure { awaiting = false; placeWidget() }
+    }
+
+    /** Both screens report back here, including to a copy of this activity started after Zpic was stopped. */
+    @Deprecated("The widget host's setup call reports back only here.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            REQUEST_BIND -> { awaiting = false; if (resultCode == RESULT_OK) configureWidget() else abandonWidget() }
+            REQUEST_SETUP_NEW -> { awaiting = false; if (resultCode == RESULT_OK) placeWidget() else abandonWidget() }
+        }
     }
 
     private fun placeWidget() {
         val w = pendingWidget ?: return
         pendingWidget = null
-        val info = AppWidgetManager.getInstance(this).getAppWidgetInfo(w.id)
-        val id = "w${w.id}"
-        app.settings.update { s ->
-            // The real page size, measured by the home screen, so the widget gets the cells it actually needs.
-            val page = homeEditor.pageSize
-            val cw = (if (page.width > 0) page.width.toFloat() else resources.displayMetrics.widthPixels * .92f) / s.homeColumns
-            val ch = (if (page.height > 0) page.height.toFloat() else resources.displayMetrics.heightPixels * .78f) / s.homeRows
-            val items = gridOf(s)
-            var (sx, sy) = widgetStartSpan(info, cw, ch, s.homeColumns, s.homeRows)
-            var spot = findFree(items, sx, sy, w.page, Int.MAX_VALUE / 2, s.homeColumns, s.homeRows)
-            // A busy page shouldn't send the widget to another one: use the biggest size that still fits here,
-            // not its minimum, so it fills the gap it lands in instead of leaving space around it.
-            if (spot == null || spot.first != w.page) {
-                val limits = widgetLimits(info, cw, ch, s.homeColumns, s.homeRows)
-                val sizes = buildList { for (x in limits.minX..sx) for (y in limits.minY..sy) add(x to y) }
-                    .sortedWith(compareByDescending<Pair<Int, Int>> { it.first * it.second }.thenByDescending { it.first })
-                for ((x, y) in sizes) {
-                    val here = findFree(items, x, y, w.page, w.page + 1, s.homeColumns, s.homeRows) ?: continue
-                    spot = here; sx = x; sy = y
-                    break
-                }
-            }
-            if (spot == null) s else s.copy(grid = items + HomeCell(id, HomeKind.Widget, spot.first, spot.second, spot.third, sx, sy, widgetId = w.id))
-        }
-        homeEditor.open(id)
+        val spec = AppWidgetManager.getInstance(this).getAppWidgetInfo(w.id)?.spec()
+        val s = app.settings.settings.value
+        // The real page size, measured by the home screen, so the widget gets the cells it actually needs.
+        val page = homeEditor.pageSize
+        val cw = (if (page.width > 0) page.width.toFloat() else resources.displayMetrics.widthPixels * .92f) / s.homeColumns
+        val ch = (if (page.height > 0) page.height.toFloat() else resources.displayMetrics.heightPixels * .78f) / s.homeRows
+        val want = widgetStartSpan(spec, cw, ch, s.homeColumns, s.homeRows)
+        val limits = widgetLimits(spec, cw, ch, s.homeColumns, s.homeRows)
+        // Fills the gap it lands in at the largest size it allows; the binding is released if there's no room at all.
+        val id = app.home.placeWidget(w.id, w.page, want, limits.minX to limits.minY)
+        if (id != null) homeEditor.open(id) else SystemActions.toast(this, "No room for this widget")
     }
 
     private fun abandonWidget() {
@@ -435,9 +502,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun placeApp(entry: AppEntry) {
-        app.settings.update { it.copy(grid = addApps(gridOf(it), listOf(entry.key), it.homeMain, it.homeColumns, it.homeRows)) }
+        app.home.addApps(listOf(entry.key))
     }
 }
+
+/** Permission to bind a widget being added. */
+private const val REQUEST_BIND = 9
+/** Setup for a widget being added, whose answer decides whether it's placed. */
+private const val REQUEST_SETUP_NEW = 8
+/** Setup again for a placed widget; nothing waits on its answer. */
+private const val REQUEST_SETUP_AGAIN = 7
 
 private fun CoroutineScope.launchSafely(block: suspend () -> Unit) {
     launch { runCatching { block() } }

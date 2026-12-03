@@ -1,5 +1,7 @@
 package com.zpic.launcher.system
 
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withRotation
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -120,11 +122,11 @@ class Art(val c: Canvas, val w: Float, val h: Float, val spec: ArtSpec, seed: In
 
     fun stripes(angle: Float, n: Int, tone: (Int) -> Int) {
         val count = (n * d).toInt().coerceAtLeast(2)
-        c.save(); c.rotate(angle, w / 2, h / 2)
         val span = hypot(w, h) * 1.5f
         val band = span / count
-        repeat(count) { i -> rect(-span / 2 + w / 2, -span / 2 + h / 2 + i * band, span, band + 1, 0f, tone(i)) }
-        c.restore()
+        c.withRotation(angle, w / 2, h / 2) {
+            repeat(count) { i -> rect(-span / 2 + w / 2, -span / 2 + h / 2 + i * band, span, band + 1, 0f, tone(i)) }
+        }
     }
 
     fun tiles(columns: Int, cell: (Int, Int, Float, Float, Float) -> Unit) {
@@ -235,7 +237,7 @@ val artDesigns: List<ArtDesign> = buildList {
     add(oneui, "Dune") { waves(this, 3, .05f, .5f, .4f); glow(w * .8f, h * .15f, w * .7f, a(.7f)) }
     add(oneui, "Prism") { bg(t(.1f)); repeat(5) { i -> val path = Path().apply { moveTo(w * (i * .25f - .1f), 0f); lineTo(w * (i * .25f + .3f), 0f); lineTo(w * (.5f + (i - 2) * .05f), h); close() }; grad(t(.4f + i * .06f), a(.2f), path, 0f, 0f, 0f, h) } }
     add(oneui, "Drift") { mesh(this, 3, .7f); val n = (24 * d).toInt().coerceAtLeast(6); repeat(n) { disc(rnd(0f, w), rnd(0f, h), rnd(2f, w * .012f), ColorUtils.setAlphaComponent(t(.92f), 120)) } }
-    add(oneui, "Petal") { bg(t(.1f)); repeat(8) { i -> c.save(); c.rotate(i * 45f, w * .5f, h * .5f); orb(w * .5f, h * .5f - w * .38f, w * .28f, t(.7f), t(.25f)); c.restore() } }
+    add(oneui, "Petal") { bg(t(.1f)); repeat(8) { i -> c.withRotation(i * 45f, w * .5f, h * .5f) { orb(w * .5f, h * .5f - w * .38f, w * .28f, t(.7f), t(.25f)) } } }
 
     val ios = "iOS"
     add(ios, "Mesh") { mesh(this, 6, 1.3f) }
@@ -258,7 +260,7 @@ val artDesigns: List<ArtDesign> = buildList {
     add(oxygen, "Facets") { bg(t(.1f)); tiles(5) { i, j, x, y, s -> val path = Path().apply { if ((i + j) % 2 == 0) { moveTo(x, y); lineTo(x + s, y); lineTo(x, y + s) } else { moveTo(x + s, y); lineTo(x + s, y + s); lineTo(x, y + s) }; close() }; fill(t(rnd(.14f, .4f)), path) } }
     add(oxygen, "Squares") { bg(t(.1f)); repeat((8 * d).toInt().coerceAtLeast(3)) { i -> val s = hypot(w, h) * (1f - i * .11f); rect(w / 2 - s / 2, h / 2 - s / 2, s, s, 0f, t(.1f + i * .06f)) } }
     add(oxygen, "Steps") { bg(t(.1f)); val n = (8 * d).toInt().coerceAtLeast(3); repeat(n) { i -> rect(w * i / n, h * (1f - (i + 1f) / n * .8f), w / n + 1, h, 0f, t(.16f + i * .05f)) } }
-    add(oxygen, "Slash") { bg(t(.1f)); c.save(); c.rotate(24f, w / 2, h / 2); rect(w * .3f, -h, w * .14f, h * 3, 0f, a(.58f)); rect(w * .52f, -h, w * .06f, h * 3, 0f, t(.4f)); c.restore() }
+    add(oxygen, "Slash") { bg(t(.1f)); c.withRotation(24f, w / 2, h / 2) { rect(w * .3f, -h, w * .14f, h * 3, 0f, a(.58f)); rect(w * .52f, -h, w * .06f, h * 3, 0f, t(.4f)) } }
     add(oxygen, "Delta") { bg(t(.08f)); repeat(6) { i -> val s = 1f - i * .15f; val path = Path().apply { moveTo(w / 2, h * .5f - w * .9f * s); lineTo(w / 2 + w * .85f * s, h * .5f + w * .6f * s); lineTo(w / 2 - w * .85f * s, h * .5f + w * .6f * s); close() }; fill(t(.1f + i * .09f), path) } }
 
     val hyper = "HyperOS"
@@ -267,10 +269,10 @@ val artDesigns: List<ArtDesign> = buildList {
     add(hyper, "Capsules") { bg(t(.1f)); val n = (5 * d).toInt().coerceAtLeast(2); repeat(n) { i -> rect(w * (.1f + i * .8f / n), h * (.15f + (i % 3) * .1f), w * .13f, h * .6f, w * .065f, if (i % 2 == 0) t(.5f) else a(.6f)) } }
     add(hyper, "Rings") { bg(t(.1f)); ring(w * .5f, h * .35f, w * .34f, w * .1f, a(.62f)); ring(w * .5f, h * .66f, w * .3f, w * .1f, t(.5f)) }
     add(hyper, "Check") { bg(t(.1f)); tiles(4) { i, j, x, y, s -> if ((i + j) % 2 == 0) rect(x, y, s, s, 0f, t(.3f)) } }
-    add(hyper, "Quarters") { bg(t(.1f)); tiles(3) { i, j, x, y, s -> val cx = x + if ((i + j) % 2 == 0) 0f else s; val cy = y + if (j % 2 == 0) 0f else s; c.save(); c.clipRect(x, y, x + s, y + s); disc(cx, cy, s, if ((i * 3 + j) % 3 == 0) a(.6f) else t(.3f + (i % 2) * .15f)); c.restore() } }
+    add(hyper, "Quarters") { bg(t(.1f)); tiles(3) { i, j, x, y, s -> val cx = x + if ((i + j) % 2 == 0) 0f else s; val cy = y + if (j % 2 == 0) 0f else s; c.withClip(x, y, x + s, y + s) { disc(cx, cy, s, if ((i * 3 + j) % 3 == 0) a(.6f) else t(.3f + (i % 2) * .15f)) } } }
     add(hyper, "Blocks") { bg(t(.1f)); rect(0f, 0f, w * .6f, h * .4f, 0f, t(.3f)); rect(w * .6f, h * .2f, w * .4f, h * .35f, 0f, a(.6f)); rect(0f, h * .6f, w * .4f, h * .4f, 0f, t(.5f)); disc(w * .72f, h * .8f, w * .22f, t(.7f)) }
     add(hyper, "Discs") { bg(t(.6f), t(.2f)); repeat(4) { i -> disc(w * .5f, h * (.25f + i * .15f), w * (.34f - i * .03f), t(.72f - i * .13f)) } }
-    add(hyper, "Half") { bg(t(.12f)); c.save(); c.clipRect(0f, 0f, w, h * .5f); disc(w * .5f, h * .5f, w * .44f, a(.6f)); c.restore(); c.save(); c.clipRect(0f, h * .5f, w, h); disc(w * .5f, h * .5f, w * .44f, t(.4f)); c.restore() }
+    add(hyper, "Half") { bg(t(.12f)); c.withClip(0f, 0f, w, h * .5f) { disc(w * .5f, h * .5f, w * .44f, a(.6f)) }; c.withClip(0f, h * .5f, w, h) { disc(w * .5f, h * .5f, w * .44f, t(.4f)) } }
     add(hyper, "Grid") { bg(t(.08f)); tiles(6) { _, _, x, y, s -> rect(x + s * .12f, y + s * .12f, s * .76f, s * .76f, s * .2f, t(rnd(.12f, .34f))) } }
 }
 

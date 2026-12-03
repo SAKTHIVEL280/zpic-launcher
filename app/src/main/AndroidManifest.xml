@@ -20,6 +20,7 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"
         android:enableOnBackInvokedCallback="true"
+        tools:targetApi="33"
         android:supportsRtl="true"
         android:theme="@style/Theme.Zpic">
 
@@ -45,7 +46,6 @@
         <activity
             android:name=".ui.settings.SettingsActivity"
             android:exported="true"
-            android:label="@string/app_name"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

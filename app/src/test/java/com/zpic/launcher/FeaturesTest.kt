@@ -54,6 +54,32 @@ class FeaturesTest {
         assertEquals("mine", merged.intention); assertEquals(setOf("z"), merged.hidden)
     }
 
+    @Test fun sharedLayoutLeavesOutMyAppsAndKeepsTheirs() {
+        val mine = Settings(favorites = listOf("f"), dock = listOf("d"), customSlots = mapOf("c" to 3), groupOverrides = mapOf("g" to "Work"), musicApp = "m")
+        val out = shareable(mine)
+        assertTrue(out.favorites.isEmpty() && out.dock.isEmpty() && out.customSlots.isEmpty() && out.groupOverrides.isEmpty())
+        assertNull(out.musicApp)
+        val merged = applyShared(Settings(customSlots = mapOf("x" to 1), musicApp = "z"), shareable(Settings(customSlots = mapOf("y" to 2))))
+        assertEquals(mapOf("x" to 1), merged.customSlots); assertEquals("z", merged.musicApp)
+    }
+
+    @Test fun sharedLayoutKeepsMyWidgetAndTheDefaultClock() {
+        // Someone still on the default layout shares it: no saved grid, so the clock and pins come from the default.
+        val out = applyShared(Settings(widgetId = 5), shareable(Settings()))
+        assertEquals(5, out.widgetId)
+        val grid = out.grid!!
+        assertTrue(grid.any { it.kind == HomeKind.Clock })
+        assertTrue(grid.any { it.kind == HomeKind.Pins })
+        assertTrue(grid.any { it.kind == HomeKind.Widget && it.widgetId == 5 })
+    }
+
+    @Test fun sharedLayoutNeverBringsAnotherPhonesWidgets() {
+        val shared = Settings(sharedLayout = true, grid = listOf(w1.copy(widgetId = 9), HomeCell("clock", HomeKind.Clock, col = 0, row = 4, spanX = 6, spanY = 4)))
+        val grid = applyShared(Settings(), shared).grid!!
+        assertTrue(grid.none { it.widgetId == 9 })
+        assertTrue(grid.any { it.kind == HomeKind.Clock })
+    }
+
     @Test fun settingsSearch() {
         assertEquals("Wi-Fi", searchSettings("wi").first().title)
         assertTrue(searchSettings("zzz").isEmpty())

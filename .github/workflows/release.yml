@@ -1,0 +1,37 @@
+name: Release
+# Pushing a version tag builds the APK and publishes it. A tag with a suffix (v1.8.0-beta.1) is a pre-release.
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :app:testDebugUnitTest :app:assembleRelease
+      - name: Name the APK and notes
+        id: meta
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          code=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
+          cp app/build/outputs/apk/release/*.apk "zpic-launcher-$version.apk"
+          {
+            if [[ "$version" == *-* ]]; then echo "**Beta: needs testing, not a stable release.**"; echo; fi
+            cat "fastlane/metadata/android/en-US/changelogs/$code.txt"
+          } > notes.md
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]]; then echo "pre=true" >> "$GITHUB_OUTPUT"; else echo "pre=false" >> "$GITHUB_OUTPUT"; fi
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Zpic Launcher ${{ steps.meta.outputs.version }}
+          body_path: notes.md
+          files: zpic-launcher-${{ steps.meta.outputs.version }}.apk
+          prerelease: ${{ steps.meta.outputs.pre }}
+          make_latest: ${{ steps.meta.outputs.pre == 'true' && 'false' || 'true' }}

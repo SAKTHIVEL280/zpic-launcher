@@ -74,7 +74,8 @@ fun nextEvent(context: Context): String? {
     return runCatching {
         context.contentResolver.query(uri, arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN), "${CalendarContract.Instances.ALL_DAY}=0", null, "${CalendarContract.Instances.BEGIN} ASC")?.use { c ->
             if (!c.moveToFirst()) null
-            else "${c.getString(0)} · ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(c.getLong(1)))}"
+            // The phone's time format, so a 24-hour phone doesn't get "3:00 PM".
+            else "${c.getString(0)} · ${android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(c.getLong(1)))}"
         }
     }.getOrNull()
 }

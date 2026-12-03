@@ -1,5 +1,6 @@
 package com.zpic.launcher.system
 
+import androidx.core.graphics.scale
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -48,7 +49,7 @@ fun contrast(a: Float, b: Float) = (max(a, b) + .05f) / (minOf(a, b) + .05f)
 /** Measures a wallpaper exactly as it will be shown (already cropped to the screen). */
 fun measureWallpaper(bitmap: Bitmap): WallLuma {
     val w = LUMA_COLS * SAMPLE; val h = LUMA_ROWS * SAMPLE
-    val small = Bitmap.createScaledBitmap(bitmap, w, h, true)
+    val small = bitmap.scale(w, h)
     val px = IntArray(w * h).also { small.getPixels(it, 0, w, 0, 0, w, h) }
     if (small !== bitmap) small.recycle()
     val mean = ArrayList<Float>(LUMA_COLS * LUMA_ROWS)

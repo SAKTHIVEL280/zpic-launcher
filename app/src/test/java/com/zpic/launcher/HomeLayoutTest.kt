@@ -83,6 +83,33 @@ class HomeLayoutTest {
         assertEquals(2, grown.col); assertEquals(6, grown.spanX); assertEquals(8, grown.col + grown.spanX)
     }
 
+    @Test fun cornersKeepAClocksShapeAndEdgesStretchOneWay() {
+        // A clock whose content is twice as wide as tall, in cells.
+        val c = HomeCell("c", HomeKind.Clock, col = 0, row = 0, spanX = 4, spanY = 2)
+        val shape = SpanLimits(aspect = 2f)
+        // The bottom-right corner, pulled right: it grows in its shape.
+        val bigger = resizedCell(listOf(c), c, 2, 0, 1, 1, 10, 12, shape)!!
+        assertEquals(6, bigger.spanX); assertEquals(3, bigger.spanY); assertEquals(0, bigger.row)
+        // The top-left corner keeps the bottom-right corner still.
+        val moved = c.copy(col = 4, row = 4)
+        val left = resizedCell(listOf(moved), moved, -2, 0, -1, -1, 10, 12, shape)!!
+        assertEquals(8, left.col + left.spanX); assertEquals(6, left.row + left.spanY)
+        // A corner that hasn't moved yet changes nothing, rather than reshaping the clock.
+        assertEquals(c, resizedCell(listOf(c), c, 0, 0, 1, 1, 10, 12, shape))
+        // An edge stretches just its own axis, whatever the shape.
+        val wider = resizedCell(listOf(c), c, 4, 0, 1, 0, 10, 12, shape)!!
+        assertEquals(8, wider.spanX); assertEquals(2, wider.spanY)
+        // Out of room, it gives up rather than squeezing out of shape.
+        assertNull(resizedCell(listOf(c), c, 0, 6, 1, 1, 10, 12, shape))
+    }
+
+    @Test fun fitTrimsTheEmptySpaceAroundAClock() {
+        val roomy = HomeCell("c", HomeKind.Clock, col = 0, row = 0, spanX = 6, spanY = 6)
+        val fitted = com.zpic.launcher.data.fitToAspect(listOf(roomy), roomy, 2f, 10, 12)!!
+        assertEquals(6, fitted.spanX); assertEquals(3, fitted.spanY)
+        assertNull(com.zpic.launcher.data.fitToAspect(listOf(fitted), fitted, 2f, 10, 12))
+    }
+
     @Test fun fullWidthFillsTheRowUnlessBlocked() {
         val w = HomeCell("w", HomeKind.Widget, col = 2, row = 4, spanX = 4, spanY = 2, widgetId = 1)
         val full = fullWidth(listOf(w), w, 10)!!
@@ -152,6 +179,13 @@ class PresetTest {
             val out = com.zpic.launcher.data.applyPreset(listOf(app), p, 5, 6)
             assertTrue(out.any { it.app == "A" })
             assertTrue(out.all { com.zpic.launcher.data.isFree(out, it) })
+        }
+    }
+
+    @Test fun presetsKeepZpicsOwnWidgets() {
+        val music = HomeCell("m", HomeKind.Media, col = 0, row = 6, spanX = 10, spanY = 3)
+        com.zpic.launcher.data.HomePreset.entries.forEach { p ->
+            assertTrue(com.zpic.launcher.data.applyPreset(listOf(music), p, 10, 12).any { it.kind == HomeKind.Media })
         }
     }
 }

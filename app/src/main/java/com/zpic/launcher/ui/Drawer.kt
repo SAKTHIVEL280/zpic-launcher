@@ -1,5 +1,13 @@
 package com.zpic.launcher.ui
 
+import androidx.compose.ui.input.pointer.pointerInput
+
+import androidx.compose.foundation.rememberScrollState
+
+import androidx.compose.foundation.horizontalScroll
+
+import androidx.compose.foundation.gestures.detectTapGestures
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -90,6 +98,9 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zpic.launcher.data.AppEntry
+import com.zpic.launcher.data.AppVisibility
+import com.zpic.launcher.data.Surface
+import com.zpic.launcher.data.shownOn
 import com.zpic.launcher.ZpicApp
 import com.zpic.launcher.data.DrawerFolder
 import com.zpic.launcher.data.DrawerMode
@@ -121,6 +132,7 @@ typealias Launch = (AppEntry, AndroidRect?) -> Unit
 fun AppDrawer(
     apps: List<AppEntry>,
     settings: Settings,
+    visibility: AppVisibility,
     dots: Set<String>,
     controller: DrawerController,
     haptics: Haptics,
@@ -140,9 +152,8 @@ fun AppDrawer(
     val isSearching = query.isNotBlank()
     var openFolder by remember { mutableStateOf<DrawerFolder?>(null) }
 
-    val visible = remember(apps, settings.hidden, settings.renamed, settings.drawerFolders, isSearching) {
-        apps.filter { it.key !in settings.hidden }
-            .filter { a -> isSearching || settings.drawerFolders.none { a.key in it.apps } }
+    val visible = remember(apps, visibility, settings.renamed, isSearching) {
+        apps.shownOn(visibility, if (isSearching) Surface.Search else Surface.AppList) { it.key }
             .map { it to it.label(settings) }
             .sortedWith(compareBy<Pair<AppEntry, String>> { sectionOf(it.second).let { c -> if (c == '#') '\u0000' else c } }.thenBy { it.second.lowercase() })
     }
@@ -168,14 +179,16 @@ fun AppDrawer(
     val firstIndex = remember(rows) {
         buildMap { rows.forEachIndexed { i, r -> if (r.firstOfLetter) put(r.letter, i + FIRST_ROW) } }
     }
-    val recent = rememberRecents(apps, settings)
+    val recent = rememberRecents(apps, settings, visibility)
     val pages = settings.drawerMode
     val listLike = pages == DrawerMode.Text
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     val currentLetter by remember(rows) {
         derivedStateOf {
-            val first = if (settings.drawerMode != DrawerMode.Text) gridState.firstVisibleItemIndex else listState.firstVisibleItemIndex
+            // The first row actually in view: the one tucked under the top padding isn't what the eye reads as "here".
+            val first = if (settings.drawerMode != DrawerMode.Text) gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.offset.y >= -it.size.height / 2 }?.index ?: gridState.firstVisibleItemIndex
+            else listState.layoutInfo.visibleItemsInfo.firstOrNull { it.offset >= -it.size / 2 }?.index ?: listState.firstVisibleItemIndex
             rows.getOrNull((first - FIRST_ROW).coerceAtLeast(0))?.letter
         }
     }
@@ -183,10 +196,13 @@ fun AppDrawer(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val focus = remember { FocusRequester() }
-    val drawerOpen = controller.isOpen
-    LaunchedEffect(drawerOpen) {
-        if (drawerOpen && settings.autoKeyboard) runCatching { focus.requestFocus() }
-        if (!drawerOpen) {
+    // Settled states, not the target: a finger dragging the sheet past halfway mustn't pop the keyboard up, and
+    // pulling an open drawer partway down and back mustn't wipe the search or jump the list to the top.
+    val fullyOpen by remember { derivedStateOf { controller.value >= .999f } }
+    val fullyClosed by remember { derivedStateOf { controller.value <= .001f && !controller.isOpen } }
+    LaunchedEffect(fullyOpen) { if (fullyOpen && settings.autoKeyboard) runCatching { focus.requestFocus() } }
+    LaunchedEffect(fullyClosed) {
+        if (fullyClosed) {
             query = ""
             focusManager.clearFocus()
             keyboard?.hide()
@@ -201,8 +217,11 @@ fun AppDrawer(
         }
     }
     LaunchedEffect(query) { listState.scrollToItem(0); gridState.scrollToItem(0) }
-    LaunchedEffect(results, isSearching) {
-        if (isSearching && settings.autoLaunch && results.size == 1) onLaunch(results[0].first, null)
+    // Keyed on which app is the only match, not on the list: launching updates the launch counts, which
+    // rebuilds the list, and keying on that relaunched the same app over and over until the drawer closed.
+    val onlyMatch = if (isSearching && results.size == 1) results[0].first.key else null
+    LaunchedEffect(onlyMatch) {
+        if (onlyMatch != null && settings.autoLaunch) results.firstOrNull { it.first.key == onlyMatch }?.let { onLaunch(it.first, null) }
     }
 
     val nested = remember(controller) {
@@ -266,7 +285,8 @@ fun AppDrawer(
             drawRect(Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = size.height - edge, endY = size.height), blendMode = BlendMode.DstIn)
         }
 
-    Box(Modifier.fillMaxSize().background(colors.surface.copy(alpha = settings.drawerOpacity))) {
+    // The sheet owns every touch on it: taps in its gaps used to reach the faded home screen and dock below.
+    Box(Modifier.fillMaxSize().background(colors.surface.copy(alpha = settings.drawerOpacity)).pointerInput(Unit) { detectTapGestures { } }) {
         val searchBar: @Composable () -> Unit = {
             SearchBar(
                 query, { query = it }, focus, searchTop,
@@ -288,9 +308,9 @@ fun AppDrawer(
                     else if (isSearching) WebRow(query, onSearchWeb)
                                 } }
                 when {
-                    !isSearching && pages == DrawerMode.Custom -> CustomPages(apps.filter { it.key !in settings.hidden }, settings, dots, iconColors, controller, if (searchTop) 0.dp else statusPad.calculateTopPadding(), onLaunch, onMenu)
-                    !isSearching && pages == DrawerMode.Groups -> GroupsPage(apps.filter { it.key !in settings.hidden }, settings, dots, iconColors, contentPad, header, onLaunch, onMenu)
-                    listLike -> TextList(rows, listState, settings, dots, touched, contentPad, progress, onLaunch, onMenu, header)
+                    !isSearching && pages == DrawerMode.Custom -> CustomPages(apps.shownOn(visibility, Surface.AppPages) { it.key }, settings, dots, iconColors, controller, if (searchTop) 0.dp else statusPad.calculateTopPadding(), onLaunch, onMenu)
+                    !isSearching && pages == DrawerMode.Groups -> GroupsPage(apps.shownOn(visibility, Surface.AppPages) { it.key }, settings, dots, iconColors, contentPad, header, onLaunch, onMenu)
+                    listLike -> TextList(rows, listState, settings, dots, touched, contentPad, progress, onLaunch, onMenu, header, searching = isSearching)
                     else -> IconGrid(rows, gridState, settings, dots, touched, iconColors, contentPad, onLaunch, onMenu, header)
                 }
                 if (railOn) AlphabetRail(
@@ -327,7 +347,7 @@ private fun rowInteraction(active: Boolean?): Pair<Float, Color> {
 @Composable
 private fun TextRow(
     row: AppRow, settings: Settings, dot: Boolean, touched: Char?, index: Int, progress: () -> Float,
-    onLaunch: Launch, onMenu: (AppEntry) -> Unit,
+    onLaunch: Launch, onMenu: (AppEntry) -> Unit, letterColumn: Boolean = true,
 ) {
     val motion = LocalMotion.current
     val source = remember { MutableInteractionSource() }
@@ -353,9 +373,10 @@ private fun TextRow(
             .padding(vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(36.dp), Alignment.Center) {
+        // The letter column only where letters show; search results line up with the web and settings rows instead.
+        if (letterColumn) Box(Modifier.width(36.dp), Alignment.Center) {
             if (row.firstOfLetter) Text(row.letter.toString(), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        }
+        } else Spacer(Modifier.width(8.dp))
         Text(
             row.label, color = tint, fontSize = settings.drawerTextSize.sp, lineHeight = (settings.drawerTextSize + 6).sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
@@ -370,11 +391,12 @@ private fun TextRow(
 private fun TextList(
     rows: List<AppRow>, state: LazyListState, settings: Settings, dots: Set<String>, touched: Char?,
     pad: PaddingValues, progress: () -> Float, onLaunch: Launch, onMenu: (AppEntry) -> Unit, header: @Composable () -> Unit,
+    searching: Boolean = false,
 ) {
     LazyColumn(Modifier.fillMaxSize(), state, pad) {
         item(key = "header") { header() }
         itemsIndexed(rows, key = { _, r -> r.app.key }) { i, r ->
-            TextRow(r, settings, settings.dots && r.app.packageName in dots, touched, i, progress, onLaunch, onMenu)
+            TextRow(r, settings, settings.dots && r.app.packageName in dots, touched, i, progress, onLaunch, onMenu, letterColumn = searching.not())
         }
     }
 }
@@ -423,7 +445,8 @@ internal fun GridCell(
 @Composable
 private fun FolderRow(s: Settings, onOpen: (DrawerFolder) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Scrolls sideways when there are more folders than fit, instead of squeezing the last ones away.
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         s.drawerFolders.forEach { f ->
             Text("${f.title}  ${f.apps.size}", Modifier.clip(CircleShape).background(scheme.secondaryContainer).combinedClickable { onOpen(f) }.padding(horizontal = 16.dp, vertical = 10.dp), color = scheme.onSecondaryContainer, fontSize = 14.sp, maxLines = 1)
         }
@@ -472,7 +495,10 @@ private fun SearchBar(query: String, onChange: (String) -> Unit, focus: FocusReq
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.then(if (top) Modifier.statusBarsPadding() else Modifier.navigationBarsPadding()).padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().height(56.dp)
-            .clip(CircleShape).background(colors.surfaceContainerHigh).padding(start = 18.dp, end = 4.dp),
+            .clip(CircleShape).background(colors.surfaceContainerHigh)
+            // A tap anywhere on the bar starts typing, rather than falling through to what's behind it.
+            .pointerInput(Unit) { detectTapGestures { runCatching { focus.requestFocus() } } }
+            .padding(start = 18.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Outlined.Search, null, tint = colors.onSurfaceVariant)

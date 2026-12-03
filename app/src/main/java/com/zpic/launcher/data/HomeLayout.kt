@@ -59,6 +59,30 @@ fun gridOf(s: Settings): List<HomeCell> {
     return fitted(base, s.homeColumns, s.homeRows)
 }
 
+/**
+ * The layout moved to a grid of another size, every item keeping its place and size on screen. Each edge is
+ * scaled, so neighbours stay neighbours; apps and folders take the new grid's app size, so icons stay uniform.
+ * Without this a grid change kept cell counts, which stretched or squashed everything, and could squash a
+ * one-row widget below the height it can draw at.
+ */
+fun regrid(items: List<HomeCell>, fromCols: Int, fromRows: Int, toCols: Int, toRows: Int): List<HomeCell> {
+    if (fromCols == toCols && fromRows == toRows) return items
+    fun scale(start: Int, span: Int, from: Int, to: Int): Pair<Int, Int> {
+        val a = (start.toFloat() * to / from).roundToInt()
+        val b = ((start + span).toFloat() * to / from).roundToInt()
+        return a to (b - a).coerceAtLeast(1)
+    }
+    return fitted(
+        items.map { c ->
+            val (col, sx) = scale(c.col, c.spanX, fromCols, toCols)
+            val (row, sy) = scale(c.row, c.spanY, fromRows, toRows)
+            if (c.kind == HomeKind.App || c.kind == HomeKind.Folder) c.copy(col = col, row = row, spanX = appSpanX(toCols), spanY = appSpanY(toRows))
+            else c.copy(col = col, row = row, spanX = sx, spanY = sy)
+        },
+        toCols, toRows,
+    )
+}
+
 fun fitted(items: List<HomeCell>, cols: Int, rows: Int): List<HomeCell> {
     val out = ArrayList<HomeCell>()
     for (raw in items) {
@@ -143,9 +167,15 @@ fun drop(items: List<HomeCell>, moved: HomeCell, cols: Int, rows: Int): List<Hom
     return if (best != null) rest + best else items
 }
 
-/** Corner resize in whole cells; null when the new size would hit something or leave the page. */
 /** How far an item may be resized, in grid cells. Widgets bring their own limits; everything else is free. */
-data class SpanLimits(val minX: Int = 1, val minY: Int = 1, val maxX: Int = Int.MAX_VALUE, val maxY: Int = Int.MAX_VALUE, val canX: Boolean = true, val canY: Boolean = true)
+/**
+ * [aspect], when above zero, is the width-to-height ratio in cells that the item's content keeps. A corner handle
+ * then scales the item in that shape, so its content grows with the frame; edge handles still stretch one axis.
+ */
+data class SpanLimits(
+    val minX: Int = 1, val minY: Int = 1, val maxX: Int = Int.MAX_VALUE, val maxY: Int = Int.MAX_VALUE,
+    val canX: Boolean = true, val canY: Boolean = true, val aspect: Float = 0f,
+)
 
 /**
  * The cell after dragging one edge or corner. signX/signY say which edge moves: -1 left/top, 1 right/bottom,
@@ -156,6 +186,21 @@ fun resizedCell(
     limits: SpanLimits = SpanLimits(),
 ): HomeCell? {
     var c = base.col; var r = base.row; var sx = base.spanX; var sy = base.spanY
+    if (limits.aspect > 0f && signX != 0 && signY != 0) {
+        // A corner of an item that keeps its shape: the axis pulled further (for its size) sets the scale, the other
+        // follows. The opposite corner stays put. No pull at all changes nothing.
+        if (dCols == 0 && dRows == 0) return base
+        val wantX = (if (signX > 0) sx + dCols else sx - dCols).coerceAtLeast(1)
+        val wantY = (if (signY > 0) sy + dRows else sy - dRows).coerceAtLeast(1)
+        val byX = kotlin.math.abs(dCols).toFloat() / sx >= kotlin.math.abs(dRows).toFloat() / sy
+        val nx = if (byX) wantX else (wantY * limits.aspect).roundToInt().coerceAtLeast(1)
+        val ny = if (byX) (wantX / limits.aspect).roundToInt().coerceAtLeast(1) else wantY
+        if (signX < 0) c += sx - nx
+        if (signY < 0) r += sy - ny
+        sx = nx; sy = ny
+        if (c < 0 || r < 0 || c + sx > cols || r + sy > rows) return null
+        return base.copy(col = c, row = r, spanX = sx, spanY = sy).takeIf { isFree(items, it) }
+    }
     if (signX != 0 && limits.canX) {
         val want = (if (signX > 0) sx + dCols else sx - dCols).coerceIn(limits.minX.coerceAtMost(sx), limits.maxX.coerceAtLeast(sx))
         if (signX < 0) c += sx - want
@@ -168,6 +213,40 @@ fun resizedCell(
     }
     if (sx < 1 || sy < 1 || c < 0 || r < 0 || c + sx > cols || r + sy > rows) return null
     return base.copy(col = c, row = r, spanX = sx, spanY = sy).takeIf { isFree(items, it) }
+}
+
+/**
+ * Puts an item back as close to where it was as the page allows, never merging it into what's there now (that's
+ * what dropping onto something does). Its size is first fitted to the grid, which may have changed since.
+ */
+fun placeNear(items: List<HomeCell>, cell: HomeCell, cols: Int, rows: Int): List<HomeCell> {
+    val sx = cell.spanX.coerceIn(1, cols); val sy = cell.spanY.coerceIn(1, rows)
+    val at = cell.copy(spanX = sx, spanY = sy, col = cell.col.coerceIn(0, cols - sx), row = cell.row.coerceIn(0, rows - sy))
+    if (isFree(items, at)) return items + at
+    var best: HomeCell? = null; var bestGap = Int.MAX_VALUE
+    for (r in 0..rows - sy) for (c in 0..cols - sx) {
+        val probe = at.copy(col = c, row = r)
+        val gap = kotlin.math.abs(c - at.col) + kotlin.math.abs(r - at.row)
+        if (gap < bestGap && isFree(items, probe)) { bestGap = gap; best = probe }
+    }
+    best?.let { return items + it }
+    val spot = findFree(items, sx, sy, at.page, Int.MAX_VALUE / 2, cols, rows) ?: return items
+    return items + at.copy(page = spot.first, col = spot.second, row = spot.third)
+}
+
+/**
+ * The item trimmed to its content's shape ([aspect], width to height in cells): the same width with the height it
+ * needs, or if that doesn't fit, the same height with the width it needs. Null if it already fits or neither does.
+ */
+fun fitToAspect(items: List<HomeCell>, cell: HomeCell, aspect: Float, cols: Int, rows: Int): HomeCell? {
+    if (aspect <= 0f) return null
+    val tall = (cell.spanX / aspect).roundToInt().coerceIn(1, rows)
+    val wide = (cell.spanY * aspect).roundToInt().coerceIn(1, cols)
+    val options = listOf(
+        cell.copy(spanY = tall, row = cell.row.coerceAtMost(rows - tall)),
+        cell.copy(spanX = wide, col = cell.col.coerceAtMost(cols - wide)),
+    )
+    return options.firstOrNull { it != cell && it.col + it.spanX <= cols && it.row + it.spanY <= rows && isFree(items, it) && (it.spanX < cell.spanX || it.spanY < cell.spanY) }
 }
 
 /** The item stretched across the whole page width at the same height, if nothing is in the way. */
@@ -206,7 +285,7 @@ enum class HomePreset(val title: String, val hint: String) {
     Stock("Stock", "A compact clock on top, with room for icons"),
 }
 
-/** Lays out the clock and text items for a preset. Apps, folders and widgets stay and flow around them. */
+/** Lays out the clock and text items for a preset. Apps, folders and widgets (Zpic's own too) stay and flow around them. */
 fun applyPreset(items: List<HomeCell>, preset: HomePreset, cols: Int, rows: Int): List<HomeCell> {
     val wide = (cols * 3 / 5).coerceAtLeast(2)
     val tall = rows / 3
@@ -224,7 +303,10 @@ fun applyPreset(items: List<HomeCell>, preset: HomePreset, cols: Int, rows: Int)
         )
         HomePreset.Stock -> listOf(HomeCell("clock", HomeKind.Clock, col = 0, row = 0, spanX = cols, spanY = sy))
     }
-    val kept = items.filter { it.kind == HomeKind.App || it.kind == HomeKind.Folder || it.kind == HomeKind.Widget }
+    val kept = items.filter {
+        it.kind == HomeKind.App || it.kind == HomeKind.Folder || it.kind == HomeKind.Widget ||
+            it.kind == HomeKind.Media || it.kind == HomeKind.Battery || it.kind == HomeKind.Calendar
+    }
     return fitted(shapes + kept, cols, rows)
 }
 

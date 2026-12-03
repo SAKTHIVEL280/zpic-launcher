@@ -51,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -78,10 +79,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.animateIntOffsetAsState
 import com.zpic.launcher.ZpicApp
 import com.zpic.launcher.data.AppEntry
-import com.zpic.launcher.data.GroupInput
+import com.zpic.launcher.data.AppVisibility
+import com.zpic.launcher.data.Surface
+import com.zpic.launcher.data.shownOn
 import com.zpic.launcher.data.Settings
-import com.zpic.launcher.data.buildGroups
-import com.zpic.launcher.data.group
 import com.zpic.launcher.data.label
 import com.zpic.launcher.data.moveApp
 import com.zpic.launcher.data.placeApps
@@ -100,9 +101,9 @@ fun hasUsageAccess(context: Context): Boolean {
 }
 
 @Composable
-fun rememberRecents(apps: List<AppEntry>, s: Settings): List<RecentApp> {
+fun rememberRecents(apps: List<AppEntry>, s: Settings, visibility: AppVisibility): List<RecentApp> {
     val context = LocalContext.current
-    val visible = remember(apps, s.hidden) { apps.filter { it.key !in s.hidden } }
+    val visible = remember(apps, visibility) { apps.shownOn(visibility, Surface.Recents) { it.key } }
     val state by produceState(emptyList<RecentApp>(), visible, s.recents, s.recentsFromSystem) {
         value = withContext(Dispatchers.Default) {
             val seen = LinkedHashMap<String, RecentApp>()
@@ -166,48 +167,6 @@ fun RecentsRow(recent: List<RecentApp>, s: Settings, colors: IconColors, onLaunc
     }
 }
 
-@Composable
-fun GroupsPage(
-    apps: List<AppEntry>, s: Settings, dots: Set<String>, colors: IconColors, pad: PaddingValues,
-    header: @Composable () -> Unit, onLaunch: Launch, onMenu: (AppEntry) -> Unit,
-) {
-    val byKey = remember(apps) { apps.associateBy { it.key } }
-    val sorted = remember(apps, s.renamed) { apps.sortedBy { it.label(s).lowercase() } }
-    val groups = remember(sorted, s.groupOverrides) { buildGroups(sorted.map { GroupInput(it.key, it.group(s)) }) }
-    val closed = remember { mutableStateMapOf<String, Boolean>() }
-    val motion = LocalMotion.current
-    val scheme = MaterialTheme.colorScheme
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item(key = "header") { header() }
-        items(groups, key = { it.first.name }) { (group, keys) ->
-            val isClosed = closed[group.name] == true
-            val turn by animateFloatAsState(if (isClosed) -90f else 0f, motion.spatial(), label = "chevron")
-            Column(Modifier.animateItem().fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(28.dp)).background(scheme.surfaceContainerLow).animateContentSize(motion.spatial())) {
-                Row(
-                    Modifier.fillMaxWidth().clickable { closed[group.name] = !isClosed }.padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(group.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-                    Text("${keys.size}", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
-                    Icon(Icons.Outlined.ExpandMore, if (isClosed) "Expand" else "Collapse", Modifier.padding(start = 4.dp).graphicsLayer { rotationZ = turn }, tint = scheme.onSurfaceVariant)
-                }
-                AnimatedVisibility(!isClosed, enter = expandVertically(motion.spatial()) + fadeIn(motion.effects()), exit = shrinkVertically(motion.spatial()) + fadeOut(motion.effects())) {
-                    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 10.dp)) {
-                        val cell = maxWidth / s.columns
-                        FlowRow {
-                            keys.mapNotNull(byKey::get).forEach { a ->
-                                Box(Modifier.width(cell)) {
-                                    GridCell(a, a.label(s), s, s.dots && a.packageName in dots, null, colors, onLaunch, onMenu)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 /**
  * Paged app screen like One UI's. The icon is sized from the cell, so a dense grid shrinks icons
  * rather than overlapping them, and a held app drops into whichever cell it's over.
@@ -255,7 +214,9 @@ fun CustomPages(
                 val row = ((p.y - gridOrigin.y) / chPx).toInt().coerceIn(0, s.customRows - 1)
                 pager.currentPage * perPage + row * s.columns + col
             }
-            HorizontalPager(pager, Modifier.fillMaxWidth().height(ch * s.customRows), beyondViewportPageCount = 1, userScrollEnabled = dragging == null) { page ->
+            // Every page stays composed while an app is carried, so the page it came from (which owns the drag) is never
+            // disposed when edge paging goes two or more pages away.
+            HorizontalPager(pager, Modifier.fillMaxWidth().height(ch * s.customRows), beyondViewportPageCount = if (dragging != null) pageCount else 1, userScrollEnabled = dragging == null) { page ->
                 Box(Modifier.fillMaxSize()) {
                     val target = dragging?.let { onCell(pointer) }
                     if (target != null && target / perPage == page) {
@@ -273,6 +234,8 @@ fun CustomPages(
                             val pressed by source.collectIsPressedAsState()
                             val latest by rememberUpdatedState(slots)
                             var moved by remember { mutableStateOf(false) }
+                            var travel by remember { mutableFloatStateOf(0f) }
+                            val fling = remember { VelocityTracker() }
                             Column(
                                 Modifier.offset { at }.size(cw, ch).graphicsLayer { alpha = if (lifted) 0f else 1f }
                                     .onGloballyPositioned { coords[0] = it }
@@ -280,25 +243,36 @@ fun CustomPages(
                                         detectDragGesturesAfterLongPress(
                                             onDragStart = { o ->
                                                 haptics?.longPress()
-                                                dragging = a.key; moved = false
+                                                dragging = a.key; moved = false; travel = 0f; fling.resetTracking()
                                                 pointer = (coords[0]?.positionInRoot() ?: Offset.Zero) + o
                                             },
                                             onDragEnd = {
                                                 val to = onCell(pointer)
                                                 val wasMoved = moved
+                                                val v = fling.calculateVelocity()
                                                 dragging = null
-                                                if (!wasMoved) onMenu(a)
+                                                // A finger that rested on an app and then flicked sideways meant to turn the page:
+                                                // the app goes back where it was and the page turns, instead of the two apps swapping.
+                                                if (wasMoved && kotlin.math.abs(v.x) > 1400f && kotlin.math.abs(v.x) > kotlin.math.abs(v.y) * 2) {
+                                                    val next = (pager.currentPage + if (v.x < 0) 1 else -1).coerceIn(0, used - 1)
+                                                    scope.launch { pager.animateScrollToPage(next) }
+                                                }
+                                                else if (!wasMoved) onMenu(a)
                                                 else {
                                                     haptics?.confirm()
                                                     repo.update { it.copy(customSlots = moveApp(latest, a.key, to)) }
                                                 }
                                             },
-                                            // Lifting the app rebuilds the pager, which can end a held touch as a cancel.
-                                            onDragCancel = { val still = !moved; dragging = null; if (still) onMenu(a) },
+                                            // A cancelled touch is never a request for the menu: resting a finger on an app and then
+                                            // swiping the page ends exactly this way, and used to pop up that app's menu.
+                                            onDragCancel = { dragging = null },
                                         ) { change, delta ->
                                             change.consume()
+                                            fling.addPointerInputChange(change)
                                             pointer += delta
-                                            if (delta.getDistance() > 1f) moved = true
+                                            // Moved only once past the touch slop, so a held finger's tremble still opens the menu.
+                                            travel += delta.getDistance()
+                                            if (travel > viewConfiguration.touchSlop) moved = true
                                         }
                                     }
                                     .clickable(source, null, enabled = dragging == null) { onLaunch(a, coords[0]?.toRect()) },

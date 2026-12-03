@@ -97,8 +97,12 @@ fun PinnedApps(
         return
     }
     val rowHeight = box.height.value / favorites.size
-    val text = (rowHeight * .5f).coerceIn(13f, 44f)
     val icon = if (settings.favStyle == FavStyle.IconText) (rowHeight * .78f).toInt().coerceIn(20, 64) else 0
+    // Text follows whichever is tighter, the row's height or the room for the longest name, so resizing either
+    // way changes what you see: narrower shrinks the names to fit rather than cutting them off.
+    val longest = favorites.maxOf { it.label(settings).length }.coerceAtLeast(1)
+    val room = box.width.value - (if (icon > 0) icon + 12f else 0f) - 16f
+    val text = minOf(rowHeight * .5f, room / (longest * .56f)).coerceIn(12f, 44f)
     Column(Modifier.fillMaxSize()) {
         favorites.forEach {
             Box(Modifier.weight(1f).fillMaxWidth(), Alignment.CenterStart) {

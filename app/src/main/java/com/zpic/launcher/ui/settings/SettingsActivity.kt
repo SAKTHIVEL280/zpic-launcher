@@ -1,5 +1,6 @@
 package com.zpic.launcher.ui.settings
 
+import androidx.core.net.toUri
 import android.Manifest
 import android.app.Activity
 import android.content.ComponentName
@@ -84,6 +85,7 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -93,7 +95,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -124,6 +125,7 @@ import com.zpic.launcher.ZpicApp
 import com.zpic.launcher.data.AppAnim
 import com.zpic.launcher.data.AppEntry
 import com.zpic.launcher.data.ClockStyle
+import com.zpic.launcher.data.ClockMotion
 import com.zpic.launcher.data.ClockTint
 import com.zpic.launcher.data.ClockWeight
 import com.zpic.launcher.data.DateStyle
@@ -137,19 +139,18 @@ import com.zpic.launcher.data.GestureBinding
 import com.zpic.launcher.data.HomeAlign
 import com.zpic.launcher.data.HomeKind
 import com.zpic.launcher.data.HomePreset
-import com.zpic.launcher.data.applyPreset
 import com.zpic.launcher.data.HourFormat
 import com.zpic.launcher.data.DockStyle
 import com.zpic.launcher.data.SearchPosition
 import com.zpic.launcher.data.ShelfTap
 import com.zpic.launcher.data.gridOf
-import com.zpic.launcher.data.withShelf
 import com.zpic.launcher.data.IconShape
 import com.zpic.launcher.data.IconStyle
 import com.zpic.launcher.data.MotionLevel
 import com.zpic.launcher.data.Palette
 import com.zpic.launcher.data.RailSide
 import com.zpic.launcher.data.Settings
+import com.zpic.launcher.data.setHidden
 import com.zpic.launcher.data.ThemeMode
 import com.zpic.launcher.data.label
 import com.zpic.launcher.system.ArtDesign
@@ -172,6 +173,9 @@ import com.zpic.launcher.ui.LocalHaptics
 import com.zpic.launcher.ui.LocalMotion
 import com.zpic.launcher.ui.LocalWallpaperSeed
 import com.zpic.launcher.ui.ZpicTheme
+import com.zpic.launcher.ui.clockDesign
+import com.zpic.launcher.ui.clockDesigns
+import com.zpic.launcher.ui.rememberFullSheetState
 import com.zpic.launcher.ui.hasUsageAccess
 import com.zpic.launcher.ui.rememberIconColors
 import androidx.core.graphics.ColorUtils
@@ -179,6 +183,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 class SettingsActivity : ComponentActivity() {
     companion object {
@@ -201,6 +206,12 @@ class SettingsActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // A wallpaper set from another app may have changed the colours shown here.
+        (application as ZpicApp).wallpaperState.refresh()
     }
 }
 
@@ -416,7 +427,7 @@ private fun <T> Choice(title: String, options: List<T>, selected: T, name: (T) -
             }
         }
     }
-    if (open) ModalBottomSheet({ open = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    if (open) ModalBottomSheet({ open = false }, sheetState = rememberFullSheetState()) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
             Text(title, Modifier.padding(start = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
             options.forEach { o ->
@@ -488,7 +499,7 @@ private val accesses = listOf(
     Access(
         "Notification access",
         listOf("Notification shelf: your notifications, grouped by app, on the home screen", "Notification dots on app icons", "Music widget: shows what's playing and controls it"),
-        "Zpic only reads which apps have notifications and what's playing.",
+        "Zpic reads which apps have notifications, their title and text so the shelf can show them, and what's playing. None of it is saved or leaves your phone.",
         { SystemActions.isDotsOn(it) },
         page = { c -> Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS).putExtra("android.provider.extra.NOTIFICATION_LISTENER_COMPONENT_NAME", ComponentName(c, DotsService::class.java).flattenToString()) },
     ),
@@ -496,7 +507,7 @@ private val accesses = listOf(
         "Usage access",
         listOf("Recent apps: includes apps you opened outside Zpic"),
         granted = { hasUsageAccess(it) },
-        page = { c -> Intent(AndroidSettings.ACTION_USAGE_ACCESS_SETTINGS, android.net.Uri.parse("package:${c.packageName}")) },
+        page = { c -> Intent(AndroidSettings.ACTION_USAGE_ACCESS_SETTINGS, "package:${c.packageName}".toUri()) },
     ),
     Access("Calendar", listOf("Date widget: shows your next event", "Clock: your next event under the time, if you turn it on"), granted = { hasPermission(it, Manifest.permission.READ_CALENDAR) }, runtime = Manifest.permission.READ_CALENDAR),
     Access("Contacts", listOf("Search: finds people as well as apps"), granted = { hasPermission(it, Manifest.permission.READ_CONTACTS) }, runtime = Manifest.permission.READ_CONTACTS),
@@ -524,7 +535,7 @@ private fun Permissions(up: Up) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     var tick by remember { mutableIntStateOf(0) }
-    val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(owner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) tick++ }
         owner.lifecycle.addObserver(observer)
@@ -546,11 +557,11 @@ private fun Permissions(up: Up) {
         granted(result); visited.clear(); walking = true; tick++
     }
     // Asked from a single row: if Android answers at once, it has stopped showing the dialog, so open the app's page.
-    var askedAt by remember { mutableStateOf(0L) }
+    var askedAt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     val askOne = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         granted(result); tick++
         if (result.values.any { !it } && android.os.SystemClock.uptimeMillis() - askedAt < 400) {
-            SystemActions.start(context, Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}")))
+            SystemActions.start(context, Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
         }
     }
     RowSurface {
@@ -640,7 +651,7 @@ private fun ClockStyle.title() = when (this) {
     ClockStyle.Inline -> "Android inline"
     ClockStyle.OneUi -> "One UI slim"
     ClockStyle.Ios -> "iOS bold"
-    ClockStyle.Dots -> "Nothing dot matrix"
+    ClockStyle.Dots -> "Nothing"
     ClockStyle.Accent -> "OxygenOS two-tone"
     ClockStyle.Hyper -> "HyperOS condensed"
     ClockStyle.Cards -> "Material cards"
@@ -653,13 +664,24 @@ private fun ClockStyle.title() = when (this) {
 @Composable
 private fun ClockPage(s: Settings, up: Up) {
     val colors = MaterialTheme.colorScheme
+    // Replays the entrance on the preview, which otherwise only plays when home comes back.
+    var replay by remember { mutableIntStateOf(0) }
     Group {
         Box(Modifier.fillMaxWidth().height(240.dp).background(Color(0xFF15171C)).padding(20.dp), Alignment.Center) {
-            FitBox(1f, Modifier.fillMaxSize(), alignX = alignOf(s.clockAlignment())) { ClockFace(s, Color.White, 0, s.clockAlignment().horizontal()) }
+            FitBox(Modifier.fillMaxSize(), maxScale = 1f, alignX = alignOf(s.clockAlignment())) { ClockFace(s, Color.White, replay, s.clockAlignment().horizontal()) }
         }
+        if (s.clockIntro) RowSurface(Modifier.clickable { replay++ }) { Text("Replay entrance", color = colors.primary, style = MaterialTheme.typography.titleSmall) }
     }
     Group("Style") {
-        Choice("Clock style", ClockStyle.entries, s.clock, { it.title() }, onPick = { v -> up { it.copy(clock = v) } })
+        Choice("Clock style", ClockStyle.entries, s.clock, { it.title() }, onPick = { v -> up { it.copy(clock = v) }; replay++ })
+        val designs = clockDesigns[s.clock].orEmpty()
+        if (designs.size > 1) Choice("Design", designs, s.clockDesign(), onPick = { v -> up { it.copy(clockVariants = it.clockVariants + (it.clock.name to v)) } })
+    }
+    Group("Animation") {
+        Choice("Digits change by", ClockMotion.entries, s.clockMotion, { it.title }, hint = "Pixels suits the Nothing styles", onPick = { v -> up { it.copy(clockMotion = v) } })
+        Toggle("Entrance", "The clock assembles itself each time you come home", s.clockIntro) { v -> up { it.copy(clockIntro = v) }; if (v) replay++ }
+        Toggle("Seconds", if (s.clock == ClockStyle.Analog) "A sweeping second hand" else "Small seconds beside the minutes", s.clockSeconds) { v -> up { it.copy(clockSeconds = v) } }
+        if (s.clock != ClockStyle.Analog && s.clock != ClockStyle.Words) Toggle("Pulsing separator", "The colon breathes once a second", s.clockBlink) { v -> up { it.copy(clockBlink = v) } }
     }
     Group("Customize") {
         Choice("Weight", listOf<ClockWeight?>(null) + ClockWeight.entries, s.clockWeight, { it?.name ?: "Style default" }, onPick = { v -> up { it.copy(clockWeight = v) } })
@@ -694,16 +716,19 @@ private fun ClockPage(s: Settings, up: Up) {
 
 @Composable
 private fun HomePage(s: Settings, up: Up) {
+    val context = LocalContext.current
+    // Grid changes go through the home arrangement, so what's placed keeps its size on screen.
+    val home = (context.applicationContext as ZpicApp).home
     Group("Layouts") {
         var preset by remember { mutableStateOf(HomePreset.Minimal) }
         Choice("Starting layout", HomePreset.entries, preset, { it.title }, onPick = { preset = it })
         Note(preset.hint, "Moves the clock and text items. Your apps, folders and widgets stay.") {
-            FilledTonalButton({ up { it.copy(grid = applyPreset(gridOf(it), preset, it.homeColumns, it.homeRows)) } }) { Text("Apply layout") }
+            FilledTonalButton({ (context.applicationContext as ZpicApp).home.applyPreset(preset) }) { Text("Apply layout") }
         }
     }
     Group("Grid") {
-        Range("Columns", s.homeColumns.toFloat(), 4f..16f, 11, { "${it.toInt()}" }) { v -> up { it.copy(homeColumns = v.toInt()) } }
-        Range("Rows", s.homeRows.toFloat(), 6f..20f, 13, { "${it.toInt()}" }) { v -> up { it.copy(homeRows = v.toInt()) } }
+        Range("Columns", s.homeColumns.toFloat(), 4f..16f, 11, { "${it.roundToInt()}" }) { v -> home.setGrid(cols = v.roundToInt()) }
+        Range("Rows", s.homeRows.toFloat(), 6f..20f, 13, { "${it.roundToInt()}" }) { v -> home.setGrid(rows = v.roundToInt()) }
         Toggle("App labels", null, s.homeLabels) { v -> up { it.copy(homeLabels = v) } }
         Toggle("Lock layout", "Stops items being moved by accident", s.lockLayout) { v -> up { it.copy(lockLayout = v) } }
         Toggle("Hide status bar", "Swipe down from the edge to see it", s.hideStatusBar) { v -> up { it.copy(hideStatusBar = v) } }
@@ -737,7 +762,8 @@ private fun HomePage(s: Settings, up: Up) {
     PinnedOrder(s, up)
     Group("Layout") {
         Note("Start over", "Puts everything back in its default place.") {
-            FilledTonalButton({ up { it.copy(grid = null, homePages = 1, homeMain = 0) } }) { Text("Reset home screen") }
+            // Also releases every widget the default layout doesn't show, rather than leave it running unseen.
+            FilledTonalButton({ (context.applicationContext as ZpicApp).home.reset() }) { Text("Reset home screen") }
         }
     }
 }
@@ -788,11 +814,11 @@ private fun AppsPage(s: Settings, up: Up) {
     }
     Group("Size") {
         if (s.drawerMode == DrawerMode.Text) {
-            Range("Text size", s.drawerTextSize.toFloat(), 16f..34f, 17, { "${it.toInt()}" }) { v -> up { it.copy(drawerTextSize = v.toInt()) } }
+            Range("Text size", s.drawerTextSize.toFloat(), 16f..34f, 17, { "${it.roundToInt()}" }) { v -> up { it.copy(drawerTextSize = v.roundToInt()) } }
         } else {
-            Range("Columns", s.columns.toFloat(), 3f..6f, 2, { "${it.toInt()}" }) { v -> up { it.copy(columns = v.toInt()) } }
-            if (s.drawerMode == DrawerMode.Custom) Range("Rows", s.customRows.toFloat(), 4f..8f, 3, { "${it.toInt()}" }) { v -> up { it.copy(customRows = v.toInt()) } }
-            Range("Icon size", s.iconSize.toFloat(), 40f..72f, 15, { "${it.toInt()} dp" }) { v -> up { it.copy(iconSize = v.toInt()) } }
+            Range("Columns", s.columns.toFloat(), 3f..6f, 2, { "${it.roundToInt()}" }) { v -> up { it.copy(columns = v.roundToInt()) } }
+            if (s.drawerMode == DrawerMode.Custom) Range("Rows", s.customRows.toFloat(), 4f..8f, 3, { "${it.roundToInt()}" }) { v -> up { it.copy(customRows = v.roundToInt()) } }
+            Range("Icon size", s.iconSize.toFloat(), 40f..72f, 15, { "${it.roundToInt()} dp" }) { v -> up { it.copy(iconSize = v.roundToInt()) } }
             Toggle("Labels", null, s.showLabels) { v -> up { it.copy(showLabels = v) } }
         }
         Range("Background opacity", s.drawerOpacity, .5f..1f, format = { "${(it * 100).toInt()}%" }) { v -> up { it.copy(drawerOpacity = v) } }
@@ -871,7 +897,7 @@ private fun ArtSlider(label: String, value: Float, range: ClosedFloatingPointRan
 private fun ArtEditor(design: ArtDesign, target: WallpaperTarget, onTarget: (WallpaperTarget) -> Unit, onDismiss: () -> Unit, onSystem: (ArtSpec) -> Unit, onApply: (ArtSpec) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     var spec by remember(design) { mutableStateOf(ArtSpec()) }
-    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismiss, sheetState = rememberFullSheetState()) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("${design.family} · ${design.name}", style = MaterialTheme.typography.titleLarge)
             ArtImage(design, spec, 360, 760, Modifier.align(Alignment.CenterHorizontally).size(width = 150.dp, height = 316.dp).clip(RoundedCornerShape(28.dp)))
@@ -960,8 +986,12 @@ private fun WallpaperPage(s: Settings, up: Up) {
         ArtEditor(design, target, { target = it }, { open = null }, { spec ->
             open = null
             scope.launch {
-                val intent = app.wallpaper.systemSetIntent(app.wallpaper.renderFull(design, spec))
-                if (!SystemActions.start(context, intent)) SystemActions.toast(context, "Your phone has no wallpaper app for this")
+                // Writing a full-screen PNG takes long enough to freeze the screen, so it's done off the main thread.
+                val intent = runCatching {
+                    val art = app.wallpaper.renderFull(design, spec)
+                    withContext(Dispatchers.IO) { app.wallpaper.systemSetIntent(art) }
+                }.getOrNull()
+                if (intent == null || !SystemActions.start(context, intent)) SystemActions.toast(context, "Your phone has no wallpaper app for this")
             }
         }) { spec ->
             open = null
@@ -1052,10 +1082,10 @@ private fun FocusPage(s: Settings, up: Up) {
         Note("A short breath before distracting apps", "You can always continue.") {
             FilledTonalButton({ chooser = "pause" }) { Text("Choose apps (${s.distracting.size})") }
         }
-        Range("Length", s.pauseSeconds.toFloat(), 3f..20f, 16, { "${it.toInt()} s" }) { v -> up { it.copy(pauseSeconds = v.toInt()) } }
+        Range("Length", s.pauseSeconds.toFloat(), 3f..20f, 16, { "${it.roundToInt()} s" }) { v -> up { it.copy(pauseSeconds = v.roundToInt()) } }
     }
     Group("Daily opens") {
-        Range("Pause after this many opens a day", s.openNudge.toFloat(), 0f..30f, 29, { if (it < 1f) "Off" else "${it.toInt()}" }) { v -> up { it.copy(openNudge = v.toInt()) } }
+        Range("Pause after this many opens a day", s.openNudge.toFloat(), 0f..30f, 29, { if (it.roundToInt() < 1) "Off" else "${it.roundToInt()}" }) { v -> up { it.copy(openNudge = v.roundToInt()) } }
     }
     Group("Focus modes") {
         s.modes.forEach { m ->
@@ -1067,8 +1097,8 @@ private fun FocusPage(s: Settings, up: Up) {
                 }
             }
             if (m.startHour >= 0) {
-                Range("${m.name} starts", m.startHour.toFloat(), 0f..23f, 22, { "${it.toInt()}:00" }) { v -> up { it.copy(modes = it.modes.map { x -> if (x.id == m.id) x.copy(startHour = v.toInt()) else x }) } }
-                Range("${m.name} ends", m.endHour.toFloat(), 0f..23f, 22, { "${it.toInt()}:00" }) { v -> up { it.copy(modes = it.modes.map { x -> if (x.id == m.id) x.copy(endHour = v.toInt()) else x }) } }
+                Range("${m.name} starts", m.startHour.toFloat(), 0f..23f, 22, { "${it.roundToInt()}:00" }) { v -> up { it.copy(modes = it.modes.map { x -> if (x.id == m.id) x.copy(startHour = v.roundToInt()) else x }) } }
+                Range("${m.name} ends", m.endHour.toFloat(), 0f..23f, 22, { "${it.roundToInt()}:00" }) { v -> up { it.copy(modes = it.modes.map { x -> if (x.id == m.id) x.copy(endHour = v.roundToInt()) else x }) } }
             }
         }
     }
@@ -1081,7 +1111,7 @@ private fun FocusPage(s: Settings, up: Up) {
         val initial = when { mode == "pause" -> s.distracting; mode.startsWith("mode:") -> s.modes.firstOrNull { it.id == mode.drop(5) }?.hidden.orEmpty(); else -> s.hidden }
         val title = when { mode == "pause" -> "Pause before opening"; mode.startsWith("mode:") -> "Hide during this mode"; else -> "Hidden apps" }
         AppPickDialog(title, apps, s, initial, { chooser = null }) { set ->
-            up { when { mode == "pause" -> it.copy(distracting = set); mode.startsWith("mode:") -> it.copy(modes = it.modes.map { x -> if (x.id == mode.drop(5)) x.copy(hidden = set) else x }); else -> it.copy(hidden = set, favorites = it.favorites - set) } }
+            up { when { mode == "pause" -> it.copy(distracting = set); mode.startsWith("mode:") -> it.copy(modes = it.modes.map { x -> if (x.id == mode.drop(5)) x.copy(hidden = set) else x }); else -> setHidden(it, set) } }
             chooser = null
         }
     }
@@ -1102,7 +1132,8 @@ private fun AppPickDialog(title: String, apps: List<AppEntry>, s: Settings, init
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(a.label(s), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal)
-                        RadioButton(on, null)
+                        // Any number can be picked, so a checkbox: radio buttons promise a single choice.
+                        Checkbox(on, null)
                     }
                 }
             }
@@ -1121,7 +1152,7 @@ private fun NotificationsPage(s: Settings, up: Up) {
     Group("Notification shelf") {
         val shelf = gridOf(s).any { it.kind == HomeKind.Shelf }
         Toggle("Show on home screen", "Apps with notifications waiting sit in a small shelf you can move and resize", shelf) { v ->
-            up { it.copy(grid = withShelf(gridOf(it), v, it.homeMain, it.homeColumns, it.homeRows)) }
+            app.home.setShelf(v)
         }
         if (shelf) {
             Choice("Tapping an app", ShelfTap.entries, s.shelfTap, { when (it) { ShelfTap.Peek -> "Notifications"; ShelfTap.Open -> "Open app" } }, onPick = { v -> up { it.copy(shelfTap = v) } })
@@ -1165,7 +1196,7 @@ private fun BackupPage() {
     }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            val ok = runCatching { app.settings.import(context.contentResolver.openInputStream(uri)!!.bufferedReader().readText()) }.getOrDefault(false)
+            val ok = runCatching { app.settings.import(context.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }) }.getOrDefault(false)
             SystemActions.toast(context, if (ok) "Setup restored" else "That file isn't a Zpic setup")
         }
     }
@@ -1182,7 +1213,7 @@ private fun BackupPage() {
     Group("Updates") {
         val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
         Note("Version $version", "Zpic has no internet access, so updates open in your browser.") {
-            FilledTonalButton({ SystemActions.start(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/SAKTHIVEL280/zpic-launcher/releases/latest"))) }) { Text("Check for updates") }
+            FilledTonalButton({ SystemActions.start(context, Intent(Intent.ACTION_VIEW, "https://github.com/SAKTHIVEL280/zpic-launcher/releases/latest".toUri())) }) { Text("Check for updates") }
         }
     }
     Group("Your setup, in one file") {

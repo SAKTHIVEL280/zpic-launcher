@@ -6,6 +6,9 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.produceState
 import android.content.pm.LauncherApps
 import android.content.pm.ShortcutInfo
 import androidx.compose.foundation.clickable
@@ -38,7 +41,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -48,16 +50,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.zpic.launcher.ZpicApp
 import com.zpic.launcher.data.AppEntry
 import com.zpic.launcher.data.DrawerFolder
+import com.zpic.launcher.data.hideApps
 import com.zpic.launcher.data.newId
 import com.zpic.launcher.data.IconOverride
 import com.zpic.launcher.data.AppGroup
-import com.zpic.launcher.data.group
+import com.zpic.launcher.data.autoGroup
+import com.zpic.launcher.data.createGroup
+import com.zpic.launcher.data.customGroupId
+import com.zpic.launcher.data.groupId
+import com.zpic.launcher.data.groupTitle
+import com.zpic.launcher.data.GroupApp
+import com.zpic.launcher.data.shownGroup
+import com.zpic.launcher.data.moveToGroup
 import com.zpic.launcher.data.Settings
 import com.zpic.launcher.data.SettingsRepo
 import com.zpic.launcher.data.label
@@ -89,7 +102,12 @@ fun AppMenu(app: AppEntry, settings: Settings, repo: SettingsRepo, onPlace: ((Ap
     var foldering by remember { mutableStateOf(false) }
     var doubling by remember { mutableStateOf(false) }
     val allApps by (context.applicationContext as ZpicApp).apps.apps.collectAsState()
-    val shortcutList = remember(app) { shortcuts(context, app) }
+    // A system call per app, so it's read off the main thread and the menu opens at once.
+    // The group as the groups page shows it, so a lone app folded into Other is named Other here too.
+    val shownGroupId = remember(allApps, settings.groupOverrides, settings.customGroups, settings.renamed) {
+        shownGroup(allApps.map { GroupApp(it.key, it.label(settings), it.autoGroup) }, settings, app.key) ?: app.groupId(settings)
+    }
+    val shortcutList by produceState(emptyList<ShortcutInfo>(), app) { value = withContext(Dispatchers.IO) { shortcuts(context, app) } }
     val done = onDismiss
     val colors = rememberIconColors(MaterialTheme.colorScheme.onSurface, settings.glyphInk)
     val engine = (context.applicationContext as ZpicApp).icons
@@ -102,7 +120,7 @@ fun AppMenu(app: AppEntry, settings: Settings, repo: SettingsRepo, onPlace: ((Ap
         }
         styling = false; done()
     }
-    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismiss, sheetState = rememberFullSheetState()) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
             Row(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(app, settings, 40, colors)
@@ -140,13 +158,15 @@ fun AppMenu(app: AppEntry, settings: Settings, repo: SettingsRepo, onPlace: ((Ap
                 repo.update { it.copy(distracting = if (flagged) it.distracting - app.key else it.distracting + app.key) }
                 done()
             }
-            Item(Icons.Outlined.FolderOpen, "Group: ${app.group(settings).title}") { moving = true }
+            Item(Icons.Outlined.FolderOpen, "Group: ${groupTitle(settings, shownGroupId) ?: "Other"}") { moving = true }
             Item(Icons.Outlined.VisibilityOff, "Hide") {
-                repo.update { it.copy(hidden = it.hidden + app.key, favorites = it.favorites - app.key) }
+                repo.update { hideApps(it, setOf(app.key)) }
                 done()
             }
             Item(Icons.Outlined.Info, "App info") {
-                context.getSystemService(LauncherApps::class.java).startAppDetailsActivity(app.component, app.user, null, null)
+                // Refused for a paused work profile or an app that's just been removed; that mustn't crash the launcher.
+                runCatching { context.getSystemService(LauncherApps::class.java).startAppDetailsActivity(app.component, app.user, null, null) }
+                    .onFailure { SystemActions.toast(context, "Couldn't open app info") }
                 done()
             }
             Item(Icons.Outlined.Delete, "Uninstall") { SystemActions.uninstall(context, app); done() }
@@ -207,21 +227,36 @@ fun AppMenu(app: AppEntry, settings: Settings, repo: SettingsRepo, onPlace: ((Ap
             }
         },
     )
-    if (moving) AlertDialog(
-        onDismissRequest = { moving = false },
-        title = { Text("Move to group") },
-        confirmButton = { TextButton({ moving = false }) { Text("Cancel") } },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                AppGroup.entries.forEach { g ->
-                    Text(g.title, Modifier.fillMaxWidth().clickable {
-                        repo.update { it.copy(groupOverrides = it.groupOverrides + (app.key to g.name)) }
-                        moving = false; done()
-                    }.padding(vertical = 12.dp))
+    if (moving) {
+        var newName by remember { mutableStateOf("") }
+        val current = shownGroupId
+        val byHand = settings.groupOverrides[app.key] != null
+        // Groups made by hand first, then the built-in ones; the one it's in now is marked.
+        val choices = settings.customGroups.map { customGroupId(it) to it.name } + AppGroup.entries.map { it.name to it.title }
+        AlertDialog(
+            onDismissRequest = { moving = false },
+            title = { Text("Move to group") },
+            confirmButton = {
+                TextButton({
+                    val name = newName.trim()
+                    if (name.isNotEmpty()) repo.update { s -> createGroup(s, name).let { (next, id) -> moveToGroup(next, listOf(app.key), id) } }
+                    moving = false; done()
+                }, enabled = newName.isNotBlank()) { Text("Create") }
+            },
+            dismissButton = { TextButton({ moving = false }) { Text("Cancel") } },
+            text = {
+                Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
+                    if (byHand) GroupChoice("Automatic (${app.autoGroup.title})", false) {
+                        repo.update { moveToGroup(it, listOf(app.key), null) }; moving = false; done()
+                    }
+                    choices.forEach { (id, title) ->
+                        GroupChoice(title, id == current) { repo.update { moveToGroup(it, listOf(app.key), id) }; moving = false; done() }
+                    }
+                    OutlinedTextField(newName, { newName = it }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true, label = { Text("Or make a new group") })
                 }
-            }
-        },
-    )
+            },
+        )
+    }
     if (renaming) {
         var text by remember { mutableStateOf(app.label(settings)) }
         AlertDialog(
@@ -237,6 +272,14 @@ fun AppMenu(app: AppEntry, settings: Settings, repo: SettingsRepo, onPlace: ((Ap
             },
             dismissButton = { TextButton({ renaming = false }) { Text("Cancel") } },
         )
+    }
+}
+
+@Composable
+private fun GroupChoice(title: String, current: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 12.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+        if (current) Icon(Icons.Outlined.Check, "Current group", tint = MaterialTheme.colorScheme.primary)
     }
 }
 

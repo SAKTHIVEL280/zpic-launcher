@@ -61,6 +61,46 @@ class GlyphTest {
     }
 }
 
+class GlyphCleanupTest {
+    private val s = 96
+    private val on = 255
+
+    @Test fun specksGoButSmallPartsOfTheLogoStay() {
+        val m = IntArray(s * s)
+        for (y in 30..66) for (x in 40..56) m[y * s + x] = on            // the logo
+        for (y in 20..24) for (x in 46..50) m[y * s + x] = on            // a dot over it, like an i's
+        m[5 * s + 5] = on; m[90 * s + 80] = on                           // single-pixel specks
+        val out = Glyph.clean(m, s)
+        assertTrue(out[48 * s + 48] > 128)
+        assertTrue(out[22 * s + 48] > 128)
+        assertTrue(out[5 * s + 5] == 0 && out[90 * s + 80] == 0)
+    }
+
+    @Test fun hairlineStrokesAreThickened() {
+        val m = IntArray(s * s)
+        for (y in 20..76) m[y * s + 48] = on                            // a one-pixel line
+        val out = Glyph.clean(m, s)
+        assertTrue(out[48 * s + 47] > 128 && out[48 * s + 49] > 128)
+    }
+
+    @Test fun aLogoMostlyCoveringItsPlateIsStillFound() {
+        // A big dark logo over 70% of a white plate: the plate is the rim colour, not the most common one.
+        val white = 0xFFFFFFFF.toInt(); val ink = 0xFF0B3D91.toInt()
+        val px = IntArray(s * s) { i -> val x = i % s; val y = i / s; if (x in 10..85 && y in 10..85 && !(x in 40..56 && y in 40..56)) ink else white }
+        val m = Glyph.extract(px, s)!!
+        assertTrue(m[20 * s + 20] > 128)   // the logo
+        assertTrue(m[3 * s + 3] < 128)     // the plate's rim
+    }
+
+    @Test fun opticalCentreLeansTowardsTheWeight() {
+        // A triangle pointing right, like a play button: its weight sits left of its box's middle.
+        val m = IntArray(s * s)
+        for (x in 30..70) { val half = (70 - x) / 2; for (y in 48 - half..48 + half) m[y * s + x] = on }
+        val (cx, _) = Glyph.opticalCenter(m, s)!!
+        assertTrue(cx < 50.5f)
+    }
+}
+
 class WordmarkTest {
     private val s = 96
     /** Thin white wordmark on a saturated plate: the shape behind icons like Zepto's. */

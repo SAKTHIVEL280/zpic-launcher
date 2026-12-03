@@ -1,5 +1,6 @@
 package com.zpic.launcher.icons
 
+import androidx.core.graphics.scale
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -16,12 +17,12 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.createBitmap
 import com.zpic.launcher.data.AppEntry
 import com.zpic.launcher.data.IconOverride
 import com.zpic.launcher.data.IconStyle
-import com.zpic.launcher.data.sectionOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
@@ -33,7 +34,13 @@ data class IconColors(val tonalBg: Int, val tonalFg: Int, val surfaceBg: Int, va
 data class IconPackInfo(val packageName: String, val label: String)
 
 class IconEngine(private val context: Context) {
-    private val cache = LruCache<String, ImageBitmap>(600)
+    /**
+     * Sized in bytes, not entries: 600 icons at the largest size were over 150 MB, enough to run a launcher on
+     * a small phone out of memory. An eighth of the app's heap, in KiB, as Android's own caching guide suggests.
+     */
+    private val cache = object : LruCache<String, ImageBitmap>((Runtime.getRuntime().maxMemory() / 1024 / 8).toInt()) {
+        override fun sizeOf(key: String, value: ImageBitmap) = (value.asAndroidBitmap().allocationByteCount / 1024).coerceAtLeast(1)
+    }
     private val packs = HashMap<String, Map<String, String>>()
 
     fun clear() = cache.evictAll()
@@ -54,7 +61,7 @@ class IconEngine(private val context: Context) {
             }
             val side = minOf(picked.width, picked.height)
             val square = Bitmap.createBitmap(picked, (picked.width - side) / 2, (picked.height - side) / 2, side, side)
-            val out = Bitmap.createScaledBitmap(square, minOf(side, 256), minOf(side, 256), true)
+            val out = square.scale(minOf(side, 256), minOf(side, 256))
             val file = customFile(key)
             file.parentFile?.mkdirs()
             file.outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -76,14 +83,15 @@ class IconEngine(private val context: Context) {
 
     suspend fun load(app: AppEntry, label: String, style: IconStyle, pack: String?, px: Int, c: IconColors, override: IconOverride = IconOverride.Auto): ImageBitmap =
         withContext(Dispatchers.Default) {
-            val id = "${app.key}|$label|$style|$pack|$px|${c.hashCode()}|$override|${if (override == IconOverride.Custom) customFile(app.key).lastModified() else 0}"
+            // The install path is in the key, so an updated app gets its new icon rather than the cached old one.
+            val id = "${app.key}|${app.installPath}|$label|$style|$pack|$px|${c.hashCode()}|$override|${if (override == IconOverride.Custom) customFile(app.key).lastModified() else 0}"
             cache.get(id) ?: render(app, label, style, pack, px, c, override).asImageBitmap().also { cache.put(id, it) }
         }
 
     private fun render(app: AppEntry, label: String, style: IconStyle, pack: String?, s: Int, c: IconColors, override: IconOverride): Bitmap {
         if (override == IconOverride.Monogram) return monogram(label, s, c, c.tonalBg, c.tonalFg)
         if (override == IconOverride.Custom) customFile(app.key).takeIf { it.exists() }?.let { f ->
-            android.graphics.BitmapFactory.decodeFile(f.path)?.let { return Bitmap.createScaledBitmap(it, s, s, true) }
+            android.graphics.BitmapFactory.decodeFile(f.path)?.let { return it.scale(s, s) }
         }
         val icon = app.info.getIcon(0)
         if (override == IconOverride.Original) return full(icon, s, c)
@@ -164,11 +172,13 @@ class IconEngine(private val context: Context) {
         val mapped = IntArray(px.size) { Color.argb(alpha[it], r, g, b) }
         val glyph = createBitmap(s, s).also { it.setPixels(mapped, 0, s, 0, 0, s, s) }
         val box = Glyph.bounds(alpha, s) ?: return null
-        // Logos come at any size on their plates; settle them all to the same optical size.
+        // Logos come at any size on their plates; settle them all to the same optical size. Sizing by area, not the
+        // longest side, keeps a wide wordmark from shrinking to a sliver, while it still never runs past the plate.
         val out = createBitmap(s, s)
         val w = box[2] - box[0] + 1; val h = box[3] - box[1] + 1
-        val scale = s * 0.54f / maxOf(w, h)
-        val cx = (box[0] + box[2] + 1) / 2f; val cy = (box[1] + box[3] + 1) / 2f
+        val scale = minOf(s * 0.54f / kotlin.math.sqrt((w * h).toFloat()), s * 0.72f / maxOf(w, h), s * 0.62f / minOf(w, h))
+        // Centred by eye: between the box's middle and the logo's weight.
+        val (cx, cy) = Glyph.opticalCenter(alpha, s) ?: ((box[0] + box[2] + 1) / 2f to (box[1] + box[3] + 1) / 2f)
         val m = android.graphics.Matrix().apply {
             postTranslate(-cx, -cy); postScale(scale, scale); postTranslate(s / 2f, s / 2f)
         }
@@ -207,11 +217,14 @@ class IconEngine(private val context: Context) {
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
-        val letter = sectionOf(label).toString()
+        // The first letter or digit, accents folded: "1Password" reads 1 and "Ádobe" reads A.
+        val letter = java.text.Normalizer.normalize(label, java.text.Normalizer.Form.NFD).firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "•"
         canvas.drawText(letter, s / 2f, s / 2f - (paint.ascent() + paint.descent()) / 2, paint)
         return out
     }
 
+    // Icon packs name their drawables in their appfilter, so they can only be found by name.
+    @android.annotation.SuppressLint("DiscouragedApi")
     private fun packDrawable(pack: String, app: AppEntry): Drawable? = runCatching {
         val map = synchronized(packs) { packs.getOrPut(pack) { readAppFilter(pack) } }
         val name = map["${app.component.packageName}/${app.component.className}"] ?: return null
@@ -222,27 +235,31 @@ class IconEngine(private val context: Context) {
 
     private fun readAppFilter(pack: String): Map<String, String> {
         val res = context.packageManager.getResourcesForApplication(pack)
-        val parser = appFilterParser(res, pack) ?: return emptyMap()
+        val (parser, closer) = appFilterParser(res, pack) ?: return emptyMap()
         val out = HashMap<String, String>()
-        while (parser.eventType != XmlPullParser.END_DOCUMENT) {
-            if (parser.eventType == XmlPullParser.START_TAG && parser.name == "item") {
-                val comp = parser.getAttributeValue(null, "component")
-                val draw = parser.getAttributeValue(null, "drawable")
-                if (comp != null && draw != null) {
-                    out[comp.removePrefix("ComponentInfo{").removeSuffix("}")] = draw
+        closer.use {
+            while (parser.eventType != XmlPullParser.END_DOCUMENT) {
+                if (parser.eventType == XmlPullParser.START_TAG && parser.name == "item") {
+                    val comp = parser.getAttributeValue(null, "component")
+                    val draw = parser.getAttributeValue(null, "drawable")
+                    if (comp != null && draw != null) {
+                        out[comp.removePrefix("ComponentInfo{").removeSuffix("}")] = draw
+                    }
                 }
+                parser.next()
             }
-            parser.next()
         }
         return out
     }
 
-    private fun appFilterParser(res: Resources, pack: String): XmlPullParser? {
+    /** The pack's appfilter, from its resources or its assets, with what has to be closed once it's read. */
+    @android.annotation.SuppressLint("DiscouragedApi")
+    private fun appFilterParser(res: Resources, pack: String): Pair<XmlPullParser, java.io.Closeable>? {
         val id = res.getIdentifier("appfilter", "xml", pack)
-        if (id != 0) return res.getXml(id)
+        if (id != 0) return res.getXml(id).let { it to java.io.Closeable { it.close() } }
         return runCatching {
             val stream = res.assets.open("appfilter.xml")
-            android.util.Xml.newPullParser().apply { setInput(stream, "utf-8") }
+            android.util.Xml.newPullParser().apply { setInput(stream, "utf-8") } to stream
         }.getOrNull()
     }
 

@@ -1,5 +1,6 @@
 package com.zpic.launcher.data
 
+import androidx.core.net.toUri
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -14,6 +15,7 @@ import android.os.UserManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -30,6 +32,15 @@ data class AppEntry(
     val capability: AppGroup?,
 ) {
     val packageName: String get() = component.packageName
+
+    /**
+     * What the screens show of this app. The system's activity info is a new object on every read; the install
+     * path changes with each update, which is what brings an updated icon through.
+     */
+    internal val signature get() = listOf(key, systemLabel, category, capability, isWork, installPath)
+
+    /** Where this version of the app is installed; a new path on every update. */
+    val installPath: String get() = info.applicationInfo.sourceDir.orEmpty()
 }
 
 class AppRepository(private val context: Context, private val scope: CoroutineScope) {
@@ -39,6 +50,11 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
     private val state = MutableStateFlow<List<AppEntry>>(emptyList())
     val apps: StateFlow<List<AppEntry>> = state
     private var job: Job? = null
+    /**
+     * Refreshes run one at a time. Reading the app list has no suspension point, so cancelling an older refresh
+     * can't stop it: without this, one that started earlier could finish later and put back a stale list.
+     */
+    private val serial = Dispatchers.IO.limitedParallelism(1)
 
     init {
         launcher.registerCallback(object : LauncherApps.Callback() {
@@ -55,7 +71,7 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         val pm = context.packageManager
         val out = HashMap<String, AppGroup>()
         fun scheme(uri: String, group: AppGroup) = runCatching {
-            pm.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse(uri)), PackageManager.MATCH_ALL).forEach { out.putIfAbsent(it.activityInfo.packageName, group) }
+            pm.queryIntentActivities(Intent(Intent.ACTION_VIEW, uri.toUri()), PackageManager.MATCH_ALL).forEach { out.putIfAbsent(it.activityInfo.packageName, group) }
         }
         fun role(category: String, group: AppGroup) = runCatching {
             pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(category), PackageManager.MATCH_ALL).forEach { out.putIfAbsent(it.activityInfo.packageName, group) }
@@ -71,18 +87,33 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         role(Intent.CATEGORY_APP_CALENDAR, AppGroup.Work)
         role(Intent.CATEGORY_APP_CALCULATOR, AppGroup.Tools)
         role(Intent.CATEGORY_APP_FILES, AppGroup.Tools)
-        role(Intent.CATEGORY_APP_FITNESS, AppGroup.Health)
-        role(Intent.CATEGORY_APP_WEATHER, AppGroup.News)
+        // These two roles only exist from Android 13.
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            role(Intent.CATEGORY_APP_FITNESS, AppGroup.Health)
+            role(Intent.CATEGORY_APP_WEATHER, AppGroup.News)
+        }
         scheme("geo:0,0", AppGroup.Travel)
         return out
     }
 
+    /** The language the list was last read in: labels come in it, so a new one means reading again. */
+    @Volatile private var loadedFor: java.util.Locale? = null
+
+    /**
+     * Reads the list again only if it could be out of date: installs, removals and updates already arrive
+     * through the system's callbacks, so coming back to home normally costs nothing.
+     */
+    fun refreshIfStale() {
+        if (loadedFor != context.resources.configuration.locales[0]) refresh()
+    }
+
     fun refresh() {
         job?.cancel()
-        job = scope.launch(Dispatchers.IO) {
+        job = scope.launch(serial) {
             val collator = Collator.getInstance()
             val capabilities = readCapabilities()
-            state.value = launcher.profiles.flatMap { user ->
+            ensureActive()
+            val list = launcher.profiles.flatMap { user ->
                 val serial = users.getSerialNumberForUser(user)
                 launcher.getActivityList(null, user).map { info ->
                     AppEntry(
@@ -97,6 +128,11 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
                     )
                 }
             }.sortedWith(compareBy(collator) { it.systemLabel })
+            // A newer refresh has been asked for: its list is the one that counts.
+            ensureActive()
+            loadedFor = context.resources.configuration.locales[0]
+            // Unchanged, it isn't published: a new list redraws home and the app pages for nothing.
+            if (list.map(AppEntry::signature) != state.value.map(AppEntry::signature)) state.value = list
         }
     }
 }
@@ -104,6 +140,8 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
 /** An app as this user sees it: with their rename applied. */
 fun AppEntry.label(s: Settings) = s.renamed[key] ?: systemLabel
 
-fun AppEntry.group(s: Settings): AppGroup =
-    s.groupOverrides[key]?.let { name -> AppGroup.entries.firstOrNull { it.name == name } }
-        ?: classify(packageName, systemLabel, category, capability)
+/** The group this app would be in on its own. */
+val AppEntry.autoGroup: AppGroup get() = classify(packageName, systemLabel, category, capability)
+
+/** The id of the group this app is in, by hand or on its own. */
+fun AppEntry.groupId(s: Settings): String = groupOf(s, key, autoGroup)

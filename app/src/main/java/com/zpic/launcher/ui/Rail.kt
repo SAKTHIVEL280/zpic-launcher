@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,13 +70,16 @@ fun AlphabetRail(
     var heightPx by remember { mutableIntStateOf(0) }
     val active = activeIndex in letters.indices
     val push = if (atEnd) -1f else 1f
+    // The touch handler outlives recompositions with the same letters, so it must call the latest callback:
+    // an app added under an existing letter moves every section's row without changing the letters.
+    val touch by rememberUpdatedState(onTouch)
 
     BoxWithConstraints(modifier.fillMaxHeight().width(44.dp).onSizeChanged { heightPx = it.height }) {
         val row = min(maxHeight / letters.size, 22.dp)
         val rowPx = with(density) { row.toPx() }
         val total = rowPx * letters.size
         val latest = letters
-        Box(Modifier.fillMaxSize().pointerInput(letters) {
+        Box(Modifier.fillMaxSize().pointerInput(letters, rowPx) {
             fun hit(y: Float): Int {
                 val top = (size.height - total) / 2f
                 return ((y - top) / rowPx).toInt().coerceIn(0, latest.lastIndex)
@@ -84,7 +88,7 @@ fun AlphabetRail(
                 val i = hit(y)
                 if (i != activeIndex) {
                     activeIndex = i
-                    onTouch(latest[i])
+                    touch(latest[i])
                 }
             }
             awaitEachGesture {
@@ -100,7 +104,7 @@ fun AlphabetRail(
                     update(change.position.y)
                 }
                 activeIndex = -1
-                onTouch(null)
+                touch(null)
             }
         })
         Column(
