@@ -186,3 +186,17 @@ fun moveApp(slots: Map<String, Int>, key: String, to: Int): Map<String, Int> {
     val other = slots.entries.firstOrNull { it.value == to && it.key != key }?.key
     return slots + (key to to) + (if (other != null) mapOf(other to from) else emptyMap())
 }
+
+/**
+ * Custom page places moved to a grid of another size, each app keeping its page, row and column. Places that no
+ * longer exist are dropped, and those apps take the first free places, as new apps do.
+ */
+fun reslot(slots: Map<String, Int>, fromCols: Int, fromRows: Int, toCols: Int, toRows: Int): Map<String, Int> {
+    if (fromCols == toCols && fromRows == toRows) return slots
+    val from = (fromCols * fromRows).coerceAtLeast(1); val to = toCols * toRows
+    return slots.mapNotNull { (k, i) ->
+        val page = i / from; val local = i % from
+        val r = local / fromCols.coerceAtLeast(1); val c = local % fromCols.coerceAtLeast(1)
+        if (r < toRows && c < toCols) k to page * to + r * toCols + c else null
+    }.toMap()
+}

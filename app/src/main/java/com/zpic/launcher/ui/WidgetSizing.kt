@@ -70,7 +70,9 @@ fun widgetStartSpan(spec: WidgetSpec?, cellW: Float, cellH: Float, cols: Int, ro
     val y = axis(spec.minHeight, spec.targetCellHeight, spec.resizeY, cellH, rows, LAUNCHER_ROWS)
     // Three launcher cells of four leaves a one-cell gap nothing fits in, so take the whole width.
     if (spec.resizeX && x >= cols * 3 / 4) x = cols
-    return x to y
+    // Never wider or taller than the widget allows itself to be stretched.
+    val most = widgetLimits(spec, cellW, cellH, cols, rows)
+    return x.coerceAtMost(most.maxX.coerceAtLeast(1)) to y.coerceAtMost(most.maxY.coerceAtLeast(1))
 }
 
 /**
@@ -101,5 +103,17 @@ fun widgetLimits(spec: WidgetSpec?, cellW: Float, cellH: Float, cols: Int, rows:
 }
 
 /** A size as people say it: rows first, then columns. */
-fun spanLabel(spanX: Int, spanY: Int) =
-    "$spanY ${if (spanY == 1) "row" else "rows"} × $spanX ${if (spanX == 1) "column" else "columns"}"
+/** A size in app spaces, the unit people can see on the screen, rather than the fine grid's cells: "3 × 1½ apps". */
+fun spanLabel(spanX: Int, spanY: Int, cols: Int, rows: Int): String {
+    fun apps(span: Int, unit: Int): String {
+        val v = span.toFloat() / unit.coerceAtLeast(1)
+        val whole = kotlin.math.floor(v + .01f).toInt()
+        val rest = v - whole
+        return when {
+            rest < .2f -> "$whole"
+            rest < .7f -> if (whole == 0) "½" else "$whole½"
+            else -> "${whole + 1}"
+        }
+    }
+    return "${apps(spanX, com.zpic.launcher.data.appSpanX(cols))} × ${apps(spanY, com.zpic.launcher.data.appSpanY(rows))} apps"
+}

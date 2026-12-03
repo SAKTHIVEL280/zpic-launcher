@@ -86,13 +86,13 @@ fun PinnedApps(
         HomeAlign.End -> Arrangement.End
     }
     if (favorites.isEmpty()) {
-        if (LocalHomeEditing.current) Text("Pinned apps", style = inkStyle(ink).merge(MaterialTheme.typography.bodyMedium).copy(color = ink.copy(alpha = .8f)))
+        if (LocalHomeEditing.current) Text("Pinned apps. Hold any app and choose Add to pinned list", style = inkStyle(ink).merge(MaterialTheme.typography.bodyMedium).copy(color = ink.copy(alpha = .8f)))
         return
     }
     if (settings.favStyle == FavStyle.Icons) {
         val icon = min(box.width.value / favorites.size * .8f, box.height.value * .8f).toInt().coerceAtLeast(24)
         Row(Modifier.fillMaxSize(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-            favorites.forEach { PinnedRow(it, settings, settings.dots && it.packageName in dots, ink, colors, 0f, icon, Arrangement.Center, onLaunch) }
+            favorites.forEach { PinnedRow(it, settings, settings.dots && it.dotKey in dots, ink, colors, 0f, icon, Arrangement.Center, onLaunch) }
         }
         return
     }
@@ -106,7 +106,7 @@ fun PinnedApps(
     Column(Modifier.fillMaxSize()) {
         favorites.forEach {
             Box(Modifier.weight(1f).fillMaxWidth(), Alignment.CenterStart) {
-                PinnedRow(it, settings, settings.dots && it.packageName in dots, ink, colors, text, icon, horizontal, onLaunch)
+                PinnedRow(it, settings, settings.dots && it.dotKey in dots, ink, colors, text, icon, horizontal, onLaunch)
             }
         }
     }

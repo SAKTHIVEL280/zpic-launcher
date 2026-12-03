@@ -1,5 +1,12 @@
 package com.zpic.launcher.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.height
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
@@ -104,6 +111,10 @@ import kotlin.math.roundToInt
 /** Which groups are collapsed. Kept for the app's lifetime, since the drawer leaves composition every time it closes. */
 private val closedGroups = mutableStateMapOf<String, Boolean>()
 
+/** True while a group's apps are being arranged, so the drawer around the page (its search bar) dims too. */
+internal var arrangingGroup by mutableStateOf(false)
+    private set
+
 /** The one horizontal inset inside a group card, shared by its title row and its icons so they line up. */
 private val CardInset = 12.dp
 
@@ -133,7 +144,20 @@ fun GroupsPage(
     var naming by remember { mutableStateOf<GroupView?>(null) }
     var creating by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<GroupView?>(null) }
-    var arranging by remember { mutableStateOf<GroupView?>(null) }
+    // The group being arranged in place, and its apps in their new order while you drag them.
+    var arranging by remember { mutableStateOf<String?>(null) }
+    val order = remember { mutableStateListOf<String>() }
+    fun stopArranging() { arranging = null; order.clear() }
+    androidx.activity.compose.BackHandler(arranging != null) { stopArranging() }
+    androidx.compose.runtime.SideEffect { arrangingGroup = arranging != null }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { arrangingGroup = false } }
+    // The group opens and scrolls into view, so what you're arranging is all there.
+    androidx.compose.runtime.LaunchedEffect(arranging) {
+        val id = arranging ?: return@LaunchedEffect
+        closedGroups[id] = false
+        val i = groups.indexOfFirst { it.id == id }
+        if (i >= 0) state.animateScrollToItem(1 + i)
+    }
     var choosing by remember { mutableStateOf<GroupView?>(null) }
     val direction = LocalLayoutDirection.current
     val listPad = PaddingValues(
@@ -143,19 +167,31 @@ fun GroupsPage(
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state, listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item(key = "header") { header() }
+            item(key = "header") { Dimmed(arranging != null) { header() } }
             items(groups, key = { it.id }) { g ->
-                GroupCard(
-                    g, byKey, s, dots, colors, closed[g.id] == true, Modifier.animateItem(),
-                    onToggle = { closed[g.id] = closed[g.id] != true },
-                    onSort = { sort -> repo.update { setGroupSort(it, g.id, sort) } },
-                    onArrange = { arranging = g }, onChoose = { choosing = g },
-                    onMove = { delta -> repo.update { moveGroup(it, g.id, delta, groups.map(GroupView::id)) } },
-                    onRename = { naming = g }, onDelete = { deleting = g },
-                    onLaunch = onLaunch, onMenu = onMenu,
-                )
+                Dimmed(arranging != null && arranging != g.id) {
+                    GroupCard(
+                        g, byKey, s, dots, colors, closed[g.id] == true && arranging != g.id, Modifier.animateItem(),
+                        onToggle = { closed[g.id] = closed[g.id] != true },
+                        onSort = { sort -> repo.update { setGroupSort(it, g.id, sort) } },
+                        onArrange = { order.clear(); order.addAll(g.keys); arranging = g.id }, onChoose = { choosing = g },
+                        onMove = { delta -> repo.update { moveGroup(it, g.id, delta, groups.map(GroupView::id)) } },
+                        onRename = { naming = g }, onDelete = { deleting = g },
+                        onLaunch = onLaunch, onMenu = onMenu,
+                        arrangingOrder = if (arranging == g.id) order else null,
+                        onArrangeDone = { save ->
+                            if (save) {
+                                // Apps not shown right now (hidden by a focus mode, a paused profile) keep their places after these.
+                                val shown = order.toList()
+                                repo.update { setGroupAppOrder(it, g.id, shown + it.groupAppOrder[g.id].orEmpty().filter { k -> k !in shown }) }
+                            }
+                            stopArranging()
+                        },
+                    )
+                }
             }
             item(key = "new") {
+                Dimmed(arranging != null) {
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).clickable { creating = true }.padding(horizontal = CardInset + 4.dp, vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -163,9 +199,10 @@ fun GroupsPage(
                     Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.primary)
                     Text("New group", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 }
+                }
             }
         }
-        GroupScrollbar(state, groups, firstGroupItem = 1, Modifier.fillMaxSize().padding(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding()))
+        if (arranging == null) GroupScrollbar(state, groups, firstGroupItem = 1, Modifier.fillMaxSize().padding(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding()))
     }
 
     if (creating) NameDialog("New group", "") { name -> creating = false; if (name != null) repo.update { createGroup(it, name).first } }
@@ -179,7 +216,7 @@ fun GroupsPage(
             dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } },
         )
     }
-    arranging?.let { g -> ArrangeSheet(g, byKey, s, colors, { arranging = null }) { keys -> repo.update { setGroupAppOrder(it, g.id, keys) }; arranging = null } }
+    // Arranging happens in place, in the group's own card.
     choosing?.let { g ->
         ChooseApps(g, apps, s, { choosing = null }) { added, removed ->
             // Out of a group made by hand, an app goes back to its own group; out of a built-in one, to Other.
@@ -194,17 +231,34 @@ private fun GroupCard(
     g: GroupView, byKey: Map<String, AppEntry>, s: Settings, dots: Set<String>, colors: IconColors, isClosed: Boolean, modifier: Modifier,
     onToggle: () -> Unit, onSort: (GroupSort) -> Unit, onArrange: () -> Unit, onChoose: () -> Unit, onMove: (Int) -> Unit,
     onRename: () -> Unit, onDelete: () -> Unit, onLaunch: Launch, onMenu: (AppEntry) -> Unit,
+    arrangingOrder: androidx.compose.runtime.snapshots.SnapshotStateList<String>? = null, onArrangeDone: (save: Boolean) -> Unit = {},
 ) {
     val motion = LocalMotion.current
     val scheme = MaterialTheme.colorScheme
+    val arrangingHere = arrangingOrder != null
     val turn by animateFloatAsState(if (isClosed) -90f else 0f, motion.spatial(), label = "chevron")
     var menu by remember { mutableStateOf(false) }
     BoxWithConstraints(modifier.fillMaxWidth()) {
     // The title starts exactly where the first column's icon does, on any screen and at any icon size.
     val cell = (maxWidth - CardInset * 2) / s.columns
     val lead = CardInset + ((cell - s.iconSize.dp) / 2).coerceAtLeast(8.dp)
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(scheme.surfaceContainerLow).animateContentSize(motion.spatial())) {
-        Row(
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(if (arrangingHere) scheme.surfaceContainerHigh else scheme.surfaceContainerLow)
+            .then(if (arrangingHere) Modifier.border(2.dp, scheme.primary, RoundedCornerShape(28.dp)) else Modifier)
+            .animateContentSize(motion.spatial()),
+    ) {
+        if (arrangingHere) Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = lead, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(g.title, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Hold an app and drag it anywhere", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            TextButton({ onArrangeDone(false) }) { Text("Cancel") }
+            androidx.compose.material3.Button({ onArrangeDone(true) }) { Text("Done") }
+        }
+        else Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onToggle).padding(start = lead, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -225,7 +279,7 @@ private fun GroupCard(
                         )
                     }
                     HorizontalDivider()
-                    DropdownMenuItem({ Text("Arrange apps…") }, { menu = false; onArrange() })
+                    DropdownMenuItem({ Text("Arrange apps") }, { menu = false; onArrange() })
                     DropdownMenuItem({ Text("Add or remove apps…") }, { menu = false; onChoose() })
                     DropdownMenuItem({ Text("Move group up") }, { menu = false; onMove(-1) }, leadingIcon = { Icon(Icons.Outlined.ArrowUpward, null) })
                     DropdownMenuItem({ Text("Move group down") }, { menu = false; onMove(1) }, leadingIcon = { Icon(Icons.Outlined.ArrowDownward, null) })
@@ -238,7 +292,8 @@ private fun GroupCard(
             }
         }
         AnimatedVisibility(!isClosed, enter = expandVertically(motion.spatial()) + fadeIn(motion.effects()), exit = shrinkVertically(motion.spatial()) + fadeOut(motion.effects())) {
-            if (g.keys.isEmpty()) Text(
+            if (arrangingOrder != null) Box(Modifier.fillMaxWidth().padding(horizontal = CardInset).padding(bottom = 8.dp)) { ArrangeGrid(arrangingOrder, byKey, s, colors) }
+            else if (g.keys.isEmpty()) Text(
                 "Empty for now. Choose Add apps from the menu, or hold an app and pick this group.",
                 Modifier.padding(start = lead, end = lead, bottom = 16.dp),
                 style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
@@ -250,7 +305,7 @@ private fun GroupCard(
                     Row(Modifier.fillMaxWidth()) {
                         row.forEach { a ->
                             Box(Modifier.weight(1f), Alignment.TopCenter) {
-                                GridCell(a, a.label(s), s, s.dots && a.packageName in dots, null, colors, onLaunch, onMenu)
+                                GridCell(a, a.label(s), s, s.dots && a.dotKey in dots, null, colors, onLaunch, onMenu)
                             }
                         }
                         // A short last row keeps its cells in the same columns as the rows above.
@@ -307,7 +362,8 @@ private fun GroupScrollbar(state: LazyListState, groups: List<GroupView>, firstG
         )
         // The grab area is the whole edge, wider than the thumb, so the bar is easy to catch.
         Box(
-            Modifier.align(Alignment.TopEnd).fillMaxHeight().width(28.dp).pointerInput(groups.size) {
+            // Keyed on the track too, so after a resize the thumb still follows the finger to the last group.
+            Modifier.align(Alignment.TopEnd).fillMaxHeight().width(28.dp).pointerInput(groups.size, track, thumb) {
                 fun jump(py: Float) {
                     dragAt = ((py - thumb / 2) / (track - thumb).coerceAtLeast(1f)).coerceIn(0f, 1f)
                     val group = (dragAt * (groups.size - 1)).roundToInt()
@@ -351,30 +407,101 @@ private fun NameDialog(title: String, initial: String, onDone: (String?) -> Unit
     )
 }
 
-/** Puts a group's apps in the order you want, one step at a time. */
+/** Faded and deaf to taps while a group is being arranged; it still scrolls, so every part of the list is reachable. */
 @Composable
-private fun ArrangeSheet(g: GroupView, byKey: Map<String, AppEntry>, s: Settings, colors: IconColors, onDismiss: () -> Unit, onDone: (List<String>) -> Unit) {
-    val order = remember(g.id) { mutableStateListOf<String>().apply { addAll(g.keys) } }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Arrange ${g.title}") },
-        text = {
-            LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                itemsIndexed(order, key = { _, k -> k }) { i, k ->
-                    val a = byKey[k] ?: return@itemsIndexed
-                    Row(Modifier.fillMaxWidth().animateItem().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AppIcon(a, s, 32, colors)
-                        Text(a.label(s), Modifier.weight(1f).padding(start = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        IconButton({ order.add(i - 1, order.removeAt(i)) }, enabled = i > 0) { Icon(Icons.Outlined.ArrowUpward, "Move up") }
-                        IconButton({ order.add(i + 1, order.removeAt(i)) }, enabled = i < order.lastIndex) { Icon(Icons.Outlined.ArrowDownward, "Move down") }
+private fun Dimmed(on: Boolean, content: @Composable () -> Unit) {
+    val fade by animateFloatAsState(if (on) .28f else 1f, LocalMotion.current.effects(), label = "dim")
+    Box(Modifier.graphicsLayer { alpha = fade }) {
+        content()
+        if (on) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } })
+    }
+}
+
+/**
+ * A group's apps while it's being arranged. Hold an app (or move it sideways) to pick it up, then drag it anywhere:
+ * the others slide aside as it passes. A quick up or down swipe still scrolls the list instead.
+ */
+@Composable
+private fun ArrangeGrid(order: androidx.compose.runtime.snapshots.SnapshotStateList<String>, byKey: Map<String, AppEntry>, s: Settings, colors: IconColors) {
+    val haptics = LocalHaptics.current
+    val motion = LocalMotion.current
+    val density = LocalDensity.current
+    val scheme = MaterialTheme.colorScheme
+    val cols = s.columns.coerceAtLeast(1)
+    val cellH = s.iconSize.dp + 20.dp + if (s.showLabels) 24.dp else 0.dp
+    var dragKey by remember { mutableStateOf<String?>(null) }
+    var finger by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var grab by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val rowsShown = (order.size + cols - 1) / cols
+    BoxWithConstraints(Modifier.fillMaxWidth().height(cellH * rowsShown.coerceAtLeast(1))) {
+        val cw = constraints.maxWidth.toFloat() / cols
+        val ch = with(density) { cellH.toPx() }
+        fun slot(i: Int) = androidx.compose.ui.geometry.Offset((i % cols) * cw, (i / cols) * ch)
+        fun indexAt(p: androidx.compose.ui.geometry.Offset): Int {
+            val r = (p.y / ch).toInt().coerceIn(0, ((order.size - 1) / cols).coerceAtLeast(0))
+            val c = (p.x / cw).toInt().coerceIn(0, cols - 1)
+            return (r * cols + c).coerceIn(0, (order.size - 1).coerceAtLeast(0))
+        }
+        // The whole grid takes the touch, not each app: an app that moved under the finger would feed its own movement back.
+        Box(
+            Modifier.matchParentSize().pointerInput(cols, cw, ch) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val start = indexAt(down.position)
+                    if (start !in order.indices) return@awaitEachGesture
+                    // Held still for a moment, or moved sideways: it's a pick-up. Swiped up or down first: a scroll.
+                    val pick = withTimeoutOrNull(220) {
+                        while (true) {
+                            val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                            if (!c.pressed) return@withTimeoutOrNull false
+                            val d = c.position - down.position
+                            if (d.getDistance() > viewConfiguration.touchSlop) return@withTimeoutOrNull kotlin.math.abs(d.x) > kotlin.math.abs(d.y)
+                        }
+                        @Suppress("UNREACHABLE_CODE") false
+                    } ?: true
+                    if (!pick) return@awaitEachGesture
+                    val key = order[start]
+                    dragKey = key; grab = down.position - slot(start); finger = down.position
+                    haptics?.longPress()
+                    while (true) {
+                        val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) break
+                        c.consume()
+                        finger = c.position
+                        val from = order.indexOf(key)
+                        val to = indexAt(finger)
+                        if (from >= 0 && to != from) { order.add(to, order.removeAt(from)); haptics?.tick() }
                     }
+                    dragKey = null
+                    haptics?.confirm()
+                }
+            },
+        )
+        order.forEachIndexed { i, k ->
+            val a = byKey[k] ?: return@forEachIndexed
+            androidx.compose.runtime.key(k) {
+                val lifted = dragKey == k
+                val target = slot(i)
+                val placed by androidx.compose.animation.core.animateIntOffsetAsState(IntOffset(target.x.roundToInt(), target.y.roundToInt()), motion.settle(), label = "slot")
+                val lift by animateFloatAsState(if (lifted) 1.12f else 1f, motion.fastSpatial(), label = "lift")
+                Column(
+                    Modifier.offset { if (lifted) IntOffset((finger.x - grab.x).roundToInt(), (finger.y - grab.y).roundToInt()) else placed }
+                        .zIndex(if (lifted) 1f else 0f).size(with(density) { cw.toDp() }, cellH)
+                        .graphicsLayer { scaleX = lift; scaleY = lift; shadowElevation = if (lifted) 12f else 0f; shape = RoundedCornerShape(24.dp) }
+                        .padding(vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    AppIcon(a, s, s.iconSize, colors)
+                    if (s.showLabels) Text(
+                        a.label(s), Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp),
+                        fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = scheme.onSurface,
+                    )
                 }
             }
-        },
-        confirmButton = { TextButton({ onDone(order.toList()) }) { Text("Save") } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
-    )
+        }
+    }
 }
+
 
 /** Which apps are in a group. Other is where apps go when they have no group, so nothing can be taken out of it. */
 @Composable

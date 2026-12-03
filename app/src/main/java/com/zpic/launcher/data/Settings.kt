@@ -206,9 +206,35 @@ class SettingsRepo(private val context: Context, private val scope: CoroutineSco
 
     fun import(json: String): Boolean {
         val parsed = decode(json) ?: return false
-        update { if (parsed.sharedLayout) applyShared(it, parsed) else parsed }
+        update { if (parsed.sharedLayout) applyShared(it, parsed) else restored(it, parsed) }
         return true
     }
 
-    private fun decode(json: String) = runCatching { migrateGrid(SettingsJson.decodeFromString(Settings.serializer(), json)) }.getOrNull()
+    private fun decode(json: String) = runCatching { migrateGrid(SettingsJson.decodeFromString(Settings.serializer(), json)).sane() }.getOrNull()
+}
+
+/** The settings with every size and count inside the range Zpic's screens can draw, whatever a file said. */
+fun Settings.sane(): Settings = copy(
+    homeColumns = homeColumns.coerceIn(4, 16), homeRows = homeRows.coerceIn(6, 20),
+    homePages = homePages.coerceIn(1, 64), homeMain = homeMain.coerceAtLeast(0),
+    columns = columns.coerceIn(3, 6), customRows = customRows.coerceIn(4, 8), iconSize = iconSize.coerceIn(40, 72),
+    drawerTextSize = drawerTextSize.coerceIn(16, 34), drawerOpacity = drawerOpacity.coerceIn(.5f, 1f),
+    wallpaperDim = wallpaperDim.coerceIn(0f, .7f), pauseSeconds = pauseSeconds.coerceIn(3, 20), openNudge = openNudge.coerceIn(0, 30),
+)
+
+/**
+ * A saved setup restored over this one. Widgets are bound to the phone they were added on, so only those this
+ * phone still holds come back; any other widget would show as unavailable, or as someone else's widget.
+ */
+fun restored(mine: Settings, saved: Settings): Settings {
+    val held = gridOf(mine).filter { it.kind == HomeKind.Widget }.flatMap { it.stack + it.widgetId }.filter { it != -1 }.toSet() +
+        listOf(mine.widgetId).filter { it != -1 }
+    return saved.copy(
+        widgetId = saved.widgetId.takeIf { it in held } ?: -1,
+        grid = saved.grid?.mapNotNull { c ->
+            if (c.kind != HomeKind.Widget) c
+            else if (c.widgetId in held) c.copy(stack = c.stack.filter { it in held })
+            else c.stack.firstOrNull { it in held }?.let { first -> c.copy(id = "w$first", widgetId = first, stack = c.stack.filter { it in held && it != first }) }
+        },
+    )
 }

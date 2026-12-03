@@ -37,6 +37,9 @@ fun rank(query: String, label: String): Int {
 fun evalMath(input: String): Double? {
     val text = input.replace(" ", "").replace('×', '*').replace('÷', '/').replace(',', '.')
     if (text.length < 3 || text.none { it in "+-*/%^" } || text.none(Char::isDigit) || text.any { it !in "0123456789.+-*/%^()" }) return null
+    // Dates and phone numbers (2024-05-12, 12/05/2024, 555-123-4567) look like sums but aren't.
+    val ops = text.filter { it in "+-*/%^" }
+    if (ops.length >= 2 && ops.toSet().size == 1 && ops[0] in "-/" && text.all { it.isDigit() || it == ops[0] }) return null
     var i = 0
     fun peek() = text.getOrNull(i)
     lateinit var sum: () -> Double?

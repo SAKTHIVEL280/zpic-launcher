@@ -39,6 +39,9 @@ data class AppEntry(
      */
     internal val signature get() = listOf(key, systemLabel, category, capability, isWork, installPath)
 
+    /** Which app this is for notification dots: a work profile's copy of an app has its own. */
+    val dotKey: String get() = if (!isWork) packageName else "$packageName@${user.hashCode()}"
+
     /** Where this version of the app is installed; a new path on every update. */
     val installPath: String get() = info.applicationInfo.sourceDir.orEmpty()
 }
@@ -56,14 +59,29 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
      */
     private val serial = Dispatchers.IO.limitedParallelism(1)
 
+    /** Told when an app is uninstalled for good (not updated or paused): its package and the profile's serial number. */
+    var onUninstalled: ((pkg: String, serial: Long) -> Unit)? = null
+
     init {
         launcher.registerCallback(object : LauncherApps.Callback() {
-            override fun onPackageRemoved(p: String?, u: UserHandle?) = refresh()
+            override fun onPackageRemoved(p: String?, u: UserHandle?) {
+                if (p != null && u != null) onUninstalled?.invoke(p, users.getSerialNumberForUser(u))
+                refresh()
+            }
             override fun onPackageAdded(p: String?, u: UserHandle?) = refresh()
             override fun onPackageChanged(p: String?, u: UserHandle?) = refresh()
             override fun onPackagesAvailable(p: Array<out String>?, u: UserHandle?, r: Boolean) = refresh()
             override fun onPackagesUnavailable(p: Array<out String>?, u: UserHandle?, r: Boolean) = refresh()
         }, Handler(Looper.getMainLooper()))
+        // A work profile added, removed, paused or resumed changes the list without any package callback.
+        val profiles = android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_MANAGED_PROFILE_ADDED); addAction(Intent.ACTION_MANAGED_PROFILE_REMOVED)
+            addAction(Intent.ACTION_MANAGED_PROFILE_AVAILABLE); addAction(Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE)
+            addAction(Intent.ACTION_MANAGED_PROFILE_UNLOCKED)
+        }
+        androidx.core.content.ContextCompat.registerReceiver(context, object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: Intent?) = refresh()
+        }, profiles, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         refresh()
     }
 

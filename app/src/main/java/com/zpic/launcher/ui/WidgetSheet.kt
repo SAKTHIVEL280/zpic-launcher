@@ -98,7 +98,8 @@ fun WidgetSheet(onDismiss: () -> Unit, onPick: (AppWidgetProviderInfo) -> Unit) 
     val pm = context.packageManager
     // From every profile, so the work apps' widgets are here too. Read in the background: it's one system call
     // per widget and per app, too many to make the sheet wait for on the main thread.
-    val byApp by produceState(emptyList<Pair<String, List<AppWidgetProviderInfo>>>()) { value = withContext(Dispatchers.IO) {
+    // Null while it loads, so an empty list really means none are installed.
+    val loaded by produceState<List<Pair<String, List<AppWidgetProviderInfo>>>?>(null) { value = withContext(Dispatchers.IO) {
         val manager = AppWidgetManager.getInstance(context)
         val me = android.os.Process.myUserHandle()
         context.getSystemService(LauncherApps::class.java).profiles.flatMap { user -> runCatching { manager.getInstalledProvidersForProfile(user) }.getOrDefault(emptyList()) }
@@ -108,7 +109,15 @@ fun WidgetSheet(onDismiss: () -> Unit, onPick: (AppWidgetProviderInfo) -> Unit) 
             }.toSortedMap().toList()
     } }
     ModalBottomSheet(onDismiss, sheetState = rememberFullSheetState()) {
-        Text("Widgets", Modifier.padding(start = 24.dp, bottom = 12.dp), style = MaterialTheme.typography.headlineSmall)
+        Text("Widgets", Modifier.padding(start = 24.dp, bottom = 4.dp), style = MaterialTheme.typography.headlineSmall)
+        // Zpic's own widgets live in the Add sheet; say so here, where people look for them first.
+        Text(
+            "From your apps. Zpic's own clock, music, battery and date widgets are under Add.",
+            Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val byApp = loaded.orEmpty()
+        if (loaded == null) Text("Loading widgets…", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else if (byApp.isEmpty()) Text("None of your apps has a widget.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         LazyColumn(Modifier.navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             items(byApp, key = { it.first }) { (name, list) ->
                 Column {

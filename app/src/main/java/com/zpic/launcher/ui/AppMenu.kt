@@ -139,12 +139,12 @@ fun AppMenu(app: AppEntry, settings: Settings, repo: SettingsRepo, onPlace: ((Ap
                 done()
             }
             onPlace?.let { place -> Item(Icons.Outlined.Home, "Add to home screen") { place(app); done() } }
-            val docked = settings.showDock && app.key in settings.dock
+            // The saved dock is kept while the dock is switched off, so adding to it turns it back on with its apps.
+            val docked = app.key in settings.dock
             if (docked || settings.dock.size < DOCK_MAX) Item(Icons.Outlined.ViewWeek, if (docked) "Remove from dock" else "Add to dock") {
                 repo.update {
-                    val list = if (it.showDock) it.dock else emptyList()
-                    if (docked) it.copy(dock = list - app.key, showDock = list.size > 1)
-                    else it.copy(dock = (list - app.key + app.key).take(DOCK_MAX), showDock = true)
+                    if (docked) it.copy(dock = it.dock - app.key, showDock = it.showDock && it.dock.size > 1)
+                    else it.copy(dock = (it.dock - app.key + app.key).take(DOCK_MAX), showDock = true)
                 }
                 done()
             }

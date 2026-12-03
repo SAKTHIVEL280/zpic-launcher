@@ -19,7 +19,8 @@ private val personalKeys: Set<String> = Settings.serializer().descriptor.let { d
 private fun Settings.json(): JsonObject = SettingsJson.encodeToJsonElement(Settings.serializer(), this).jsonObject
 private fun JsonObject.settings(): Settings = SettingsJson.decodeFromJsonElement(Settings.serializer(), this)
 
-private val placedByHand = setOf(HomeKind.App, HomeKind.Folder, HomeKind.Widget)
+// Zpic's own widgets are placed by hand too, so a shared layout keeps mine rather than bring its own.
+private val placedByHand = setOf(HomeKind.App, HomeKind.Folder, HomeKind.Widget, HomeKind.Media, HomeKind.Battery, HomeKind.Calendar)
 
 /** A layout others can import: the look and arrangement, nothing personal and no widgets bound to this phone. */
 fun shareable(s: Settings): Settings =
@@ -36,5 +37,7 @@ fun applyShared(mine: Settings, shared: Settings): Settings {
     val theirs = (shared.grid ?: defaultGrid(shared.copy(widgetId = -1))).filter { it.kind !in placedByHand }
     // My items move onto their grid at the same place and size on screen.
     val kept = regrid(gridOf(mine).filter { it.kind in placedByHand }, mine.homeColumns, mine.homeRows, merged.homeColumns, merged.homeRows)
-    return merged.copy(sharedLayout = false, onboarded = true, gridScaled = true, grid = theirs + kept)
+    // My custom page places move to their grid, keeping each app's row and column.
+    val slots = reslot(mine.customSlots, mine.columns, mine.customRows, merged.columns, merged.customRows)
+    return merged.copy(sharedLayout = false, onboarded = true, gridScaled = true, grid = theirs + kept, customSlots = slots)
 }

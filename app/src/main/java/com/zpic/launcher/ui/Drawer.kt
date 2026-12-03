@@ -159,7 +159,8 @@ fun AppDrawer(
     }
     val results = remember(visible, query, settings.launchCounts) {
         visible.mapNotNull { (a, l) ->
-            rank(query, l).takeIf { it > 0 }?.let { Triple(a, l, it) }
+            // A renamed app is still found by the name it came with.
+            maxOf(rank(query, l), if (l != a.systemLabel) rank(query, a.systemLabel) else 0).takeIf { it > 0 }?.let { Triple(a, l, it) }
         }.sortedWith(compareByDescending<Triple<AppEntry, String, Int>> { it.third }.thenByDescending { settings.launchCounts[it.first.key] ?: 0 })
             .map { it.first to it.second }
     }
@@ -288,11 +289,16 @@ fun AppDrawer(
     // The sheet owns every touch on it: taps in its gaps used to reach the faded home screen and dock below.
     Box(Modifier.fillMaxSize().background(colors.surface.copy(alpha = settings.drawerOpacity)).pointerInput(Unit) { detectTapGestures { } }) {
         val searchBar: @Composable () -> Unit = {
+            // While a smart group is being arranged, everything but that group dims, the search bar included.
+            val dim by animateFloatAsState(if (arrangingGroup) .28f else 1f, LocalMotion.current.effects(), label = "searchDim")
+            Box(Modifier.graphicsLayer { alpha = dim }.then(if (arrangingGroup) Modifier.pointerInput(Unit) { detectTapGestures { } } else Modifier)) {
             SearchBar(
                 query, { query = it }, focus, searchTop,
                 onSubmit = { results.firstOrNull()?.let { onLaunch(it.first, null) } ?: if (query.isNotBlank()) onSearchWeb(query) else Unit },
                 onSettings = onSettings,
             )
+            if (arrangingGroup) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } })
+            }
         }
         Column(Modifier.fillMaxSize().imePadding()) {
             if (searchTop) searchBar()
@@ -303,7 +309,7 @@ fun AppDrawer(
                     if (settings.suggestions && !isSearching) RecentsRow(recent, settings, iconColors, onLaunch, onMenu)
                     if (isSearching) evalMath(query)?.let { MathRow(formatNumber(it)) }
                     if (isSearching) SearchExtras(query, settings)
-                    if (!isSearching && settings.drawerFolders.isNotEmpty()) FolderRow(settings) { openFolder = it }
+                    if (!isSearching && settings.drawerFolders.isNotEmpty()) FolderRow(settings, remember(apps, visibility) { apps.shownOn(visibility, Surface.AppPages) { it.key }.mapTo(HashSet()) { it.key } }) { openFolder = it }
                     if (isSearching && results.isEmpty()) NoResults(query, onSearchWeb)
                     else if (isSearching) WebRow(query, onSearchWeb)
                                 } }
@@ -326,7 +332,8 @@ fun AppDrawer(
             val live = settings.drawerFolders.firstOrNull { it.id == f.id }
             if (live == null) openFolder = null
             else FolderPopup(
-                HomeCell(live.id, HomeKind.Folder, col = 0, row = 0, apps = live.apps, title = live.title), apps, settings, iconColors, false, onLaunch,
+                // Hidden apps and those of a focus mode that's on stay out of drawer folders too.
+                HomeCell(live.id, HomeKind.Folder, col = 0, row = 0, apps = live.apps, title = live.title), apps.shownOn(visibility, Surface.AppPages) { it.key }, settings, iconColors, false, onLaunch,
                 onRemove = { key -> repo.update { s -> s.copy(drawerFolders = s.drawerFolders.mapNotNull { d -> if (d.id != live.id) d else d.copy(apps = d.apps - key).takeIf { it.apps.isNotEmpty() } }) } },
                 onRename = { t -> repo.update { s -> s.copy(drawerFolders = s.drawerFolders.map { if (it.id == live.id) it.copy(title = t) else it }) } },
                 onClose = { openFolder = null },
@@ -396,7 +403,7 @@ private fun TextList(
     LazyColumn(Modifier.fillMaxSize(), state, pad) {
         item(key = "header") { header() }
         itemsIndexed(rows, key = { _, r -> r.app.key }) { i, r ->
-            TextRow(r, settings, settings.dots && r.app.packageName in dots, touched, i, progress, onLaunch, onMenu, letterColumn = searching.not())
+            TextRow(r, settings, settings.dots && r.app.dotKey in dots, touched, i, progress, onLaunch, onMenu, letterColumn = searching.not())
         }
     }
 }
@@ -409,7 +416,7 @@ private fun IconGrid(
     LazyVerticalGrid(GridCells.Fixed(settings.columns), Modifier.fillMaxSize(), state, pad) {
         item(key = "header", span = { GridItemSpan(maxLineSpan) }) { header() }
         itemsIndexed(rows, key = { _, r -> r.app.key }) { _, r ->
-            GridCell(r.app, r.label, settings, settings.dots && r.app.packageName in dots, touched?.let { it == r.letter }, colors, onLaunch, onMenu)
+            GridCell(r.app, r.label, settings, settings.dots && r.app.dotKey in dots, touched?.let { it == r.letter }, colors, onLaunch, onMenu)
         }
     }
 }
@@ -443,12 +450,13 @@ internal fun GridCell(
 }
 
 @Composable
-private fun FolderRow(s: Settings, onOpen: (DrawerFolder) -> Unit) {
+private fun FolderRow(s: Settings, shown: Set<String>, onOpen: (DrawerFolder) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     // Scrolls sideways when there are more folders than fit, instead of squeezing the last ones away.
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         s.drawerFolders.forEach { f ->
-            Text("${f.title}  ${f.apps.size}", Modifier.clip(CircleShape).background(scheme.secondaryContainer).combinedClickable { onOpen(f) }.padding(horizontal = 16.dp, vertical = 10.dp), color = scheme.onSecondaryContainer, fontSize = 14.sp, maxLines = 1)
+            // Counts only the apps it can show: hidden and uninstalled ones aren't there to open.
+            Text("${f.title}  ${f.apps.count { it in shown }}", Modifier.clip(CircleShape).background(scheme.secondaryContainer).combinedClickable { onOpen(f) }.padding(horizontal = 16.dp, vertical = 10.dp), color = scheme.onSecondaryContainer, fontSize = 14.sp, maxLines = 1)
         }
     }
 }

@@ -40,6 +40,9 @@ class WallpaperController(
 ) {
     private val manager = WallpaperManager.getInstance(context)
     private val metrics get() = context.resources.displayMetrics
+    /** The screen in portrait, whichever way the phone is held now: a wallpaper made in landscape would be the wrong shape. */
+    private val portraitW get() = minOf(metrics.widthPixels, metrics.heightPixels)
+    private val portraitH get() = maxOf(metrics.widthPixels, metrics.heightPixels)
 
     /** What the system reports now, trying each source; null if this phone reports nothing. */
     // The last resort reads the wallpaper itself, which some phones refuse; that just returns null.
@@ -56,7 +59,7 @@ class WallpaperController(
     val hasSeparateLock: Boolean get() = runCatching { manager.getWallpaperId(WallpaperManager.FLAG_LOCK) >= 0 }.getOrDefault(false)
 
     suspend fun applyImage(uri: Uri, target: WallpaperTarget) = withContext(Dispatchers.IO) {
-        val w = metrics.widthPixels; val h = metrics.heightPixels
+        val w = portraitW; val h = portraitH
         val source = ImageDecoder.createSource(context.contentResolver, uri)
         val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             // Decode no larger than needed, then centre-crop to the screen so the photo isn't stretched.
@@ -68,7 +71,7 @@ class WallpaperController(
     }
 
     suspend fun applyArt(design: ArtDesign, spec: ArtSpec, target: WallpaperTarget) = withContext(Dispatchers.Default) {
-        apply(WallpaperArt.render(design, spec, metrics.widthPixels, metrics.heightPixels), target)
+        apply(WallpaperArt.render(design, spec, portraitW, portraitH), target)
     }
 
     /** Drops the separate lock wallpaper, after which the system shows the home wallpaper on the lock screen too. */
@@ -101,7 +104,7 @@ class WallpaperController(
     }
 
     suspend fun renderFull(design: ArtDesign, spec: ArtSpec): Bitmap = withContext(Dispatchers.Default) {
-        WallpaperArt.render(design, spec, metrics.widthPixels, metrics.heightPixels)
+        WallpaperArt.render(design, spec, portraitW, portraitH)
     }
 
     private fun centerCrop(src: Bitmap, w: Int, h: Int): Bitmap {

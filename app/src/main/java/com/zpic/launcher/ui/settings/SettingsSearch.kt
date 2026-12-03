@@ -1,0 +1,143 @@
+package com.zpic.launcher.ui.settings
+
+/**
+ * One setting as search knows it: [title] is what results show, [row] how its row on [page] is titled, so
+ * opening a result can find and highlight that row. [words] are other names people use for it. [shownWhen] says what makes the row
+ * appear when it's hidden until something else is chosen.
+ */
+internal data class SettingEntry(
+    val title: String, val page: String, val words: String = "", val shownWhen: String? = null,
+    /** The row's own title on its page, when the result reads better under another name. */
+    val row: String = title,
+)
+
+internal val settingsIndex: List<SettingEntry> = listOf(
+    // Look and feel
+    SettingEntry("Colour source", "Look and feel", "color palette material you accent colorblendr wallpaper colours theme colours"),
+    SettingEntry("Hue", "Look and feel", "color custom accent", shownWhen = "Colour source is My own colour"),
+    SettingEntry("Colourfulness", "Look and feel", "color chroma saturation", shownWhen = "Colour source is My own colour"),
+    SettingEntry("Theme", "Look and feel", "dark mode light mode night"),
+    SettingEntry("Pure black", "Look and feel", "amoled oled dark black theme"),
+    SettingEntry("Typeface", "Look and feel", "font text type"),
+    SettingEntry("Motion", "Look and feel", "animations reduce motion expressive"),
+    SettingEntry("Animation speed", "Look and feel", "animations faster slower"),
+    SettingEntry("Bounce", "Look and feel", "spring animations", shownWhen = "Motion is Expressive"),
+    SettingEntry("Opening apps", "Look and feel", "app open animation launch"),
+    SettingEntry("Haptics", "Look and feel", "vibration vibrate feedback"),
+    SettingEntry("Haptic strength", "Look and feel", "vibration intensity", shownWhen = "Haptics is on"),
+    // Clock
+    SettingEntry("Clock style", "Clock", "pixel nothing ios one ui oxygenos hyperos analog words cards time"),
+    SettingEntry("Design", "Clock", "clock variant look"),
+    SettingEntry("Digits change by", "Clock", "clock animation roll flip fade pixels"),
+    SettingEntry("Entrance", "Clock", "clock animation intro"),
+    SettingEntry("Seconds", "Clock", "clock second hand"),
+    SettingEntry("Pulsing separator", "Clock", "colon blink"),
+    SettingEntry("Weight", "Clock", "clock bold thin font look"),
+    SettingEntry("Alignment", "Clock", "clock left right centre center position"),
+    SettingEntry("Colour", "Clock", "clock color tint"),
+    SettingEntry("Hour format", "Clock", "12 24 hour time"),
+    SettingEntry("Leading zero", "Clock", "07 hour", shownWhen = "Hour format is 12-hour"),
+    SettingEntry("AM / PM", "Clock", "am pm", shownWhen = "Hour format is 12-hour"),
+    SettingEntry("Date", "Clock", "show date day"),
+    SettingEntry("Date format", "Clock", "date style", shownWhen = "Date is on"),
+    SettingEntry("Date above the clock", "Clock", "date position", shownWhen = "Date is on"),
+    SettingEntry("Next alarm", "Clock", "alarm"),
+    SettingEntry("Next calendar event", "Clock", "calendar event agenda"),
+    SettingEntry("Battery level", "Clock", "battery percent"),
+    // Home screen
+    SettingEntry("Starting layout", "Home screen", "preset layout template"),
+    SettingEntry("Columns", "Home screen", "home grid size width"),
+    SettingEntry("Rows", "Home screen", "home grid size height"),
+    SettingEntry("App labels", "Home screen", "home names text under icons"),
+    SettingEntry("Lock layout", "Home screen", "lock home stop moving"),
+    SettingEntry("Icon size", "Home screen", "home dock icons bigger smaller"),
+    SettingEntry("Hide status bar", "Home screen", "status bar fullscreen"),
+    SettingEntry("Show dock", "Home screen", "dock bottom apps"),
+    SettingEntry("Dock apps", "Home screen", "dock choose edit"),
+    SettingEntry("Background", "Home screen", "dock style pill card", shownWhen = "the dock is on"),
+    SettingEntry("Today's intention", "Home screen", "intention goal focus text note"),
+    SettingEntry("Align", "Home screen", "pinned apps alignment left right"),
+    SettingEntry("Show as", "Home screen", "pinned apps text icons favourites favorites"),
+    SettingEntry("Pinned order", "Home screen", "pinned apps favourites favorites order reorder", shownWhen = "you have pinned apps"),
+    SettingEntry("Reset home screen", "Home screen", "start over default layout", row = "Start over"),
+    // App pages
+    SettingEntry("App page", "App pages", "drawer app list smart groups custom pages icons names"),
+    SettingEntry("A to Z rail", "App pages", "alphabet scroll letters", shownWhen = "App page is names or icons"),
+    SettingEntry("Sort custom pages A to Z", "App pages", "custom pages drag", shownWhen = "App page is Custom pages", row = "Hold and drag an app to any cell"),
+    SettingEntry("Text size", "App pages", "drawer font size names", shownWhen = "App page is names only"),
+    SettingEntry("Columns", "App pages", "drawer grid icons per row"),
+    SettingEntry("Rows", "App pages", "custom pages grid", shownWhen = "App page is Custom pages"),
+    SettingEntry("Icon size", "App pages", "drawer icons bigger smaller", shownWhen = "App page shows icons"),
+    SettingEntry("Labels", "App pages", "drawer app names under icons"),
+    SettingEntry("Background opacity", "App pages", "drawer transparency see through"),
+    SettingEntry("Show recent apps", "App pages", "recents suggestions history"),
+    SettingEntry("Include apps opened elsewhere", "App pages", "usage access recents", shownWhen = "Show recent apps is on"),
+    SettingEntry("Search contacts", "App pages", "people contacts search"),
+    SettingEntry("Search bar", "App pages", "search position top bottom"),
+    SettingEntry("Open keyboard with apps", "App pages", "keyboard auto search"),
+    SettingEntry("Open the only match", "App pages", "auto launch search"),
+    // Icons
+    SettingEntry("Style", "Icons", "icon style tonal monogram themed glyph two-tone"),
+    SettingEntry("Glyph colour", "Icons", "icon color white", shownWhen = "Style is Glyph only"),
+    SettingEntry("Shape", "Icons", "icon shape round squircle"),
+    SettingEntry("Icon pack", "Icons", "icon packs nova theme"),
+    // Wallpaper
+    SettingEntry("Set wallpapers on", "Wallpaper", "photos apply wallpaper home lock both"),
+    SettingEntry("Choose a photo", "Wallpaper", "photos picture image gallery wallpaper", row = "Your photos"),
+    SettingEntry("Keep lock screen matched", "Wallpaper", "lock screen wallpaper same"),
+    SettingEntry("Dim wallpaper", "Wallpaper", "darken dim brightness"),
+    // Gestures
+    SettingEntry("Swipe up", "Gestures", "gesture apps drawer"),
+    SettingEntry("Swipe down", "Gestures", "gesture notifications search"),
+    SettingEntry("Swipe left", "Gestures", "gesture"),
+    SettingEntry("Swipe right", "Gestures", "gesture"),
+    SettingEntry("Double-tap", "Gestures", "double tap lock screen gesture"),
+    // Notifications
+    SettingEntry("Show on home screen", "Notifications", "notification shelf"),
+    SettingEntry("Tapping an app", "Notifications", "shelf tap open peek", shownWhen = "the shelf is on"),
+    SettingEntry("Order", "Notifications", "shelf newest oldest", shownWhen = "the shelf is on"),
+    SettingEntry("Alignment", "Notifications", "shelf align", shownWhen = "the shelf is on"),
+    SettingEntry("Leave some apps out", "Notifications", "shelf exclude hide", shownWhen = "the shelf is on"),
+    SettingEntry("Notification dots", "Notifications", "badges dots unread count"),
+    // Focus
+    SettingEntry("Pause before opening", "Focus", "distracting apps breath mindful", row = "A short breath before distracting apps"),
+    SettingEntry("Length", "Focus", "pause seconds duration"),
+    SettingEntry("Pause after this many opens a day", "Focus", "daily limit opens screen time"),
+    SettingEntry("Focus modes", "Focus", "sleep work schedule hide apps do not disturb"),
+    SettingEntry("Hidden apps", "Focus", "hide app gone list search", row = "Gone from the list and search"),
+    // Backup
+    SettingEntry("Share layout", "Backup", "send look someone export", row = "Send your look to someone"),
+    SettingEntry("Check for updates", "Backup", "version about beta", row = "Version"),
+    SettingEntry("Save or restore your setup", "Backup", "backup import export file", row = "Includes all customization, pinned and hidden apps"),
+    // Permissions
+    SettingEntry("Notification access", "Permissions", "permission notifications listener"),
+    SettingEntry("Usage access", "Permissions", "permission usage stats recents"),
+    SettingEntry("Calendar", "Permissions", "permission events"),
+    SettingEntry("Contacts", "Permissions", "permission people"),
+    SettingEntry("Screen lock (Accessibility)", "Permissions", "permission accessibility lock"),
+)
+
+internal fun searchWords(text: String) = text.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+
+/**
+ * The settings matching [query], best first. Every word typed must start a word of the setting's title, page or
+ * other names, so "dark" finds Theme and "clo sty" finds Clock style. A title starting with the query ranks first.
+ */
+internal fun searchSettings(query: String, index: List<SettingEntry> = settingsIndex): List<SettingEntry> {
+    val typed = searchWords(query)
+    if (typed.isEmpty()) return emptyList()
+    val phrase = typed.joinToString(" ")
+    return index.mapNotNull { e ->
+        val title = searchWords(e.title)
+        val all = title + searchWords(e.page) + searchWords(e.words)
+        if (!typed.all { t -> all.any { it.startsWith(t) } }) return@mapNotNull null
+        val titleText = title.joinToString(" ")
+        val score = when {
+            titleText.startsWith(phrase) -> 0
+            typed.all { t -> title.any { it.startsWith(t) } } -> 1
+            typed.all { t -> searchWords(e.page).any { it.startsWith(t) } } -> 2
+            else -> 3
+        }
+        score to e
+    }.sortedWith(compareBy({ it.first }, { it.second.title.length })).map { it.second }
+}

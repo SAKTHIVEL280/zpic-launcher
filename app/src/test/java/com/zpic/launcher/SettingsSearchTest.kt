@@ -1,0 +1,34 @@
+package com.zpic.launcher
+
+import com.zpic.launcher.ui.settings.searchSettings
+import com.zpic.launcher.ui.settings.settingsIndex
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SettingsSearchTest {
+    @Test fun otherNamesFindTheSetting() {
+        assertEquals("Theme", searchSettings("dark").first().title)
+        assertTrue(searchSettings("vibration").any { it.title == "Haptics" })
+        assertTrue(searchSettings("font").any { it.title == "Typeface" })
+    }
+
+    @Test fun everyWordMustMatchTheStartOfAWord() {
+        assertEquals("Clock style", searchSettings("clo sty").first().title)
+        assertTrue(searchSettings("zzz").isEmpty())
+        assertTrue(searchSettings("   ").isEmpty())
+    }
+
+    @Test fun aTitleStartingWithTheQueryComesFirst() {
+        assertEquals("Dock apps", searchSettings("dock a").first().title)
+        val grid = searchSettings("columns")
+        assertEquals(setOf("Home screen", "App pages"), grid.filter { it.title == "Columns" }.map { it.page }.toSet())
+    }
+
+    @Test fun everyResultOpensARealPage() {
+        val pages = setOf("Look and feel", "Clock", "Home screen", "App pages", "Icons", "Wallpaper", "Gestures", "Notifications", "Focus", "Backup", "Permissions")
+        assertTrue(settingsIndex.all { it.page in pages })
+        // No two results on one page would flash the same row.
+        assertEquals(settingsIndex.size, settingsIndex.map { it.page to it.row }.toSet().size)
+    }
+}

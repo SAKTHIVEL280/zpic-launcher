@@ -1,5 +1,6 @@
 package com.zpic.launcher.ui.settings
 
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.net.toUri
 import android.Manifest
 import android.app.Activity
@@ -31,6 +32,18 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -225,11 +238,11 @@ private val pages = listOf(
     Page("Home screen", "Grid, pinned apps, intention, layout", Icons.Outlined.Home),
     Page("App pages", "Text, icons, custom layout, smart groups", Icons.Outlined.Apps),
     Page("Icons", "Adaptive style, shape, icon packs", Icons.Outlined.Category),
-    Page("Wallpaper", "60 designs you can recolour, lock screen", Icons.Outlined.Wallpaper),
+    Page("Wallpaper", "${artDesigns.size} designs you can recolour, lock screen", Icons.Outlined.Wallpaper),
     Page("Gestures", "Swipes and double-tap", Icons.Outlined.Swipe),
     Page("Notifications", "Notification shelf and dots", Icons.Outlined.Notifications),
     Page("Focus", "Pauses, focus modes, hidden apps", Icons.Outlined.SelfImprovement),
-    Page("Backup", "Save or restore your setup", Icons.Outlined.Backup),
+    Page("Backup", "Save, restore or share your setup, updates", Icons.Outlined.Backup),
     Page("Permissions", "What each one is for, allow them all at once", Icons.Outlined.VerifiedUser),
 )
 
@@ -240,7 +253,11 @@ private fun SettingsRoot(settings: Settings, direct: String?, finish: () -> Unit
     val update: Up = { app.settings.update(it) }
     val motion = LocalMotion.current
     var route by rememberSaveable { mutableStateOf(direct) }
-    BackHandler(route != null && direct == null) { route = null }
+    // Search stays typed while a result's page is open, so Back returns to the same results.
+    var query by rememberSaveable { mutableStateOf("") }
+    var found by remember { mutableStateOf<String?>(null) }
+    BackHandler(route != null && direct == null) { route = null; found = null }
+    BackHandler(route == null && query.isNotEmpty()) { query = "" }
 
     AnimatedContent(
         route,
@@ -259,7 +276,7 @@ private fun SettingsRoot(settings: Settings, direct: String?, finish: () -> Unit
                 LargeFlexibleTopAppBar(
                     title = { Text(current ?: "Customize") },
                     navigationIcon = {
-                        IconButton({ if (current == null || direct != null) finish() else route = null }) {
+                        IconButton({ if (current == null || direct != null) finish() else { route = null; found = null } }) {
                             Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
                         }
                     },
@@ -276,8 +293,8 @@ private fun SettingsRoot(settings: Settings, direct: String?, finish: () -> Unit
                     .padding(horizontal = 16.dp).padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                when (current) {
-                    null -> if (settings.onboarded) Index { route = it } else Welcome(settings, update)
+                CompositionLocalProvider(LocalFound provides found) { when (current) {
+                    null -> if (settings.onboarded) Index(query, { query = it }) { page, row -> found = row; route = page } else Welcome(settings, update)
                     "Look and feel" -> Look(settings, update)
                     "Clock" -> ClockPage(settings, update)
                     "Home screen" -> HomePage(settings, update)
@@ -289,7 +306,7 @@ private fun SettingsRoot(settings: Settings, direct: String?, finish: () -> Unit
                     "Focus" -> FocusPage(settings, update)
                     "Backup" -> BackupPage()
                     "Permissions" -> Group { Permissions(update) }
-                }
+                } }
             }
         }
     }
@@ -299,8 +316,9 @@ private fun SettingsRoot(settings: Settings, direct: String?, finish: () -> Unit
 @Composable
 private fun Group(title: String? = null, content: @Composable () -> Unit) {
     Column {
+        val found = rememberFound(title)
         if (title != null) Text(
-            title, Modifier.padding(start = 16.dp, bottom = 8.dp),
+            title, (if (found == null) Modifier else Modifier.bringIntoViewRequester(found.requester).graphicsLayer { alpha = 1f - found.flash.value * .6f }).padding(start = 16.dp, bottom = 8.dp),
             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
         )
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), verticalArrangement = Arrangement.spacedBy(2.dp)) { content() }
@@ -308,8 +326,33 @@ private fun Group(title: String? = null, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun RowSurface(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceBright).then(modifier).padding(horizontal = 20.dp, vertical = 16.dp)) { content() }
+private fun RowSurface(modifier: Modifier = Modifier, key: String? = null, content: @Composable () -> Unit) {
+    val found = rememberFound(key)
+    val tint = MaterialTheme.colorScheme.primaryContainer
+    val flash = if (found == null) Modifier else Modifier.bringIntoViewRequester(found.requester).drawBehind { drawRect(tint.copy(alpha = found.flash.value)) }
+    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceBright).then(flash).then(modifier).padding(horizontal = 20.dp, vertical = 16.dp)) { content() }
+}
+
+/** The row opened from a search result: the title of the row to scroll to and flash, while it's showing. */
+private val LocalFound = compositionLocalOf<String?> { null }
+
+private class Found(val requester: BringIntoViewRequester, val flash: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>)
+
+/** For the row titled [key], when it's the one search opened: scrolls it into view and flashes it twice. */
+@Composable
+private fun rememberFound(key: String?): Found? {
+    val target = LocalFound.current
+    if (key == null || target != key) return null
+    val found = remember { Found(BringIntoViewRequester(), Animatable(0f)) }
+    LaunchedEffect(target) {
+        // After the page has slid in, so the scroll lands where the row really is.
+        delay(420)
+        // The scroll and the flash run together: the scroll can keep its coroutine until it settles.
+        launch { found.requester.bringIntoView() }
+        delay(250)
+        repeat(2) { found.flash.animateTo(1f, tween(220)); found.flash.animateTo(0f, tween(560)) }
+    }
+    return found
 }
 
 @Composable
@@ -358,9 +401,15 @@ private fun Welcome(s: Settings, up: Up) {
 }
 
 @Composable
-private fun Index(go: (String) -> Unit) {
+private fun Index(query: String, onQuery: (String) -> Unit, go: (page: String, row: String?) -> Unit) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    val haptics = LocalHaptics.current
+    SettingsSearchField(query, onQuery)
+    if (query.isNotBlank()) {
+        SearchResults(query) { page, row -> haptics?.tick(); go(page, row) }
+        return
+    }
     if (!SystemActions.isDefaultHome(context)) {
         Group {
             Box(Modifier.fillMaxWidth().background(colors.primaryContainer).padding(20.dp)) {
@@ -378,8 +427,7 @@ private fun Index(go: (String) -> Unit) {
     )
     Group {
         pages.forEachIndexed { i, page ->
-            val haptics = LocalHaptics.current
-            RowSurface(Modifier.clickable { haptics?.tick(); go(page.title) }) {
+            RowSurface(Modifier.clickable { haptics?.tick(); go(page.title, null) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val (bg, fg) = badges[i % badges.size]
                     val shape = shapes[i % shapes.size].toShape()
@@ -392,12 +440,76 @@ private fun Index(go: (String) -> Unit) {
     }
 }
 
+@Composable
+private fun SettingsSearchField(query: String, onQuery: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    androidx.compose.foundation.text.BasicTextField(
+        query, onQuery,
+        Modifier.fillMaxWidth().semantics { contentDescription = "Search settings" },
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
+    ) { field ->
+        Row(
+            Modifier.fillMaxWidth().height(56.dp).clip(CircleShape).background(colors.surfaceContainerHighest).padding(start = 18.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.Search, null, tint = colors.onSurfaceVariant)
+            Box(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                if (query.isEmpty()) Text("Search settings", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                field()
+            }
+            if (query.isNotEmpty()) IconButton({ onQuery("") }) { Icon(Icons.Outlined.Close, "Clear search", tint = colors.onSurfaceVariant) }
+        }
+    }
+}
+
+/** Pages and single settings that match, each opening where it lives. */
+@Composable
+private fun SearchResults(query: String, open: (page: String, row: String?) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val settings = remember(query) { searchSettings(query) }
+    val typed = remember(query) { searchWords(query) }
+    val matchingPages = pages.filter { p ->
+        val words = searchWords(p.title + " " + p.hint)
+        typed.isNotEmpty() && typed.all { t -> words.any { it.startsWith(t) } }
+    }
+    if (matchingPages.isEmpty() && settings.isEmpty()) {
+        Note("Nothing matches “${query.trim()}”", "Try another word, such as dark, dock, grid, font or gestures.")
+        return
+    }
+    if (matchingPages.isNotEmpty()) Group("Pages") {
+        matchingPages.forEach { page ->
+            RowSurface(Modifier.clickable { open(page.title, null) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(page.icon, null, Modifier.size(22.dp), tint = colors.primary)
+                    TwoLine(page.title, page.hint, Modifier.padding(start = 16.dp).weight(1f))
+                    Icon(Icons.Outlined.ChevronRight, null, tint = colors.onSurfaceVariant)
+                }
+            }
+        }
+    }
+    if (settings.isNotEmpty()) Group("Settings") {
+        settings.forEach { e ->
+            RowSurface(Modifier.clickable { open(e.page, e.row) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TwoLine(e.title, if (e.shownWhen != null) "${e.page} · shows when ${e.shownWhen}" else e.page, Modifier.weight(1f))
+                    Icon(Icons.Outlined.ChevronRight, null, tint = colors.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
 /** Up to three short options sit in a connected button group; longer lists open a radio sheet. */
 @Composable
 private fun <T> Choice(title: String, options: List<T>, selected: T, name: (T) -> String = { it.toString() }, hint: String? = null, onPick: (T) -> Unit) {
     val haptics = LocalHaptics.current
     if (options.size <= 3) {
-        RowSurface {
+        RowSurface(key = title) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 TwoLine(title, hint)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
@@ -418,7 +530,7 @@ private fun <T> Choice(title: String, options: List<T>, selected: T, name: (T) -
     }
     var open by remember { mutableStateOf(false) }
     val turn by animateFloatAsState(if (open) 180f else 0f, LocalMotion.current.spatial(), label = "chevron")
-    RowSurface(Modifier.clickable { haptics?.tick(); open = true }) {
+    RowSurface(Modifier.clickable { haptics?.tick(); open = true }, key = title) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TwoLine(title, name(selected), Modifier.weight(1f))
             // A visible drop-down, so it's obvious this row opens a list.
@@ -446,7 +558,7 @@ private fun <T> Choice(title: String, options: List<T>, selected: T, name: (T) -
 @Composable
 private fun Toggle(title: String, hint: String? = null, checked: Boolean, onChange: (Boolean) -> Unit) {
     val haptics = LocalHaptics.current
-    RowSurface(Modifier.clickable { haptics?.tick(); onChange(!checked) }) {
+    RowSurface(Modifier.clickable { haptics?.tick(); onChange(!checked) }, key = title) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TwoLine(title, hint, Modifier.weight(1f))
             Spacer(Modifier.width(16.dp))
@@ -459,7 +571,7 @@ private fun Toggle(title: String, hint: String? = null, checked: Boolean, onChan
 @Composable
 private fun Range(title: String, value: Float, range: ClosedFloatingPointRange<Float>, steps: Int = 0, format: (Float) -> String, onChange: (Float) -> Unit) {
     var live by remember(value) { mutableFloatStateOf(value) }
-    RowSurface {
+    RowSurface(key = title) {
         Column {
             Row {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -471,8 +583,8 @@ private fun Range(title: String, value: Float, range: ClosedFloatingPointRange<F
 }
 
 @Composable
-private fun Note(title: String, hint: String? = null, content: (@Composable () -> Unit)? = null) {
-    RowSurface {
+private fun Note(title: String, hint: String? = null, key: String = title, content: (@Composable () -> Unit)? = null) {
+    RowSurface(key = key) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TwoLine(title, hint)
             content?.invoke()
@@ -578,7 +690,7 @@ private fun Permissions(up: Up) {
     }
     accesses.forEach { a ->
         val ok = a !in missing
-        RowSurface {
+        RowSurface(key = a.title) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(a.title, Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
@@ -667,8 +779,16 @@ private fun ClockPage(s: Settings, up: Up) {
     // Replays the entrance on the preview, which otherwise only plays when home comes back.
     var replay by remember { mutableIntStateOf(0) }
     Group {
-        Box(Modifier.fillMaxWidth().height(240.dp).background(Color(0xFF15171C)).padding(20.dp), Alignment.Center) {
-            FitBox(Modifier.fillMaxSize(), maxScale = 1f, alignX = alignOf(s.clockAlignment())) { ClockFace(s, Color.White, replay, s.clockAlignment().horizontal()) }
+        // Shown on the wallpaper's own colour (and its light or dark side), so a colour choice can be judged as it will look.
+        val seed = LocalWallpaperSeed.current
+        val back = seed?.let { Color(it) } ?: Color(0xFF15171C)
+        val light = ColorUtils.calculateLuminance(back.toArgb()) > .5
+        val wall = if (seed == null) back else Color(ColorUtils.blendARGB(seed, if (light) android.graphics.Color.WHITE else android.graphics.Color.BLACK, .45f))
+        Box(
+            Modifier.fillMaxWidth().height(240.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(wall, back))).padding(20.dp),
+            Alignment.Center,
+        ) {
+            FitBox(Modifier.fillMaxSize(), maxScale = 1f, alignX = alignOf(s.clockAlignment())) { ClockFace(s, if (light) Color.Black else Color.White, replay, s.clockAlignment().horizontal()) }
         }
         if (s.clockIntro) RowSurface(Modifier.clickable { replay++ }) { Text("Replay entrance", color = colors.primary, style = MaterialTheme.typography.titleSmall) }
     }
@@ -683,7 +803,7 @@ private fun ClockPage(s: Settings, up: Up) {
         Toggle("Seconds", if (s.clock == ClockStyle.Analog) "A sweeping second hand" else "Small seconds beside the minutes", s.clockSeconds) { v -> up { it.copy(clockSeconds = v) } }
         if (s.clock != ClockStyle.Analog && s.clock != ClockStyle.Words) Toggle("Pulsing separator", "The colon breathes once a second", s.clockBlink) { v -> up { it.copy(clockBlink = v) } }
     }
-    Group("Customize") {
+    Group("Look") {
         Choice("Weight", listOf<ClockWeight?>(null) + ClockWeight.entries, s.clockWeight, { it?.name ?: "Style default" }, onPick = { v -> up { it.copy(clockWeight = v) } })
         Choice("Alignment", listOf<HomeAlign?>(null) + HomeAlign.entries, s.clockAlign, {
             when (it) { null -> "Same as pinned apps"; HomeAlign.Start -> "Left"; HomeAlign.Center -> "Centre"; HomeAlign.End -> "Right" }
@@ -705,7 +825,16 @@ private fun ClockPage(s: Settings, up: Up) {
         }
         Toggle("Date", null, s.showDate) { v -> up { it.copy(showDate = v) } }
         if (s.showDate) {
-            Choice("Date format", DateStyle.entries, s.dateStyle, onPick = { v -> up { it.copy(dateStyle = v) } })
+            // Today's date in the chosen format, so the choice isn't a guess. Short button names, so none is cut off.
+            val today = remember { java.util.Date() }
+            // The locale as Compose sees it, so the example follows a language change.
+            val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+            val example = when (s.dateStyle) {
+                DateStyle.Short -> java.text.SimpleDateFormat("EEE, MMM d", locale).format(today)
+                DateStyle.Long -> java.text.SimpleDateFormat("EEEE, MMMM d", locale).format(today)
+                DateStyle.Numeric -> java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT, locale).format(today)
+            }
+            Choice("Date format", DateStyle.entries, s.dateStyle, hint = "Looks like: $example", onPick = { v -> up { it.copy(dateStyle = v) } })
             Toggle("Date above the clock", null, s.dateAbove) { v -> up { it.copy(dateAbove = v) } }
         }
         Toggle("Next alarm", null, s.showAlarm) { v -> up { it.copy(showAlarm = v) } }
@@ -720,15 +849,24 @@ private fun HomePage(s: Settings, up: Up) {
     // Grid changes go through the home arrangement, so what's placed keeps its size on screen.
     val home = (context.applicationContext as ZpicApp).home
     Group("Layouts") {
-        var preset by remember { mutableStateOf(HomePreset.Minimal) }
-        Choice("Starting layout", HomePreset.entries, preset, { it.title }, onPick = { preset = it })
-        Note(preset.hint, "Moves the clock and text items. Your apps, folders and widgets stay.") {
-            FilledTonalButton({ (context.applicationContext as ZpicApp).home.applyPreset(preset) }) { Text("Apply layout") }
+        // Three layouts to start from, each with its own Apply: none of them is "the current one".
+        var confirming by remember { mutableStateOf<HomePreset?>(null) }
+        Note("Starting layout", "Moves the clock and text items on your main page. Your apps, folders and widgets stay.")
+        HomePreset.entries.forEach { p ->
+            Note(p.title, p.hint, key = "preset-${p.name}") { FilledTonalButton({ confirming = p }) { Text("Apply ${p.title}") } }
+        }
+        confirming?.let { preset ->
+            Confirm(
+                "Apply the ${preset.title} layout?", "Your clock, pinned list, intention and shelf are rearranged, and any size you gave them is lost. Apps, folders and widgets stay.",
+                "Apply", { confirming = null },
+            ) { confirming = null; home.applyPreset(preset); SystemActions.toast(context, "${preset.title} layout applied") }
         }
     }
     Group("Grid") {
         Range("Columns", s.homeColumns.toFloat(), 4f..16f, 11, { "${it.roundToInt()}" }) { v -> home.setGrid(cols = v.roundToInt()) }
         Range("Rows", s.homeRows.toFloat(), 6f..20f, 13, { "${it.roundToInt()}" }) { v -> home.setGrid(rows = v.roundToInt()) }
+        // Also here: it sizes home and dock icons too, and on App pages it only shows when they have icons.
+        Range("Icon size", s.iconSize.toFloat(), 40f..72f, 15, { "${it.roundToInt()} dp" }) { v -> up { it.copy(iconSize = v.roundToInt()) } }
         Toggle("App labels", null, s.homeLabels) { v -> up { it.copy(homeLabels = v) } }
         Toggle("Lock layout", "Stops items being moved by accident", s.lockLayout) { v -> up { it.copy(lockLayout = v) } }
         Toggle("Hide status bar", "Swipe down from the edge to see it", s.hideStatusBar) { v -> up { it.copy(hideStatusBar = v) } }
@@ -739,14 +877,14 @@ private fun HomePage(s: Settings, up: Up) {
         Toggle("Show dock", if (s.dock.isEmpty()) "Choose apps to turn it on" else "${s.dock.size} apps, on every page", s.showDock && s.dock.isNotEmpty()) { v ->
             if (v && s.dock.isEmpty()) picking = true else up { it.copy(showDock = v) }
         }
-        Note("Dock apps", "Up to $DOCK_MAX. Past five, the dock scrolls sideways. You can also add or remove an app from its long-press menu.") {
+        Note("Dock apps", "Up to $DOCK_MAX. Icons shrink a little to fit; past about seven the dock scrolls sideways. You can also add or remove an app from its long-press menu.") {
             FilledTonalButton({ picking = true }) { Text(if (s.dock.isEmpty()) "Choose apps" else "Edit apps") }
         }
         if (s.showDock && s.dock.isNotEmpty()) Choice("Background", DockStyle.entries, s.dockStyle, { when (it) { DockStyle.Plain -> "None"; DockStyle.Pill -> "Pill"; DockStyle.Bar -> "Card" } }, onPick = { v -> up { it.copy(dockStyle = v) } })
         if (picking) DockSheet(allApps, s, { picking = false }) { keys -> up { it.copy(dock = keys, showDock = keys.isNotEmpty()) }; picking = false }
     }
     Group("Intention") {
-        RowSurface {
+        RowSurface(key = "Today's intention") {
             var text by remember { mutableStateOf(s.intention) }
             OutlinedTextField(
                 text, { text = it; up { c -> c.copy(intention = it) } }, Modifier.fillMaxWidth(),
@@ -756,15 +894,20 @@ private fun HomePage(s: Settings, up: Up) {
     }
     Group("Pinned apps") {
         Choice("Align", HomeAlign.entries, s.align, onPick = { v -> up { it.copy(align = v) } })
-        Choice("Show as", FavStyle.entries, s.favStyle, { when (it) { FavStyle.Text -> "Text"; FavStyle.IconText -> "Both"; FavStyle.Icons -> "Icons" } }, onPick = { v -> up { it.copy(favStyle = v) } })
-        Note("Size follows the area", "Hold the pinned apps on your home screen and pull a corner.")
+        Choice("Show as", FavStyle.entries, s.favStyle, { when (it) { FavStyle.Text -> "Names"; FavStyle.IconText -> "Both"; FavStyle.Icons -> "Icons" } }, hint = "Both puts each app's icon beside its name", onPick = { v -> up { it.copy(favStyle = v) } })
+        Note("Size follows the area", "Hold the pinned apps on your home screen and pull a corner. To pin an app, hold it anywhere and choose Add to pinned list.")
     }
     PinnedOrder(s, up)
     Group("Layout") {
+        var confirming by remember { mutableStateOf(false) }
         Note("Start over", "Puts everything back in its default place.") {
-            // Also releases every widget the default layout doesn't show, rather than leave it running unseen.
-            FilledTonalButton({ (context.applicationContext as ZpicApp).home.reset() }) { Text("Reset home screen") }
+            FilledTonalButton({ confirming = true }) { Text("Reset home screen") }
         }
+        // Also releases every widget the default layout doesn't show, rather than leave it running unseen, so it's asked first.
+        if (confirming) Confirm(
+            "Reset your home screen?", "Every page, folder and widget you placed is removed and the default layout comes back. This can't be undone.",
+            "Reset", { confirming = false },
+        ) { confirming = false; home.reset(); SystemActions.toast(context, "Home screen reset") }
     }
 }
 
@@ -779,8 +922,9 @@ private fun PinnedOrder(s: Settings, up: Up) {
             Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceBright).padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(a.label(s), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    IconButton({ up { it.copy(favorites = it.favorites.swap(i, i - 1)) } }, enabled = i > 0) { Icon(Icons.Outlined.ArrowUpward, "Move up") }
-                    IconButton({ up { it.copy(favorites = it.favorites.swap(i, i + 1)) } }, enabled = i < pinned.lastIndex) { Icon(Icons.Outlined.ArrowDownward, "Move down") }
+                    // Swapped by key with its shown neighbour: the saved list can hold apps not shown here, such as a paused profile's.
+                    IconButton({ up { it.copy(favorites = it.favorites.swapKeys(a.key, pinned[i - 1].key)) } }, enabled = i > 0) { Icon(Icons.Outlined.ArrowUpward, "Move up") }
+                    IconButton({ up { it.copy(favorites = it.favorites.swapKeys(a.key, pinned[i + 1].key)) } }, enabled = i < pinned.lastIndex) { Icon(Icons.Outlined.ArrowDownward, "Move down") }
                     IconButton({ up { it.copy(favorites = it.favorites - a.key) } }) { Icon(Icons.Outlined.Close, "Unpin") }
                 }
             }
@@ -788,8 +932,21 @@ private fun PinnedOrder(s: Settings, up: Up) {
     }
 }
 
-private fun <T> List<T>.swap(a: Int, b: Int) = toMutableList().also {
-    if (a in it.indices && b in it.indices) { val t = it[a]; it[a] = it[b]; it[b] = t }
+private fun <T> List<T>.swapKeys(a: T, b: T) = toMutableList().also {
+    val i = it.indexOf(a); val j = it.indexOf(b)
+    if (i >= 0 && j >= 0) { it[i] = b; it[j] = a }
+}
+
+/** Asks before something that can't be taken back. */
+@Composable
+private fun Confirm(title: String, text: String, action: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = { TextButton(onConfirm) { Text(action) } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -816,8 +973,9 @@ private fun AppsPage(s: Settings, up: Up) {
         if (s.drawerMode == DrawerMode.Text) {
             Range("Text size", s.drawerTextSize.toFloat(), 16f..34f, 17, { "${it.roundToInt()}" }) { v -> up { it.copy(drawerTextSize = v.roundToInt()) } }
         } else {
-            Range("Columns", s.columns.toFloat(), 3f..6f, 2, { "${it.roundToInt()}" }) { v -> up { it.copy(columns = v.roundToInt()) } }
-            if (s.drawerMode == DrawerMode.Custom) Range("Rows", s.customRows.toFloat(), 4f..8f, 3, { "${it.roundToInt()}" }) { v -> up { it.copy(customRows = v.roundToInt()) } }
+            // Custom page places move with the grid, so every app keeps its row and column.
+            Range("Columns", s.columns.toFloat(), 3f..6f, 2, { "${it.roundToInt()}" }) { v -> up { it.copy(columns = v.roundToInt(), customSlots = com.zpic.launcher.data.reslot(it.customSlots, it.columns, it.customRows, v.roundToInt(), it.customRows)) } }
+            if (s.drawerMode == DrawerMode.Custom) Range("Rows", s.customRows.toFloat(), 4f..8f, 3, { "${it.roundToInt()}" }) { v -> up { it.copy(customRows = v.roundToInt(), customSlots = com.zpic.launcher.data.reslot(it.customSlots, it.columns, it.customRows, it.columns, v.roundToInt())) } }
             Range("Icon size", s.iconSize.toFloat(), 40f..72f, 15, { "${it.roundToInt()} dp" }) { v -> up { it.copy(iconSize = v.roundToInt()) } }
             Toggle("Labels", null, s.showLabels) { v -> up { it.copy(showLabels = v) } }
         }
@@ -929,7 +1087,7 @@ private fun ArtEditor(design: ArtDesign, target: WallpaperTarget, onTarget: (Wal
                             WallpaperTarget.entries.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                             else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                         },
-                    ) { Text(o.name) }
+                    ) { Text(o.screens(), maxLines = 1) }
                 }
             }
             Button({ onApply(spec) }, Modifier.fillMaxWidth()) { Text("Set wallpaper") }
@@ -952,8 +1110,11 @@ private fun WallpaperPage(s: Settings, up: Up) {
         busy = true
         scope.launch {
             val result = runCatching { block() }
+            // Leaving the page mid-apply cancels this, but the wallpaper may well be set: say nothing rather than "Couldn't".
+            if (result.exceptionOrNull() is kotlinx.coroutines.CancellationException) { busy = false; return@launch }
             busy = false
-            separate = app.wallpaper.hasSeparateLock
+            // Just set for both screens (or kept matched), the lock screen shows the same picture: no "has its own" note.
+            separate = if (result.isSuccess && (target == WallpaperTarget.Both || s.lockFollowsHome)) false else app.wallpaper.hasSeparateLock
             SystemActions.toast(context, if (result.isSuccess) "Wallpaper set" else "Couldn't set wallpaper")
         }
     }
@@ -961,7 +1122,8 @@ private fun WallpaperPage(s: Settings, up: Up) {
         if (uri != null) run { app.wallpaper.applyImage(uri, effective(target, s)) }
     }
     Group {
-        Choice("Photos apply to", WallpaperTarget.entries, target, { it.name }, onPick = { target = it })
+        // For photos and the designs below alike.
+        Choice("Set wallpapers on", WallpaperTarget.entries, target, { it.screens() }, onPick = { target = it })
         Note("Your photos") {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Button({ pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !busy) { Text("Choose a photo") }
@@ -1012,6 +1174,8 @@ private fun WallpaperPage(s: Settings, up: Up) {
     }
 }
 
+private fun WallpaperTarget.screens() = when (this) { WallpaperTarget.Both -> "Both"; WallpaperTarget.Home -> "Home"; WallpaperTarget.Lock -> "Lock screen" }
+
 /** With matching on, a lock-only wallpaper would just be undone, so home is what really gets set. */
 private fun effective(target: WallpaperTarget, s: Settings) =
     if (s.lockFollowsHome && target == WallpaperTarget.Lock) WallpaperTarget.Both else target
@@ -1023,6 +1187,9 @@ private fun GesturesPage(s: Settings, up: Up) {
     val context = LocalContext.current
     Group("Home screen") {
         Note("Swipe up", "Always opens your apps")
+        // With more than one page the pager takes sideways swipes, so say so rather than let those two seem broken.
+        val pages = (LocalContext.current.applicationContext as ZpicApp).home.pageCount(s)
+        if (pages > 1) Note("You have $pages home pages", "Swiping left or right turns the page, so Swipe left and Swipe right only work with a single page.")
         GestureChoice("Swipe down", s.swipeDown, s) { v -> up { it.copy(swipeDown = v) } }
         GestureChoice("Swipe left", s.swipeLeft, s) { v -> up { it.copy(swipeLeft = v) } }
         GestureChoice("Swipe right", s.swipeRight, s) { v -> up { it.copy(swipeRight = v) } }
@@ -1052,7 +1219,8 @@ private fun GestureChoice(title: String, binding: GestureBinding, s: Settings, o
             Gesture.Settings -> "Customize"
             Gesture.App -> if (binding.action == Gesture.App && appName != null) appName else "Open an app"
         }
-    }, onPick = { v -> if (v == Gesture.App) picking = true else onChange(GestureBinding(v)) })
+    }, hint = if (binding.action == Gesture.Lock && !SystemActions.isLockServiceOn(LocalContext.current)) "Needs Zpic screen lock: allow it below" else null,
+        onPick = { v -> if (v == Gesture.App) picking = true else onChange(GestureBinding(v)) })
     if (picking) AppPicker(apps, s, { picking = false }) { onChange(GestureBinding(Gesture.App, it.key)); picking = false }
 }
 
@@ -1088,8 +1256,19 @@ private fun FocusPage(s: Settings, up: Up) {
         Range("Pause after this many opens a day", s.openNudge.toFloat(), 0f..30f, 29, { if (it.roundToInt() < 1) "Off" else "${it.roundToInt()}" }) { v -> up { it.copy(openNudge = v.roundToInt()) } }
     }
     Group("Focus modes") {
+        val onNow = com.zpic.launcher.data.AppVisibility.now(s).mode?.id
         s.modes.forEach { m ->
-            Toggle(m.name, "${m.hidden.size} apps hidden" + if (m.startHour >= 0) ", ${m.startHour}:00 to ${m.endHour}:00" else "", s.manualMode == m.id) { v -> up { it.copy(manualMode = if (v) m.id else null) } }
+            val scheduled = m.startHour >= 0
+            val byClock = scheduled && onNow == m.id && s.manualMode != m.id
+            val hint = "${m.hidden.size} apps hidden" + when {
+                !scheduled -> ""
+                // Start and end on the same hour can never be "between" them, so it would silently never turn on.
+                m.startHour == m.endHour -> ". Start and end are the same hour, so the schedule never turns it on"
+                byClock -> ", ${m.startHour}:00 to ${m.endHour}:00. On now, by its schedule"
+                else -> ", ${m.startHour}:00 to ${m.endHour}:00"
+            }
+            // Shows as on while its schedule has it on, not only when switched on by hand.
+            Toggle(m.name, hint, s.manualMode == m.id || byClock) { v -> up { it.copy(manualMode = if (v) m.id else null) } }
             Note("${m.name} options") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({ chooser = "mode:${m.id}" }) { Text("Hide apps") }
@@ -1170,7 +1349,7 @@ private fun NotificationsPage(s: Settings, up: Up) {
             }) { Text("Allow notification access") }
         }
     }
-    Group("Notifications") {
+    Group("Dots") {
         Toggle("Notification dots", "A small dot on apps with something waiting", s.dots) { v -> up { it.copy(dots = v) } }
         if (s.dots && !SystemActions.isDotsOn(context)) Note("Needs notification access") {
             FilledTonalButton({
@@ -1196,7 +1375,10 @@ private fun BackupPage() {
     }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
+            val before = app.home.widgetIds()
             val ok = runCatching { app.settings.import(context.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }) }.getOrDefault(false)
+            // Widgets the restored layout no longer shows give their bindings back.
+            if (ok) app.home.releaseGone(before)
             SystemActions.toast(context, if (ok) "Setup restored" else "That file isn't a Zpic setup")
         }
     }
@@ -1212,8 +1394,10 @@ private fun BackupPage() {
     }
     Group("Updates") {
         val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
-        Note("Version $version", "Zpic has no internet access, so updates open in your browser.") {
-            FilledTonalButton({ SystemActions.start(context, Intent(Intent.ACTION_VIEW, "https://github.com/SAKTHIVEL280/zpic-launcher/releases/latest".toUri())) }) { Text("Check for updates") }
+        Note("Version $version", "Zpic has no internet access, so updates open in your browser.", key = "Version") {
+            // A beta looks for the next beta too, which "latest" (stable only) would skip.
+            val releases = if (version?.contains('-') == true) "releases" else "releases/latest"
+            FilledTonalButton({ SystemActions.start(context, Intent(Intent.ACTION_VIEW, "https://github.com/SAKTHIVEL280/zpic-launcher/$releases".toUri())) }) { Text("Check for updates") }
         }
     }
     Group("Your setup, in one file") {

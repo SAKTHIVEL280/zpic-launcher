@@ -69,7 +69,9 @@ fun AlphabetRail(
     var activeIndex by remember { mutableIntStateOf(-1) }
     var heightPx by remember { mutableIntStateOf(0) }
     val active = activeIndex in letters.indices
-    val push = if (atEnd) -1f else 1f
+    // Letters lean in toward the screen: away from the rail's side, which is the left in a right-to-left language.
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val push = if (atEnd != rtl) -1f else 1f
     // The touch handler outlives recompositions with the same letters, so it must call the latest callback:
     // an app added under an existing letter moves every section's row without changing the letters.
     val touch by rememberUpdatedState(onTouch)

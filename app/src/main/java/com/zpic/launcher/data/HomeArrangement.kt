@@ -30,7 +30,18 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
     /** The item removed last, while it can still be put back. */
     val undoable: StateFlow<HomeCell?> = pending
 
-    private fun edit(change: (List<HomeCell>, Settings) -> List<HomeCell>) = store.update { it.copy(grid = change(gridOf(it), it)) }
+    /**
+     * The layout as it was on each grid size passed through since the last edit. Converting between sizes rounds,
+     * so going 10 × 12 to 4 × 6 and back would otherwise leave things moved; this way the way back is exact.
+     */
+    private val bySize = HashMap<Pair<Int, Int>, List<HomeCell>>()
+
+    private fun edit(change: (List<HomeCell>, Settings) -> List<HomeCell>) = store.update {
+        bySize.clear()
+        val grid = change(gridOf(it), it)
+        // A page something was put on stays a page, so moving its last item away doesn't make it vanish under you.
+        it.copy(grid = grid, homePages = it.homePages.coerceAtLeast(grid.maxOfOrNull { c -> c.page + 1 } ?: 1))
+    }
 
     // ---- moving and changing items
 
@@ -39,6 +50,28 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
 
     /** Swaps in a changed copy of an item: a new size, style or background. */
     fun replace(cell: HomeCell) = edit { g, _ -> g.map { if (it.id == cell.id) cell else it } }
+
+    /**
+     * Swaps in a restyled item, growing it to at least [minX]×[minY] if the new style needs more room: from where it
+     * is, toward whichever side is free. False if there was no room to grow it (it keeps its size then).
+     */
+    fun restyle(cell: HomeCell, minX: Int, minY: Int): Boolean {
+        var grown = true
+        edit { g, s ->
+            val cols = s.homeColumns; val rows = s.homeRows
+            val sx = maxOf(cell.spanX, minX).coerceAtMost(cols); val sy = maxOf(cell.spanY, minY).coerceAtMost(rows)
+            val rest = g.filter { it.id != cell.id }
+            if (sx == cell.spanX && sy == cell.spanY) return@edit rest + cell
+            val tries = buildList {
+                for (dc in 0..(sx - cell.spanX)) for (dr in 0..(sy - cell.spanY))
+                    add(cell.copy(col = (cell.col - dc).coerceIn(0, cols - sx), row = (cell.row - dr).coerceIn(0, rows - sy), spanX = sx, spanY = sy))
+            }
+            val fit = tries.firstOrNull { isFree(rest, it) }
+            if (fit == null) grown = false
+            g.map { if (it.id == cell.id) fit ?: cell else it }
+        }
+        return grown
+    }
 
     fun rename(id: String, title: String) = edit { g, _ -> g.map { if (it.id == id) it.copy(title = title) else it } }
 
@@ -50,10 +83,23 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
     /** Takes the last widget back out of a stack, into the nearest free spot. */
     fun unstack(id: String) = edit { g, s -> unstack(g, id, s.homeColumns, s.homeRows) }
 
-    /** Takes an app out of a folder and gives it its own cell, on the folder's page if there's room. */
+    /** Takes an app out of a folder and gives it its own cell, as close to the folder as there's room. */
     fun takeOutOfFolder(folderId: String, key: String) = edit { g, s ->
-        val page = g.firstOrNull { it.id == folderId }?.page ?: s.homeMain
-        addApps(withoutFromFolder(g, folderId, key), listOf(key), page, s.homeColumns, s.homeRows)
+        val folder = g.firstOrNull { it.id == folderId }
+        val rest = withoutFromFolder(g, folderId, key)
+        if (folder == null) addApps(rest, listOf(key), s.homeMain, s.homeColumns, s.homeRows)
+        else placeNear(rest, HomeCell(newId("a"), HomeKind.App, folder.page, folder.col, folder.row, appSpanX(s.homeColumns), appSpanY(s.homeRows), app = key), s.homeColumns, s.homeRows)
+    }
+
+    /** Whether an app already has a place on home, on its own or in a folder. */
+    fun holds(key: String): Boolean = items.any { it.app == key || key in it.apps }
+
+    /** Takes apps that are gone for good off home, out of folders, the dock and the pinned list. */
+    fun forgetApps(gone: (String) -> Boolean) = store.update { s ->
+        bySize.clear()
+        var g = gridOf(s).filter { !(it.kind == HomeKind.App && it.app != null && gone(it.app)) }
+        g.filter { it.kind == HomeKind.Folder }.forEach { f -> f.apps.filter(gone).forEach { k -> g = withoutFromFolder(g, f.id, k) } }
+        s.copy(grid = if (s.grid == null) null else g, dock = s.dock.filterNot(gone), favorites = s.favorites.filterNot(gone))
     }
 
     // ---- removing, with undo
@@ -82,8 +128,18 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
     }
 
     private fun release(c: HomeCell) {
-        if (c.kind == HomeKind.Widget) (c.stack + c.widgetId).filter { it != -1 }.forEach(bindings::release)
+        if (c.kind != HomeKind.Widget) return
+        val ids = (c.stack + c.widgetId).filter { it != -1 }
+        ids.forEach(bindings::release)
+        // The default layout would otherwise bring back the widget that was just let go.
+        if (now.widgetId in ids) store.update { it.copy(widgetId = -1) }
     }
+
+    /** Every widget binding home holds now. */
+    fun widgetIds(): Set<Int> = items.filter { it.kind == HomeKind.Widget }.flatMap { it.stack + it.widgetId }.filter { it != -1 }.toSet()
+
+    /** Releases those of [before] that nothing on home shows any more, such as after a restore replaced the layout. */
+    fun releaseGone(before: Set<Int>) = (before - widgetIds()).forEach(bindings::release)
 
     // ---- adding
 
@@ -113,9 +169,11 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
      * Adds one of Zpic's own items (a clock, the pinned list, a player…) at the largest size up to
      * [spanX]×[spanY] that fits on [page], down to half the width and one app tall. Returns its id.
      */
-    fun addElement(kind: HomeKind, spanX: Int, spanY: Int, page: Int): String? {
+    fun addElement(kind: HomeKind, spanX: Int, spanY: Int, page: Int, min: Pair<Int, Int>? = null): String? {
         val rows = now.homeRows
-        return place(HomeCell(newId(kind.name.lowercase()), kind, page, 0, 0, spanX, spanY), page, (spanX / 2).coerceAtLeast(1), appSpanY(rows).coerceAtMost(spanY))
+        // Never below [min], the smallest the item can draw everything at; it starts at least that big.
+        val minX = maxOf((spanX / 2).coerceAtLeast(1), min?.first ?: 1); val minY = maxOf(appSpanY(rows).coerceAtMost(spanY), min?.second ?: 1)
+        return place(HomeCell(newId(kind.name.lowercase()), kind, page, 0, 0, maxOf(spanX, minX), maxOf(spanY, minY)), page, minX, minY)
     }
 
     /**
@@ -153,28 +211,44 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
         return added
     }
 
-    /** Removes a page; what sat on it moves to the page before. Pages after it move down by one, the main page included. */
-    fun deletePage(at: Int) = store.update {
-        val pages = pageCount(it)
-        if (pages <= 1 || at !in 0 until pages) it
-        else {
-            val main = if (at < it.homeMain) it.homeMain - 1 else it.homeMain
-            it.copy(grid = removePage(gridOf(it), at, it.homeColumns, it.homeRows), homePages = pages - 1, homeMain = main.coerceIn(0, pages - 2))
+    /**
+     * Removes a page; what sat on it moves to the page before. Pages after it move down by one, the main page
+     * included, and deleting the main page makes the page its items went to the main one.
+     */
+    fun deletePage(at: Int): Boolean {
+        var done = false
+        bySize.clear()
+        store.update {
+            val pages = pageCount(it)
+            if (pages <= 1 || at !in 0 until pages) return@update it
+            val grid = removePage(gridOf(it), at, it.homeColumns, it.homeRows)
+            // When the other pages can't take its items they'd spill onto a page again, and it would seem to come back.
+            if ((grid.maxOfOrNull { c -> c.page + 1 } ?: 1) > pages - 1) return@update it
+            done = true
+            val main = if (at <= it.homeMain) (it.homeMain - 1).coerceAtLeast(0) else it.homeMain
+            it.copy(grid = grid, homePages = pages - 1, homeMain = main.coerceIn(0, pages - 2))
         }
+        // An item waiting for undo goes back to where its page is now.
+        if (done) pending.value = pending.value?.let { p -> if (p.page >= at) p.copy(page = (p.page - 1).coerceAtLeast(0)) else p }
+        return done
     }
 
     /** Changes the grid's density; a dimension left out stays. Everything already placed keeps its place and size on screen. */
     fun setGrid(cols: Int? = null, rows: Int? = null) = store.update {
         val c = cols ?: it.homeColumns; val r = rows ?: it.homeRows
+        if (c == it.homeColumns && r == it.homeRows) return@update it
         // A home still on the default layout has no saved grid: the default is built for whatever grid is set.
-        it.copy(homeColumns = c, homeRows = r, grid = it.grid?.let { _ -> regrid(gridOf(it), it.homeColumns, it.homeRows, c, r) })
+        if (it.grid == null) return@update it.copy(homeColumns = c, homeRows = r)
+        bySize[it.homeColumns to it.homeRows] = gridOf(it)
+        val back = bySize[c to r]
+        it.copy(homeColumns = c, homeRows = r, grid = back ?: regrid(gridOf(it), it.homeColumns, it.homeRows, c, r))
     }
 
     /** The page the home button returns to. */
     fun makeMain(page: Int) = store.update { it.copy(homeMain = page.coerceIn(0, pageCount(it) - 1)) }
 
     /** Lays the clock and text items out as [preset] does; apps, folders and widgets stay and flow around them. */
-    fun applyPreset(preset: HomePreset) = edit { g, s -> applyPreset(g, preset, s.homeColumns, s.homeRows) }
+    fun applyPreset(preset: HomePreset) = edit { g, s -> applyPreset(g, preset, s.homeColumns, s.homeRows, s.homeMain) }
 
     /** Adds the notification shelf, or takes it away. */
     fun setShelf(on: Boolean) = edit { g, s -> withShelf(g, on, s.homeMain, s.homeColumns, s.homeRows) }
@@ -184,6 +258,7 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
         val s = now
         pending.value?.let(::release)
         pending.value = null
+        bySize.clear()
         items.filter { it.kind == HomeKind.Widget }.flatMap { it.stack + it.widgetId }.filter { it != -1 && it != s.widgetId }.forEach(bindings::release)
         store.update { it.copy(grid = null, homePages = 1, homeMain = 0) }
     }

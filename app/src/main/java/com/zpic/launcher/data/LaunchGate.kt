@@ -30,6 +30,7 @@ object LaunchGate {
     /** The settings after [key] was launched at [now]: counted for today and in all, and first in recents. */
     fun record(s: Settings, key: String, day: Int, now: Long): Settings = countOpen(s, key, day).copy(
         launchCounts = s.launchCounts + (key to ((s.launchCounts[key] ?: 0) + 1)),
-        recents = (listOf(RecentUse(key, now)) + s.recents).take(80),
+        // Each app once, at its latest use: repeats of a few apps used to fill every place.
+        recents = (listOf(RecentUse(key, now)) + s.recents.filter { it.key != key }).take(80),
     )
 }

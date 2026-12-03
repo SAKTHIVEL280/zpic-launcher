@@ -1,5 +1,8 @@
 package com.zpic.launcher.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
 import android.content.Context
@@ -204,16 +207,23 @@ fun CustomPages(
             if (dy > 0 || controller.value < 1f) { change.consume(); controller.drag(-dy) }
         }
     }) {
+        // The grid is placed left to right in every language, so dragging right always moves an app right.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).onGloballyPositioned { gridOrigin = it.positionInRoot() }) {
             val cw = maxWidth / s.columns
             val ch = (maxHeight - 24.dp) / s.customRows
             val cwPx = with(density) { cw.toPx() }; val chPx = with(density) { ch.toPx() }
-            val iconDp = minOf(s.iconSize.toFloat(), cw.value * .7f, (ch.value - if (s.showLabels) 24f else 0f) * .92f).toInt().coerceAtLeast(28)
+            // Labels give way first when a cell is too short for both (many rows in landscape, large text).
+            val labels = s.showLabels && ch.value >= 28f + 24f
+            val iconDp = minOf(s.iconSize.toFloat(), cw.value * .7f, (ch.value - if (labels) 24f else 0f) * .92f).toInt().coerceAtLeast(20)
             val onCell = { p: Offset ->
                 val col = ((p.x - gridOrigin.x) / cwPx).toInt().coerceIn(0, s.columns - 1)
                 val row = ((p.y - gridOrigin.y) / chPx).toInt().coerceIn(0, s.customRows - 1)
                 pager.currentPage * perPage + row * s.columns + col
             }
+            // The drag outlives recompositions (the keyboard opening, a rotation), so it reads the cells as they are now.
+            val cellAt by rememberUpdatedState(onCell)
+            val usedNow by rememberUpdatedState(used)
             // Every page stays composed while an app is carried, so the page it came from (which owns the drag) is never
             // disposed when edge paging goes two or more pages away.
             HorizontalPager(pager, Modifier.fillMaxWidth().height(ch * s.customRows), beyondViewportPageCount = if (dragging != null) pageCount else 1, userScrollEnabled = dragging == null) { page ->
@@ -247,20 +257,21 @@ fun CustomPages(
                                                 pointer = (coords[0]?.positionInRoot() ?: Offset.Zero) + o
                                             },
                                             onDragEnd = {
-                                                val to = onCell(pointer)
+                                                val to = cellAt(pointer)
                                                 val wasMoved = moved
                                                 val v = fling.calculateVelocity()
                                                 dragging = null
                                                 // A finger that rested on an app and then flicked sideways meant to turn the page:
                                                 // the app goes back where it was and the page turns, instead of the two apps swapping.
                                                 if (wasMoved && kotlin.math.abs(v.x) > 1400f && kotlin.math.abs(v.x) > kotlin.math.abs(v.y) * 2) {
-                                                    val next = (pager.currentPage + if (v.x < 0) 1 else -1).coerceIn(0, used - 1)
+                                                    val next = (pager.currentPage + if (v.x < 0) 1 else -1).coerceIn(0, usedNow - 1)
                                                     scope.launch { pager.animateScrollToPage(next) }
                                                 }
                                                 else if (!wasMoved) onMenu(a)
                                                 else {
                                                     haptics?.confirm()
-                                                    repo.update { it.copy(customSlots = moveApp(latest, a.key, to)) }
+                                                    // Merged over what's saved: apps not shown now (hidden, a paused profile) keep their places.
+                                                    repo.update { it.copy(customSlots = it.customSlots + moveApp(latest, a.key, to)) }
                                                 }
                                             },
                                             // A cancelled touch is never a request for the menu: resting a finger on an app and then
@@ -281,9 +292,9 @@ fun CustomPages(
                             ) {
                                 Box {
                                     AppIcon(a, s, iconDp, colors, pressed = pressed)
-                                    if (s.dots && a.packageName in dots) Spacer(Modifier.align(Alignment.TopEnd).size(10.dp).clip(CircleShape).background(scheme.primary))
+                                    if (s.dots && a.dotKey in dots) Spacer(Modifier.align(Alignment.TopEnd).size(10.dp).clip(CircleShape).background(scheme.primary))
                                 }
-                                if (s.showLabels) Text(a.label(s), Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = scheme.onSurface)
+                                if (labels) Text(a.label(s), Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = scheme.onSurface)
                             }
                         }
                     }
@@ -321,6 +332,7 @@ fun CustomPages(
                     }
                 }
             }
+        }
         }
     }
 }

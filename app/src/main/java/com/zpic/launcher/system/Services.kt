@@ -25,7 +25,10 @@ data class ShelfNote(
     val key: String, val title: String, val text: String, val time: Long, val action: android.app.PendingIntent?, val autoCancel: Boolean,
 )
 
-data class WaitingApp(val packageName: String, val count: Int, val latest: Long, val notes: List<ShelfNote> = emptyList())
+data class WaitingApp(val packageName: String, val count: Int, val latest: Long, val notes: List<ShelfNote> = emptyList(), val user: Int = android.os.Process.myUserHandle().hashCode()) {
+    /** Which app this is for dots and the shelf: a work profile's copy of an app is a different app. */
+    val dotKey: String get() = if (user == android.os.Process.myUserHandle().hashCode()) packageName else "$packageName@$user"
+}
 
 class DotsService : NotificationListenerService() {
     override fun onListenerConnected() { instance = this; publish() }
@@ -36,8 +39,8 @@ class DotsService : NotificationListenerService() {
     private fun publish() {
         state.value = runCatching { activeNotifications.orEmpty() }.getOrDefault(emptyArray())
             .filter { it.isClearable && !it.isOngoing && it.notification.flags and android.app.Notification.FLAG_GROUP_SUMMARY == 0 }
-            .groupBy { it.packageName }
-            .map { (p, list) -> WaitingApp(p, list.size, list.maxOf { it.postTime }, list.sortedByDescending { it.postTime }.map(::note)) }
+            .groupBy { it.packageName to it.user.hashCode() }
+            .map { (k, list) -> WaitingApp(k.first, list.size, list.maxOf { it.postTime }, list.sortedByDescending { it.postTime }.map(::note), k.second) }
             .sortedByDescending { it.latest }
     }
 

@@ -136,24 +136,33 @@ fun addFolder(items: List<HomeCell>, keys: List<String>, title: String, page: In
  * Dropping an item. On an app, an app makes a folder; on a folder, it joins. Otherwise it takes the
  * cell if free, or the nearest free spot, or goes back where it came from.
  */
+/**
+ * What a drop would merge [moved] into, if anything: an app dropped on an app or folder joins it, a widget dropped
+ * on a widget stacks on it. On a fine grid an item covers several cells, so what counts is where its centre lands.
+ */
+fun mergeTarget(items: List<HomeCell>, moved: HomeCell, cols: Int, rows: Int): HomeCell? {
+    val at = moved.copy(col = moved.col.coerceIn(0, (cols - moved.spanX).coerceAtLeast(0)), row = moved.row.coerceIn(0, (rows - moved.spanY).coerceAtLeast(0)))
+    val cx = at.col + at.spanX / 2; val cy = at.row + at.spanY / 2
+    fun under(it: HomeCell) = it.id != moved.id && it.page == at.page && cx in it.col until it.col + it.spanX && cy in it.row until it.row + it.spanY
+    return when {
+        moved.kind == HomeKind.App && moved.app != null -> items.firstOrNull { under(it) && (it.kind == HomeKind.App || it.kind == HomeKind.Folder) }
+        moved.kind == HomeKind.Widget -> items.firstOrNull { under(it) && it.kind == HomeKind.Widget }
+        else -> null
+    }
+}
+
 fun drop(items: List<HomeCell>, moved: HomeCell, cols: Int, rows: Int): List<HomeCell> {
     val rest = items.filter { it.id != moved.id }
     val at = moved.copy(col = moved.col.coerceIn(0, cols - moved.spanX), row = moved.row.coerceIn(0, rows - moved.spanY))
-    if (moved.kind == HomeKind.App && moved.app != null) {
-        // On a fine grid an icon covers several cells, so what counts is where the dropped icon's centre lands.
-        val cx = at.col + at.spanX / 2; val cy = at.row + at.spanY / 2
-        val hit = rest.firstOrNull { it.page == at.page && cx in it.col until it.col + it.spanX && cy in it.row until it.row + it.spanY && (it.kind == HomeKind.App || it.kind == HomeKind.Folder) }
-        when (hit?.kind) {
+    val hit = mergeTarget(rest, moved, cols, rows)
+    if (hit != null && moved.kind == HomeKind.App && moved.app != null) {
+        when (hit.kind) {
             HomeKind.Folder -> return rest.map { if (it.id == hit.id) it.copy(apps = (it.apps + moved.app).distinct()) else it }
-            HomeKind.App -> return rest.filter { it.id != hit.id } + hit.copy(id = newId("f"), kind = HomeKind.Folder, app = null, apps = listOfNotNull(hit.app, moved.app), title = "Folder")
-            else -> Unit
+            else -> return rest.filter { it.id != hit.id } + hit.copy(id = newId("f"), kind = HomeKind.Folder, app = null, apps = listOfNotNull(hit.app, moved.app), title = "Folder")
         }
     }
-    if (moved.kind == HomeKind.Widget) {
-        val cx = at.col + at.spanX / 2; val cy = at.row + at.spanY / 2
-        val hit = rest.firstOrNull { it.kind == HomeKind.Widget && it.page == at.page && cx in it.col until it.col + it.spanX && cy in it.row until it.row + it.spanY }
-        if (hit != null) return rest.map { if (it.id == hit.id) it.copy(stack = it.stack + moved.widgetId + moved.stack) else it }
-    }
+    if (hit != null && moved.kind == HomeKind.Widget) return rest.map { if (it.id == hit.id) it.copy(stack = it.stack + moved.widgetId + moved.stack) else it }
+
     if (isFree(rest, at)) return rest + at
     var best: HomeCell? = null
     var bestGap = Int.MAX_VALUE
@@ -195,9 +204,12 @@ fun resizedCell(
         val byX = kotlin.math.abs(dCols).toFloat() / sx >= kotlin.math.abs(dRows).toFloat() / sy
         val nx = if (byX) wantX else (wantY * limits.aspect).roundToInt().coerceAtLeast(1)
         val ny = if (byX) (wantX / limits.aspect).roundToInt().coerceAtLeast(1) else wantY
+        // Never below the smallest it can draw at, unless it was already smaller.
+        if (nx < limits.minX.coerceAtMost(sx) || ny < limits.minY.coerceAtMost(sy)) return null
         if (signX < 0) c += sx - nx
         if (signY < 0) r += sy - ny
         sx = nx; sy = ny
+
         if (c < 0 || r < 0 || c + sx > cols || r + sy > rows) return null
         return base.copy(col = c, row = r, spanX = sx, spanY = sy).takeIf { isFree(items, it) }
     }
@@ -238,10 +250,11 @@ fun placeNear(items: List<HomeCell>, cell: HomeCell, cols: Int, rows: Int): List
  * The item trimmed to its content's shape ([aspect], width to height in cells): the same width with the height it
  * needs, or if that doesn't fit, the same height with the width it needs. Null if it already fits or neither does.
  */
-fun fitToAspect(items: List<HomeCell>, cell: HomeCell, aspect: Float, cols: Int, rows: Int): HomeCell? {
+fun fitToAspect(items: List<HomeCell>, cell: HomeCell, aspect: Float, cols: Int, rows: Int, minX: Int = 1, minY: Int = 1): HomeCell? {
     if (aspect <= 0f) return null
-    val tall = (cell.spanX / aspect).roundToInt().coerceIn(1, rows)
-    val wide = (cell.spanY * aspect).roundToInt().coerceIn(1, cols)
+    // Rounded up, so the content is never made smaller, and once fitted it stays fitted (no Fit offered again).
+    val tall = kotlin.math.ceil(cell.spanX / aspect - .05f).toInt().coerceIn(minY.coerceIn(1, rows), rows)
+    val wide = kotlin.math.ceil(cell.spanY * aspect - .05f).toInt().coerceIn(minX.coerceIn(1, cols), cols)
     val options = listOf(
         cell.copy(spanY = tall, row = cell.row.coerceAtMost(rows - tall)),
         cell.copy(spanX = wide, col = cell.col.coerceAtMost(cols - wide)),
@@ -255,9 +268,16 @@ fun fullWidth(items: List<HomeCell>, cell: HomeCell, cols: Int): HomeCell? {
     return cell.copy(col = 0, spanX = cols).takeIf { isFree(items, it) }
 }
 
-/** Removing a page pulls later pages in; what sat on it moves to the page before. */
-fun removePage(items: List<HomeCell>, page: Int, cols: Int, rows: Int): List<HomeCell> =
-    fitted(items.map { if (it.page >= page && it.page > 0) it.copy(page = it.page - 1) else it }, cols, rows)
+/**
+ * Removing a page pulls later pages in; what sat on it moves to the page before (the first page's items to the
+ * page after). The page receiving them keeps its own arrangement: each moved item takes the nearest free cell.
+ */
+fun removePage(items: List<HomeCell>, page: Int, cols: Int, rows: Int): List<HomeCell> {
+    val into = (page - 1).coerceAtLeast(0)
+    val stay = items.filter { it.page != page }.map { if (it.page > page) it.copy(page = it.page - 1) else it }
+    val moved = items.filter { it.page == page }.map { it.copy(page = into) }
+    return moved.fold(fitted(stay, cols, rows)) { out, m -> placeNear(out, m, cols, rows) }
+}
 
 /** A folder down to one app turns back into that app; an empty one goes. */
 fun withoutFromFolder(items: List<HomeCell>, folderId: String, key: String): List<HomeCell> = items.mapNotNull { c ->
@@ -286,7 +306,7 @@ enum class HomePreset(val title: String, val hint: String) {
 }
 
 /** Lays out the clock and text items for a preset. Apps, folders and widgets (Zpic's own too) stay and flow around them. */
-fun applyPreset(items: List<HomeCell>, preset: HomePreset, cols: Int, rows: Int): List<HomeCell> {
+fun applyPreset(items: List<HomeCell>, preset: HomePreset, cols: Int, rows: Int, page: Int = 0): List<HomeCell> {
     val wide = (cols * 3 / 5).coerceAtLeast(2)
     val tall = rows / 3
     val sx = appSpanX(cols); val sy = appSpanY(rows)
@@ -302,7 +322,7 @@ fun applyPreset(items: List<HomeCell>, preset: HomePreset, cols: Int, rows: Int)
             HomeCell("shelf", HomeKind.Shelf, col = cols - sx, row = rows - sy * 2, spanX = sx, spanY = sy * 2),
         )
         HomePreset.Stock -> listOf(HomeCell("clock", HomeKind.Clock, col = 0, row = 0, spanX = cols, spanY = sy))
-    }
+    }.map { it.copy(page = page) }
     val kept = items.filter {
         it.kind == HomeKind.App || it.kind == HomeKind.Folder || it.kind == HomeKind.Widget ||
             it.kind == HomeKind.Media || it.kind == HomeKind.Battery || it.kind == HomeKind.Calendar

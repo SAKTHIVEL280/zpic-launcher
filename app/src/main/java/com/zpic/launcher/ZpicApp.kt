@@ -16,7 +16,12 @@ import kotlinx.coroutines.SupervisorJob
 class ZpicApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val settings by lazy { SettingsRepo(this, scope) }
-    val apps by lazy { AppRepository(this, scope) }
+    val apps by lazy {
+        AppRepository(this, scope).also { repo ->
+            // An uninstalled app leaves no empty cell, folder slot or dock place behind.
+            repo.onUninstalled = { pkg, serial -> home.forgetApps { key -> key.substringBefore('/') == pkg && key.endsWith("#$serial") } }
+        }
+    }
     val icons by lazy { IconEngine(this) }
     val wallpaper by lazy {
         WallpaperController(this, { seed -> settings.update { it.copy(wallpaperSeed = seed) } }, { luma -> settings.update { it.copy(wallLuma = luma) } })

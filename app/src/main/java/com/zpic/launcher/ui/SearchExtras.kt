@@ -47,7 +47,8 @@ private fun allShortcuts(context: Context): List<ShortcutInfo> = runCatching {
     val launcher = context.getSystemService(LauncherApps::class.java)
     if (!launcher.hasShortcutHostPermission()) return emptyList()
     val q = LauncherApps.ShortcutQuery().setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST)
-    launcher.profiles.flatMap { launcher.getShortcuts(q, it).orEmpty() }.filter { it.isEnabled }
+    // Each profile on its own: a locked work profile throws, and must not hide the personal profile's shortcuts.
+    launcher.profiles.flatMap { p -> runCatching { launcher.getShortcuts(q, p).orEmpty() }.getOrDefault(emptyList()) }.filter { it.isEnabled }
 }.getOrDefault(emptyList())
 
 private data class Contact(val name: String, val uri: Uri)
@@ -101,7 +102,14 @@ fun SearchExtras(query: String, s: Settings) {
         if (s.searchContacts && query.length >= 2) { delay(120); value = withContext(Dispatchers.IO) { contacts(context, query) } }
     }
     people.forEach { p -> ExtraRow(Icons.Outlined.Person, p.name, "Contact") { SystemActions.start(context, Intent(Intent.ACTION_VIEW, p.uri)) } }
-    val matched = remember(shortcuts, query) { shortcuts.filter { rank(query, (it.shortLabel ?: "").toString()) > 0 }.take(3) }
+    // A shortcut opens its app straight away, so none for apps that are hidden, in a focus mode that's on, or that
+    // pause before opening: those would slip past the hiding and the pause.
+    val blocked = remember(s) {
+        val v = com.zpic.launcher.data.AppVisibility.now(s)
+        val keys = s.hidden + s.distracting + v.mode?.hidden.orEmpty()
+        keys.mapTo(HashSet()) { it.substringBefore('/') }
+    }
+    val matched = remember(shortcuts, query, blocked) { shortcuts.filter { it.`package` !in blocked && rank(query, (it.shortLabel ?: "").toString()) > 0 }.take(3) }
     matched.forEach { sc ->
         ExtraRow(Icons.Outlined.ArrowOutward, (sc.shortLabel ?: "").toString(), "Shortcut") { runCatching { launcher.startShortcut(sc, null, null) } }
     }

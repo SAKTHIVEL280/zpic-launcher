@@ -55,8 +55,9 @@ class WidgetSizingTest {
         assertEquals(2 to 2, widgetStartSpan(fixed, cw, ch, cols, rows))
     }
 
-    @Test fun sizesReadRowsFirst() {
-        assertEquals("1 row × 4 columns", spanLabel(4, 1))
-        assertEquals("3 rows × 1 column", spanLabel(1, 3))
+    @Test fun sizesReadInAppSpaces() {
+        // On 10 × 12 an app is 2 cells each way.
+        assertEquals("3 × 1½ apps", spanLabel(6, 3, 10, 12))
+        assertEquals("5 × 1 apps", spanLabel(10, 2, 10, 12))
     }
 }

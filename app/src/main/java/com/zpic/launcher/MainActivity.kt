@@ -1,5 +1,6 @@
 package com.zpic.launcher
 
+import kotlin.math.roundToInt
 import android.app.ActivityOptions
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
@@ -187,7 +188,7 @@ class MainActivity : ComponentActivity() {
         val mode = visibility.mode
         val apps = remember(allApps, visibility) { allApps.shownOn(visibility, Surface.Home) { it.key } }
         val waiting by DotsService.waiting.collectAsState()
-        val dots = remember(waiting) { waiting.map { it.packageName }.toSet() }
+        val dots = remember(waiting) { waiting.map { it.dotKey }.toSet() }
         val home by homePresses.collectAsState()
         val resume by resumeTick.collectAsState()
         val stopCount by stops.collectAsState()
@@ -198,6 +199,8 @@ class MainActivity : ComponentActivity() {
         val drawer = remember { DrawerController(scope) }
         drawer.spring = motion.spatial()
         var menu by remember { mutableStateOf<AppEntry?>(null) }
+        // A lock gesture used before screen lock is allowed: asked about once, right where it happened.
+        var lockHelp by remember { mutableStateOf(false) }
         val editor = homeEditor
         var widgetPage by remember { mutableIntStateOf(-1) }
         val leaving = remember { Animatable(1f) }
@@ -208,8 +211,28 @@ class MainActivity : ComponentActivity() {
         }
         LaunchedEffect(resume) { if (leaving.value != 1f) { leaving.snapTo(.95f); leaving.animateTo(1f, motion.spatial()) } }
         DisposableEffect(Unit) {
-            app.widgetHost.onLongPress = { id -> app.home.items.firstOrNull { it.widgetId == id || id in it.stack }?.let { haptics.longPress(); editor.open(it.id) } }
-            onDispose { app.widgetHost.onLongPress = null }
+            app.widgetHost.onLongPress = { id ->
+                app.home.items.firstOrNull { it.widgetId == id || id in it.stack }?.let { cell ->
+                    haptics.longPress()
+                    // Picked up as well as selected, so the same touch can carry it, with no zoom until it's put down.
+                    editor.holdZoom = true
+                    editor.open(cell.id); editor.dragged = cell; editor.dragOffset = Offset.Zero; editor.dragPage = cell.page
+                    editor.grabX = editor.pageSize.width.toFloat() / app.settings.settings.value.homeColumns * cell.spanX / 2f
+                }
+            }
+            app.widgetHost.onHoldMove = { _, x, y -> if (editor.dragged != null) editor.dragOffset = Offset(x, y) }
+            app.widgetHost.onHoldEnd = { _, ok ->
+                val d = editor.dragged
+                val s = app.settings.settings.value
+                val cw = editor.pageSize.width.toFloat() / s.homeColumns; val ch = editor.pageSize.height.toFloat() / s.homeRows
+                // Moved less than a cell: it was just a hold, so it stays put and selected.
+                if (ok && d != null && cw > 0f && ch > 0f && editor.dragOffset.getDistance() > minOf(cw, ch) / 2) {
+                    app.home.move(d.copy(page = editor.dragPage, col = ((d.col * cw + editor.dragOffset.x) / cw).roundToInt(), row = ((d.row * ch + editor.dragOffset.y) / ch).roundToInt()))
+                    haptics.confirm()
+                }
+                editor.dragged = null; editor.holdZoom = false
+            }
+            onDispose { app.widgetHost.onLongPress = null; app.widgetHost.onHoldMove = null; app.widgetHost.onHoldEnd = null }
         }
         var pending by remember { mutableStateOf<Pair<AppEntry, Rect?>?>(null) }
         var focusSearch by remember { mutableStateOf(false) }
@@ -250,10 +273,7 @@ class MainActivity : ComponentActivity() {
                 Gesture.Notifications -> SystemActions.expandNotifications(this)
                 Gesture.Drawer -> drawer.open()
                 Gesture.Search -> { drawer.open(); focusSearch = true }
-                Gesture.Lock -> if (!SystemActions.lockScreen()) {
-                    SystemActions.toast(this, "Turn on Zpic screen lock to use this gesture")
-                    openSettings(SettingsActivity.ROUTE_GESTURES)
-                }
+                Gesture.Lock -> if (!SystemActions.lockScreen()) lockHelp = true
                 Gesture.Settings -> openSettings()
                 Gesture.App -> apps.firstOrNull { it.key == binding.app }?.let { open(it, null) }
             }
@@ -405,6 +425,22 @@ class MainActivity : ComponentActivity() {
             }
         }
         menu?.let { AppMenu(it, settings, app.settings, ::placeApp) { menu = null } }
+        // Double-tap is set to lock the screen out of the box; until that's allowed, say what it needs and offer
+        // both ways forward, rather than open a settings page out of nowhere.
+        if (lockHelp) androidx.compose.material3.AlertDialog(
+            onDismissRequest = { lockHelp = false },
+            title = { androidx.compose.material3.Text("Lock the screen with a gesture?") },
+            text = { androidx.compose.material3.Text("Zpic needs its screen lock turned on in Accessibility. It only locks the screen and reads nothing. Or choose another gesture for this.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton({
+                    lockHelp = false
+                    SystemActions.start(this, android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }) { androidx.compose.material3.Text("Turn it on") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton({ lockHelp = false; openSettings(SettingsActivity.ROUTE_GESTURES) }) { androidx.compose.material3.Text("Change gesture") }
+            },
+        )
         if (widgetPage >= 0) WidgetSheet(
             onDismiss = { widgetPage = -1 },
         ) { provider ->
@@ -502,7 +538,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun placeApp(entry: AppEntry) {
-        app.home.addApps(listOf(entry.key))
+        // Said out loud either way: silently doing nothing looked broken.
+        if (app.home.holds(entry.key)) { SystemActions.toast(this, "${entry.label(app.settings.settings.value)} is already on your home screen"); return }
+        val added = app.home.addApps(listOf(entry.key))
+        val page = app.home.items.firstOrNull { it.id in added }?.page
+        SystemActions.toast(this, if (page == null) "No room on your home screen" else "Added to home screen, page ${page + 1}")
     }
 }
 

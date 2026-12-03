@@ -1,5 +1,6 @@
 package com.zpic.launcher.ui
 
+import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,7 +60,7 @@ import com.zpic.launcher.data.label
 import com.zpic.launcher.data.rank
 
 @Composable
-private fun AppChecklist(apps: List<AppEntry>, s: Settings, picked: MutableList<String>, modifier: Modifier = Modifier) {
+internal fun AppChecklist(apps: List<AppEntry>, s: Settings, picked: MutableList<String>, modifier: Modifier = Modifier) {
     var query by remember { mutableStateOf("") }
     val colors = rememberIconColors(MaterialTheme.colorScheme.onSurface, s.glyphInk)
     val visibility = remember(s.modes, s.manualMode, s.hidden) { AppVisibility.now(s) }
@@ -93,7 +94,8 @@ private fun ElementRow(icon: ImageVector, title: String, hint: String, added: Bo
             Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (added && onEdit != null) FilledTonalButton(onEdit) { Text("Edit") }
-        else if (added) Icon(Icons.Outlined.CheckCircle, "On home screen", tint = MaterialTheme.colorScheme.primary)
+        // There's one of each of these; say it's already there rather than show an unexplained tick.
+        else if (added) Text("On home", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         else FilledTonalButton(onAdd) { Text("Add") }
     }
 }
@@ -105,7 +107,9 @@ fun AddToHomeSheet(apps: List<AppEntry>, s: Settings, items: List<HomeCell>, pag
     var tab by remember { mutableIntStateOf(0) }
     val picked = remember { mutableStateListOf<String>() }
     // On the page being looked at if at all possible; Home arrangement picks the size that fits there.
-    fun element(kind: HomeKind, spanX: Int, spanY: Int) = onAdded(listOfNotNull(home.addElement(kind, spanX, spanY, page)))
+    fun element(kind: HomeKind, spanX: Int, spanY: Int) = onAdded(listOfNotNull(home.addElement(kind, spanX, spanY, page, builtInMinimum(HomeCell("?", kind, col = 0, row = 0), s.homeColumns, s.homeRows))))
+    // Apps already on home, on their own or in a folder, aren't offered again: adding them did nothing.
+    val offered = remember(apps, items) { apps.filter { a -> items.none { it.app == a.key || a.key in it.apps } } }
     ModalBottomSheet(onDismiss, sheetState = rememberFullSheetState()) {
         Column(Modifier.fillMaxHeight(.92f).navigationBarsPadding()) {
             Text("Add to home", Modifier.padding(start = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.headlineSmall)
@@ -114,7 +118,11 @@ fun AddToHomeSheet(apps: List<AppEntry>, s: Settings, items: List<HomeCell>, pag
                 Tab(tab == 1, { tab = 1 }, text = { Text("Zpic widgets") })
             }
             if (tab == 0) {
-                AppChecklist(apps, s, picked, Modifier.weight(1f).padding(top = 12.dp))
+                if (offered.size < apps.size) Text(
+                    "Apps already on your home screen aren't listed.", Modifier.padding(horizontal = 24.dp).padding(top = 8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                AppChecklist(offered, s, picked, Modifier.weight(1f).padding(top = 12.dp))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button({ onAdded(home.addApps(picked.toList(), page)) }, Modifier.weight(1f), enabled = picked.isNotEmpty()) {
                         Text(if (picked.size > 1) "Add ${picked.size} apps" else "Add app", maxLines = 1)
@@ -131,7 +139,7 @@ fun AddToHomeSheet(apps: List<AppEntry>, s: Settings, items: List<HomeCell>, pag
                 ElementRow(Icons.Outlined.MusicNote, "Music player", "Disc, album art, bar or minimal. Play resumes your last song", false) { element(HomeKind.Media, s.homeColumns, appSpanY(s.homeRows) * 3 / 2 + 1) }
                 ElementRow(Icons.Outlined.BatteryStd, "Battery", "Ring, bar or a big number", false) { element(HomeKind.Battery, s.homeColumns / 2, appSpanY(s.homeRows) * 3 / 2 + 1) }
                 ElementRow(Icons.Outlined.CalendarMonth, "Date", "Big date, your next event or the month", false) { element(HomeKind.Calendar, s.homeColumns / 2, appSpanY(s.homeRows) * 3 / 2 + 1) }
-                ElementRow(Icons.AutoMirrored.Outlined.ViewList, "Dock", "A row of apps on every page", s.showDock && s.dock.isNotEmpty(), onDock, onDock)
+                ElementRow(Icons.Outlined.ViewWeek, "Dock", "A row of apps on every page", s.showDock && s.dock.isNotEmpty(), onDock, onDock)
             }
         }
     }
