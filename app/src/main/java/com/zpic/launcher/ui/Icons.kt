@@ -72,20 +72,30 @@ fun shapeOf(polygon: RoundedPolygon, other: RoundedPolygon, progress: Float): Sh
  * white; on a light app page white would vanish, so there the mono option uses ink instead.
  */
 @Composable
-fun rememberIconColors(ink: Color, glyph: GlyphInk = GlyphInk.Theme, onWallpaper: Boolean = false): IconColors {
+fun rememberIconColors(ink: Color, glyph: GlyphInk = GlyphInk.Theme, onWallpaper: Boolean = false, bg: Int? = null, fg: Int? = null): IconColors {
     val c = MaterialTheme.colorScheme
-    return remember(c, ink, glyph, onWallpaper) {
+    return remember(c, ink, glyph, onWallpaper, bg, fg) {
         val darkBehind = ink.luminance() > .5f
         val themed = if (darkBehind) lerp(c.primary, Color.White, .35f) else c.primary
         val mono = if (onWallpaper || darkBehind) Color.White else ink
+        // Colours of your own replace the theme's: the background for tonal, surface and two-tone icons, the
+        // symbol for every adaptive style including glyph-only.
+        // Only one of the two set: the other is made from it, so a dark background never keeps a dark symbol.
+        val fgFromBg = bg?.let { b -> Color(b).let { if (it.luminance() > .5f) lerp(it, Color.Black, .78f) else lerp(it, Color.White, .85f) }.toArgb() }
+        val bgFromFg = fg?.let { f -> Color(f).let { if (it.luminance() > .5f) lerp(it, Color.Black, .8f) else lerp(it, Color.White, .82f) }.toArgb() }
+        @Suppress("NAME_SHADOWING") val fg = fg ?: fgFromBg
+        @Suppress("NAME_SHADOWING") val bg = bg ?: bgFromFg
         IconColors(
-            c.primaryContainer.toArgb(), c.onPrimaryContainer.toArgb(),
-            c.surfaceContainerHigh.toArgb(), c.primary.toArgb(),
-            (if (glyph == GlyphInk.White) mono else themed).toArgb(),
-            c.tertiaryContainer.toArgb(), c.primary.toArgb(), c.tertiary.toArgb(),
+            bg ?: c.primaryContainer.toArgb(), fg ?: c.onPrimaryContainer.toArgb(),
+            bg ?: c.surfaceContainerHigh.toArgb(), fg ?: c.primary.toArgb(),
+            fg ?: (if (glyph == GlyphInk.White) mono else themed).toArgb(),
+            bg ?: c.tertiaryContainer.toArgb(), fg ?: c.primary.toArgb(), fg?.let { lerpArgb(it, .35f) } ?: c.tertiary.toArgb(),
         )
     }
 }
+
+/** A colour moved part of the way to white, or to black for light ones: the second tone of a two-tone icon. */
+private fun lerpArgb(argb: Int, t: Float): Int = Color(argb).let { lerp(it, if (it.luminance() > .5f) Color.Black else Color.White, t).toArgb() }
 
 @Composable
 fun AppIcon(

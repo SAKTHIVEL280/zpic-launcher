@@ -23,6 +23,9 @@ data class HomeCell(
     /** For built-in widgets: which design, and which background, by name. Empty means the default. */
     val style: String = "",
     val look: String = "",
+    /** For Zpic's widgets: a text colour and a background colour of your own, as ARGB. Null keeps the look's. */
+    val tint: Int? = null,
+    val bg: Int? = null,
 ) {
     val resizable get() = kind != HomeKind.App && kind != HomeKind.Folder
 }
@@ -322,7 +325,11 @@ fun applyPreset(items: List<HomeCell>, preset: HomePreset, cols: Int, rows: Int,
             HomeCell("shelf", HomeKind.Shelf, col = cols - sx, row = rows - sy * 2, spanX = sx, spanY = sy * 2),
         )
         HomePreset.Stock -> listOf(HomeCell("clock", HomeKind.Clock, col = 0, row = 0, spanX = cols, spanY = sy))
-    }.map { it.copy(page = page) }
+    }.map { sh ->
+        // The new shapes keep what each item was given: its own colours, style and look.
+        val was = items.firstOrNull { it.kind == sh.kind }
+        sh.copy(page = page, tint = was?.tint, bg = was?.bg, style = was?.style.orEmpty(), look = was?.look.orEmpty())
+    }
     val kept = items.filter {
         it.kind == HomeKind.App || it.kind == HomeKind.Folder || it.kind == HomeKind.Widget ||
             it.kind == HomeKind.Media || it.kind == HomeKind.Battery || it.kind == HomeKind.Calendar

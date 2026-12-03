@@ -238,8 +238,9 @@ class MainActivity : ComponentActivity() {
         var focusSearch by remember { mutableStateOf(false) }
         var heightPx by remember { mutableIntStateOf(1) }
         val light = rememberWallpaper().isLight(settings.wallpaperDim, settings.wallLuma)
-        val ink = if (light) Color(0xFF1A1B20) else Color.White
-        val iconColors = rememberIconColors(ink, settings.glyphInk, onWallpaper = true)
+        // A text colour of your own wins; otherwise white or dark, whichever reads on this wallpaper.
+        val ink = settings.homeTextColor?.let { Color(it) } ?: if (light) Color(0xFF1A1B20) else Color.White
+        val iconColors = rememberIconColors(ink, settings.glyphInk, onWallpaper = true, bg = settings.iconBgColor, fg = settings.iconFgColor)
 
         // Yes/no views of the drawer's position: reading the position itself here would re-run this whole
         // screen on every frame of the swipe. These change only when the answer does.

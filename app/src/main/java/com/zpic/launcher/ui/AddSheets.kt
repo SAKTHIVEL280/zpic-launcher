@@ -1,5 +1,6 @@
 package com.zpic.launcher.ui
 
+import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -62,7 +63,7 @@ import com.zpic.launcher.data.rank
 @Composable
 internal fun AppChecklist(apps: List<AppEntry>, s: Settings, picked: MutableList<String>, modifier: Modifier = Modifier) {
     var query by remember { mutableStateOf("") }
-    val colors = rememberIconColors(MaterialTheme.colorScheme.onSurface, s.glyphInk)
+    val colors = rememberIconColors(MaterialTheme.colorScheme.onSurface, s.glyphInk, bg = s.iconBgColor, fg = s.iconFgColor)
     val visibility = remember(s.modes, s.manualMode, s.hidden) { AppVisibility.now(s) }
     val shown = remember(apps, query, visibility) {
         apps.shownOn(visibility, Surface.Pickers) { it.key }.filter { query.isBlank() || rank(query, it.label(s)) > 0 }.sortedBy { it.label(s).lowercase() }
@@ -107,7 +108,11 @@ fun AddToHomeSheet(apps: List<AppEntry>, s: Settings, items: List<HomeCell>, pag
     var tab by remember { mutableIntStateOf(0) }
     val picked = remember { mutableStateListOf<String>() }
     // On the page being looked at if at all possible; Home arrangement picks the size that fits there.
-    fun element(kind: HomeKind, spanX: Int, spanY: Int) = onAdded(listOfNotNull(home.addElement(kind, spanX, spanY, page, builtInMinimum(HomeCell("?", kind, col = 0, row = 0), s.homeColumns, s.homeRows))))
+    fun element(kind: HomeKind, spanX: Int, spanY: Int, style: String? = null) = onAdded(listOfNotNull(
+        home.addElement(kind, spanX, spanY, page, builtInMinimum(HomeCell("?", kind, col = 0, row = 0, style = style.orEmpty()), s.homeColumns, s.homeRows), style),
+    ))
+    // Zpic's widgets start compact, in app spaces: a widget shouldn't take a whole slab of the page before you ask.
+    val ax = appSpanX(s.homeColumns); val ay = appSpanY(s.homeRows)
     // Apps already on home, on their own or in a folder, aren't offered again: adding them did nothing.
     val offered = remember(apps, items) { apps.filter { a -> items.none { it.app == a.key || a.key in it.apps } } }
     ModalBottomSheet(onDismiss, sheetState = rememberFullSheetState()) {
@@ -136,9 +141,15 @@ fun AddToHomeSheet(apps: List<AppEntry>, s: Settings, items: List<HomeCell>, pag
                 ElementRow(Icons.AutoMirrored.Outlined.ViewList, "Pinned list", "Your pinned apps as a tidy list", items.any { it.kind == HomeKind.Pins }) { element(HomeKind.Pins, (s.homeColumns * 3 / 5).coerceAtLeast(2), s.homeRows / 3) }
                 ElementRow(Icons.AutoMirrored.Outlined.Subject, "Today's intention", "The line you set in Settings", items.any { it.kind == HomeKind.Intention }) { element(HomeKind.Intention, s.homeColumns, appSpanY(s.homeRows)) }
                 ElementRow(Icons.Outlined.Notifications, "Notification shelf", "Apps with something waiting", items.any { it.kind == HomeKind.Shelf }) { element(HomeKind.Shelf, appSpanX(s.homeColumns), appSpanY(s.homeRows) * 2) }
-                ElementRow(Icons.Outlined.MusicNote, "Music player", "Disc, album art, bar or minimal. Play resumes your last song", false) { element(HomeKind.Media, s.homeColumns, appSpanY(s.homeRows) * 3 / 2 + 1) }
-                ElementRow(Icons.Outlined.BatteryStd, "Battery", "Ring, bar or a big number", false) { element(HomeKind.Battery, s.homeColumns / 2, appSpanY(s.homeRows) * 3 / 2 + 1) }
-                ElementRow(Icons.Outlined.CalendarMonth, "Date", "Big date, your next event or the month", false) { element(HomeKind.Calendar, s.homeColumns / 2, appSpanY(s.homeRows) * 3 / 2 + 1) }
+                // A slim bar by default: the record and album-art cards are a tap away under Style, and grow to fit.
+                ElementRow(Icons.Outlined.MusicNote, "Music bar", "A slim row: what's playing and play or pause. Restyle it as a disc, album art or minimal", false) {
+                    element(HomeKind.Media, (ax * 4).coerceAtMost(s.homeColumns), ay, style = MusicStyle.Bar.name)
+                }
+                ElementRow(Icons.Outlined.Album, "Music disc", "A square record that turns while music plays", false) {
+                    element(HomeKind.Media, (ax * 2).coerceAtMost(s.homeColumns), (ay * 2).coerceAtMost(s.homeRows), style = MusicStyle.Disc.name)
+                }
+                ElementRow(Icons.Outlined.BatteryStd, "Battery", "Ring, bar or a big number", false) { element(HomeKind.Battery, ax, ay, style = BatteryStyle.Ring.name) }
+                ElementRow(Icons.Outlined.CalendarMonth, "Date", "Big date, your next event or the month", false) { element(HomeKind.Calendar, (ax * 2).coerceAtMost(s.homeColumns), (ay * 2).coerceAtMost(s.homeRows)) }
                 ElementRow(Icons.Outlined.ViewWeek, "Dock", "A row of apps on every page", s.showDock && s.dock.isNotEmpty(), onDock, onDock)
             }
         }

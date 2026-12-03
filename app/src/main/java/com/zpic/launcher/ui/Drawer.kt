@@ -1,5 +1,6 @@
 package com.zpic.launcher.ui
 
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 
 import androidx.compose.foundation.rememberScrollState
@@ -142,10 +143,10 @@ fun AppDrawer(
     onSettings: () -> Unit,
     focusSearch: Boolean,
     onSearchFocused: () -> Unit,
-) {
+) = DrawerColours(settings) {
     val colors = MaterialTheme.colorScheme
     // Glyph icons here sit on the drawer surface, not the wallpaper, so they take its ink.
-    val iconColors = rememberIconColors(colors.onSurface, settings.glyphInk)
+    val iconColors = rememberIconColors(colors.onSurface, settings.glyphInk, bg = settings.iconBgColor, fg = settings.iconFgColor)
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var touched by remember { mutableStateOf<Char?>(null) }
@@ -287,7 +288,7 @@ fun AppDrawer(
         }
 
     // The sheet owns every touch on it: taps in its gaps used to reach the faded home screen and dock below.
-    Box(Modifier.fillMaxSize().background(colors.surface.copy(alpha = settings.drawerOpacity)).pointerInput(Unit) { detectTapGestures { } }) {
+    Box(Modifier.fillMaxSize().background((settings.drawerColor?.let { Color(it) } ?: colors.surface).copy(alpha = settings.drawerOpacity)).pointerInput(Unit) { detectTapGestures { } }) {
         val searchBar: @Composable () -> Unit = {
             // While a smart group is being arranged, everything but that group dims, the search bar included.
             val dim by animateFloatAsState(if (arrangingGroup) .28f else 1f, LocalMotion.current.effects(), label = "searchDim")
@@ -529,4 +530,24 @@ fun LayoutCoordinates.toRect(): AndroidRect? {
     if (!isAttached) return null
     val b = boundsInWindow()
     return AndroidRect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())
+}
+
+/**
+ * The app pages in their own background colour, when one is set: every text, the rail and the search bar take
+ * colours made from it (dark on a light one, light on a dark one), so nothing is left unreadable.
+ */
+@Composable
+private fun DrawerColours(settings: Settings, content: @Composable () -> Unit) {
+    val bg = settings.drawerColor ?: return content()
+    val base = MaterialTheme.colorScheme
+    val scheme = remember(base, bg) {
+        val back = Color(bg)
+        val on = if (back.luminance() > .5f) Color(0xFF1A1B20) else Color(0xFFF1F1F4)
+        base.copy(
+            surface = back, onSurface = on, onSurfaceVariant = on.copy(alpha = .72f), outlineVariant = on.copy(alpha = .18f),
+            surfaceContainerLow = androidx.compose.ui.graphics.lerp(back, on, .04f), surfaceContainer = androidx.compose.ui.graphics.lerp(back, on, .06f),
+            surfaceContainerHigh = androidx.compose.ui.graphics.lerp(back, on, .09f), surfaceContainerHighest = androidx.compose.ui.graphics.lerp(back, on, .13f),
+        )
+    }
+    MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes, content = content)
 }

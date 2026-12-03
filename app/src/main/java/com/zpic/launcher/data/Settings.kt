@@ -22,7 +22,9 @@ enum class ClockStyle { Stacked, Inline, OneUi, Ios, Dots, Accent, Hyper, Cards,
 enum class ClockWeight { Thin, Light, Regular, Medium, Bold }
 /** How the clock's digits change: roll up, flip over, fade, rebuild pixel by pixel, or not at all. */
 enum class ClockMotion(val title: String) { Roll("Roll"), Flip("Flip"), Fade("Fade"), Pixels("Pixels"), Still("None") }
-enum class ClockTint { Wallpaper, Ink, Primary, Secondary, Tertiary }
+enum class ClockTint { Wallpaper, Ink, Primary, Secondary, Tertiary, Custom }
+/** How home shows which page it's on. */
+enum class PageDots { Dots, Line, Hidden }
 enum class HourFormat { System, H12, H24 }
 enum class DateStyle { Short, Long, Numeric }
 enum class HomeAlign { Start, Center, End }
@@ -81,6 +83,19 @@ data class Settings(
     /** The clock assembles itself each time home comes back. */
     val clockIntro: Boolean = true,
     val clockTint: ClockTint = ClockTint.Wallpaper,
+    /** The clock's own colour when [clockTint] is Custom, as ARGB. */
+    val clockColor: Int = 0xFFFFFFFF.toInt(),
+    /** The date, alarm and other lines under the clock; null follows the home text. */
+    val dateColor: Int? = null,
+    /** The clock's typeface; null uses the app's. */
+    val clockFont: FontChoice? = null,
+    /** Text straight on the wallpaper (pinned apps, labels, intention); null picks white or dark to suit it. */
+    val homeTextColor: Int? = null,
+    /** A soft shadow under light text on the wallpaper, for reading over busy pictures. */
+    val homeShadow: Boolean = true,
+    /** App and folder labels on home, in sp. */
+    val homeLabelSize: Int = 12,
+    val pageDots: PageDots = PageDots.Dots,
     val hourFormat: HourFormat = HourFormat.System,
     val leadingZero: Boolean = false,
     val showAmPm: Boolean = false,
@@ -103,6 +118,8 @@ data class Settings(
     @Personal val showDock: Boolean = false,
     @Personal val dock: List<String> = emptyList(),
     val dockStyle: DockStyle = DockStyle.Plain,
+    /** The dock's background colour; null uses the theme's. */
+    val dockColor: Int? = null,
     val homeLabels: Boolean = true,
     val lockLayout: Boolean = false,
     val hideStatusBar: Boolean = false,
@@ -126,6 +143,8 @@ data class Settings(
     @Personal val groupAppOrder: Map<String, List<String>> = emptyMap(),
     val drawerTextSize: Int = 24,
     val drawerOpacity: Float = 0.94f,
+    /** The app pages' background colour; null uses the theme's. */
+    val drawerColor: Int? = null,
     val autoKeyboard: Boolean = false,
     val autoLaunch: Boolean = false,
     val searchPosition: SearchPosition = SearchPosition.Bottom,
@@ -134,6 +153,11 @@ data class Settings(
     val iconStyle: IconStyle = IconStyle.Tonal,
     val iconShape: IconShape = IconShape.Squircle,
     val glyphInk: GlyphInk = GlyphInk.Theme,
+    /** Icon backgrounds and symbols for the tonal, surface and glyph styles; null uses the theme's. */
+    val iconBgColor: Int? = null,
+    val iconFgColor: Int? = null,
+    /** Colours used lately in the picker, newest first. */
+    @Personal val recentColors: List<Int> = emptyList(),
     val iconPack: String? = null,
 
     val wallpaperDim: Float = 0.15f,
@@ -219,7 +243,7 @@ fun Settings.sane(): Settings = copy(
     homePages = homePages.coerceIn(1, 64), homeMain = homeMain.coerceAtLeast(0),
     columns = columns.coerceIn(3, 6), customRows = customRows.coerceIn(4, 8), iconSize = iconSize.coerceIn(40, 72),
     drawerTextSize = drawerTextSize.coerceIn(16, 34), drawerOpacity = drawerOpacity.coerceIn(.5f, 1f),
-    wallpaperDim = wallpaperDim.coerceIn(0f, .7f), pauseSeconds = pauseSeconds.coerceIn(3, 20), openNudge = openNudge.coerceIn(0, 30),
+    wallpaperDim = wallpaperDim.coerceIn(0f, .7f), homeLabelSize = homeLabelSize.coerceIn(9, 18), pauseSeconds = pauseSeconds.coerceIn(3, 20), openNudge = openNudge.coerceIn(0, 30),
 )
 
 /**

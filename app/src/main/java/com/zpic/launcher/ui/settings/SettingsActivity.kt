@@ -1,5 +1,6 @@
 package com.zpic.launcher.ui.settings
 
+import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.net.toUri
 import android.Manifest
@@ -734,11 +735,47 @@ private fun Look(s: Settings, up: Up) {
             }
         }
         if (s.palette == Palette.Custom) {
+            // Any colour at all, picked by eye; the two sliders below fine-tune it.
+            val mine = ColorUtils.HSLToColor(floatArrayOf(s.customHue, s.customChroma, .5f))
+            ColorRow("My colour", mine, autoText = null) { c ->
+                if (c != null) { val hsl = FloatArray(3); ColorUtils.colorToHSL(c, hsl); up { it.copy(customHue = hsl[0], customChroma = hsl[1].coerceIn(.05f, 1f)) } }
+            }
             Range("Hue", s.customHue, 0f..360f, format = { "${it.toInt()}" }) { v -> up { it.copy(customHue = v) } }
             Range("Colourfulness", s.customChroma, .05f..1f, format = { "${(it * 100).toInt()}%" }) { v -> up { it.copy(customChroma = v) } }
         }
         if (!s.pureBlack) Choice("Theme", ThemeMode.entries, s.themeMode, onPick = { v -> up { it.copy(themeMode = v) } })
         Toggle("Pure black", "True black everywhere, for OLED screens. Turns dark theme on.", s.pureBlack) { v -> up { it.copy(pureBlack = v) } }
+    }
+    // Every colour on home can be your own; each starts automatic, chosen to suit the wallpaper and theme.
+    Group("Your colours") {
+        ColorRow("Text on the wallpaper", s.homeTextColor, autoText = "Automatic: white or dark to suit the wallpaper") { c -> up { it.copy(homeTextColor = c) } }
+        Toggle("Text shadow", "A soft shadow under light text, for busy wallpapers", s.homeShadow) { v -> up { it.copy(homeShadow = v) } }
+        ColorRow("Clock colour", if (s.clockTint == ClockTint.Custom) s.clockColor else null, autoText = "Wallpaper or theme colour, as set on the Clock page", inUse = s.clockColor) { c ->
+            up { if (c == null) it.copy(clockTint = if (it.clockTint == ClockTint.Custom) ClockTint.Wallpaper else it.clockTint) else it.copy(clockTint = ClockTint.Custom, clockColor = c) }
+        }
+        ColorRow("Date and info lines", s.dateColor, autoText = "Same as the text on the wallpaper") { c -> up { it.copy(dateColor = c) } }
+        ColorRow("Icon background", s.iconBgColor, autoText = "From your theme", hint = "Tonal, surface, two-tone and monogram icons. Full colour icons keep their own") { c -> up { it.copy(iconBgColor = c) } }
+        ColorRow("Icon symbol", s.iconFgColor, autoText = "From your theme", hint = "Every icon style except full colour") { c -> up { it.copy(iconFgColor = c) } }
+        if (s.showDock && s.dockStyle != DockStyle.Plain) ColorRow("Dock background", s.dockColor, autoText = "From your theme", withAlpha = true) { c -> up { it.copy(dockColor = c) } }
+        ColorRow("App pages background", s.drawerColor, autoText = "From your theme", hint = "Text on it adjusts to stay readable") { c -> up { it.copy(drawerColor = c) } }
+        val anyColour = s.homeTextColor != null || s.clockTint == ClockTint.Custom || s.dateColor != null || s.iconBgColor != null || s.iconFgColor != null ||
+            s.dockColor != null || s.drawerColor != null || com.zpic.launcher.data.gridOf(s).any { it.tint != null || it.bg != null }
+        if (anyColour) {
+            var resetting by remember { mutableStateOf(false) }
+            Note("Start fresh", "Every colour above, and every item's own colour on home, back to automatic.") {
+                FilledTonalButton({ resetting = true }) { Text("Reset all colours") }
+            }
+            if (resetting) Confirm("Reset all colours?", "The clock, text, icons, dock, app pages and every item on home go back to their automatic colours.", "Reset", { resetting = false }) {
+                resetting = false
+                up {
+                    it.copy(
+                        homeTextColor = null, dateColor = null, iconBgColor = null, iconFgColor = null, dockColor = null, drawerColor = null,
+                        clockTint = if (it.clockTint == ClockTint.Custom) ClockTint.Wallpaper else it.clockTint,
+                        grid = it.grid?.map { c -> c.copy(tint = null, bg = null) },
+                    )
+                }
+            }
+        }
     }
     Group("Type") { Choice("Typeface", FontChoice.entries, s.font, onPick = { v -> up { it.copy(font = v) } }) }
     Group("Motion and touch") {
@@ -788,7 +825,7 @@ private fun ClockPage(s: Settings, up: Up) {
             Modifier.fillMaxWidth().height(240.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(wall, back))).padding(20.dp),
             Alignment.Center,
         ) {
-            FitBox(Modifier.fillMaxSize(), maxScale = 1f, alignX = alignOf(s.clockAlignment())) { ClockFace(s, if (light) Color.Black else Color.White, replay, s.clockAlignment().horizontal()) }
+            FitBox(Modifier.fillMaxSize(), maxScale = 1f, alignX = alignOf(s.clockAlignment())) { ClockFace(s, s.homeTextColor?.let { Color(it) } ?: if (light) Color.Black else Color.White, replay, s.clockAlignment().horizontal()) }
         }
         if (s.clockIntro) RowSurface(Modifier.clickable { replay++ }) { Text("Replay entrance", color = colors.primary, style = MaterialTheme.typography.titleSmall) }
     }
@@ -808,7 +845,18 @@ private fun ClockPage(s: Settings, up: Up) {
         Choice("Alignment", listOf<HomeAlign?>(null) + HomeAlign.entries, s.clockAlign, {
             when (it) { null -> "Same as pinned apps"; HomeAlign.Start -> "Left"; HomeAlign.Center -> "Centre"; HomeAlign.End -> "Right" }
         }, onPick = { v -> up { it.copy(clockAlign = v) } })
-        Choice("Colour", ClockTint.entries, s.clockTint, { when (it) { ClockTint.Wallpaper -> "Wallpaper colour"; ClockTint.Ink -> "White or black"; else -> "Theme ${it.name.lowercase()}" } }, onPick = { v -> up { it.copy(clockTint = v) } })
+        var pickingClock by remember { mutableStateOf(false) }
+        Choice("Colour", ClockTint.entries, s.clockTint, {
+            when (it) { ClockTint.Wallpaper -> "Wallpaper colour"; ClockTint.Ink -> "White or black"; ClockTint.Custom -> "My own colour"; else -> "Theme ${it.name.lowercase()}" }
+        }, onPick = { v -> if (v == ClockTint.Custom) pickingClock = true else up { it.copy(clockTint = v) } })
+        if (s.clockTint == ClockTint.Custom) ColorRow("Clock colour", s.clockColor, autoText = null) { c -> if (c != null) up { it.copy(clockTint = ClockTint.Custom, clockColor = c) } }
+        if (pickingClock) com.zpic.launcher.ui.ColorPickerSheet("Clock colour", s.clockColor, { pickingClock = false }, autoLabel = null,
+            live = { c -> up { it.copy(clockTint = ClockTint.Custom, clockColor = c) } }) { c ->
+            pickingClock = false
+            if (c != null) up { it.copy(clockTint = ClockTint.Custom, clockColor = c) }
+        }
+        Choice("Typeface", listOf<FontChoice?>(null) + FontChoice.entries, s.clockFont, { it?.name ?: "Same as the app" }, hint = "The Nothing pixel faces keep their own", onPick = { v -> up { it.copy(clockFont = v) } })
+        ColorRow("Date and info lines", s.dateColor, autoText = "Same as the text on the wallpaper") { c -> up { it.copy(dateColor = c) } }
     }
     Group("Time and date") {
         Choice("Hour format", HourFormat.entries, s.hourFormat, { when (it) { HourFormat.System -> "System"; HourFormat.H12 -> "12-hour"; HourFormat.H24 -> "24-hour" } }, onPick = { v -> up { it.copy(hourFormat = v) } })
@@ -868,19 +916,23 @@ private fun HomePage(s: Settings, up: Up) {
         // Also here: it sizes home and dock icons too, and on App pages it only shows when they have icons.
         Range("Icon size", s.iconSize.toFloat(), 40f..72f, 15, { "${it.roundToInt()} dp" }) { v -> up { it.copy(iconSize = v.roundToInt()) } }
         Toggle("App labels", null, s.homeLabels) { v -> up { it.copy(homeLabels = v) } }
+        if (s.homeLabels) Range("Label size", s.homeLabelSize.toFloat(), 9f..18f, 8, { "${it.roundToInt()} sp" }) { v -> up { it.copy(homeLabelSize = v.roundToInt()) } }
         Toggle("Lock layout", "Stops items being moved by accident", s.lockLayout) { v -> up { it.copy(lockLayout = v) } }
         Toggle("Hide status bar", "Swipe down from the edge to see it", s.hideStatusBar) { v -> up { it.copy(hideStatusBar = v) } }
+        Choice("Page indicator", com.zpic.launcher.data.PageDots.entries, s.pageDots, { when (it) { com.zpic.launcher.data.PageDots.Dots -> "Dots"; com.zpic.launcher.data.PageDots.Line -> "Line"; com.zpic.launcher.data.PageDots.Hidden -> "Hidden" } },
+            hint = "Shows with more than one page", onPick = { v -> up { it.copy(pageDots = v) } })
     }
     Group("Dock") {
         var picking by remember { mutableStateOf(false) }
         val allApps by (LocalContext.current.applicationContext as ZpicApp).apps.apps.collectAsState()
-        Toggle("Show dock", if (s.dock.isEmpty()) "Choose apps to turn it on" else "${s.dock.size} apps, on every page", s.showDock && s.dock.isNotEmpty()) { v ->
+        Toggle("Show dock", if (s.dock.isEmpty()) "Choose apps to turn it on" else "${s.dock.size} ${if (s.dock.size == 1) "app" else "apps"}, on every page", s.showDock && s.dock.isNotEmpty()) { v ->
             if (v && s.dock.isEmpty()) picking = true else up { it.copy(showDock = v) }
         }
         Note("Dock apps", "Up to $DOCK_MAX. Icons shrink a little to fit; past about seven the dock scrolls sideways. You can also add or remove an app from its long-press menu.") {
             FilledTonalButton({ picking = true }) { Text(if (s.dock.isEmpty()) "Choose apps" else "Edit apps") }
         }
         if (s.showDock && s.dock.isNotEmpty()) Choice("Background", DockStyle.entries, s.dockStyle, { when (it) { DockStyle.Plain -> "None"; DockStyle.Pill -> "Pill"; DockStyle.Bar -> "Card" } }, onPick = { v -> up { it.copy(dockStyle = v) } })
+        if (s.showDock && s.dock.isNotEmpty() && s.dockStyle != DockStyle.Plain) ColorRow("Dock colour", s.dockColor, autoText = "From your theme", withAlpha = true) { c -> up { it.copy(dockColor = c) } }
         if (picking) DockSheet(allApps, s, { picking = false }) { keys -> up { it.copy(dock = keys, showDock = keys.isNotEmpty()) }; picking = false }
     }
     Group("Intention") {
@@ -937,6 +989,37 @@ private fun <T> List<T>.swapKeys(a: T, b: T) = toMutableList().also {
     if (i >= 0 && j >= 0) { it[i] = b; it[j] = a }
 }
 
+/**
+ * A colour setting: its swatch, and the picker on a tap. [autoText] names what null means (and offers it in the
+ * picker); without it the setting always has a colour.
+ */
+@Composable
+private fun ColorRow(title: String, color: Int?, autoText: String?, hint: String? = null, withAlpha: Boolean = false, inUse: Int? = null, onPick: (Int?) -> Unit) {
+    val haptics = LocalHaptics.current
+    val scheme = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(false) }
+    RowSurface(Modifier.clickable { haptics?.tick(); open = true }, key = title) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TwoLine(title, listOfNotNull(if (color == null) autoText else colourName(color), hint).joinToString(". "), Modifier.weight(1f))
+            Spacer(Modifier.width(16.dp))
+            // Automatic shows as a soft rainbow; a colour of your own as itself.
+            Box(
+                Modifier.size(40.dp).clip(CircleShape)
+                    .background(if (color == null) androidx.compose.ui.graphics.Brush.sweepGradient(listOf(Color(0xFFEF9A9A), Color(0xFFFFE082), Color(0xFFA5D6A7), Color(0xFF90CAF9), Color(0xFFCE93D8), Color(0xFFEF9A9A))) else androidx.compose.ui.graphics.SolidColor(Color(color)))
+                    .border(1.dp, scheme.outlineVariant, CircleShape),
+            )
+        }
+    }
+    if (open) com.zpic.launcher.ui.ColorPickerSheet(title, color, { open = false }, autoLabel = autoText?.let { "Automatic" }, withAlpha = withAlpha, inUse = inUse, live = { c -> onPick(c) }) { c -> open = false; onPick(c) }
+}
+
+/** A colour as people read it: its code, and how see-through it is when it is. */
+private fun colourName(argb: Int): String {
+    val a = argb ushr 24
+    val hex = "#%06X".format(argb and 0xFFFFFF)
+    return if (a == 0xFF) hex else "$hex, ${100 - a * 100 / 255}% see-through"
+}
+
 /** Asks before something that can't be taken back. */
 @Composable
 private fun Confirm(title: String, text: String, action: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
@@ -979,6 +1062,7 @@ private fun AppsPage(s: Settings, up: Up) {
             Range("Icon size", s.iconSize.toFloat(), 40f..72f, 15, { "${it.roundToInt()} dp" }) { v -> up { it.copy(iconSize = v.roundToInt()) } }
             Toggle("Labels", null, s.showLabels) { v -> up { it.copy(showLabels = v) } }
         }
+        ColorRow("Background colour", s.drawerColor, autoText = "From your theme", hint = "Text on it adjusts to stay readable") { c -> up { it.copy(drawerColor = c) } }
         Range("Background opacity", s.drawerOpacity, .5f..1f, format = { "${(it * 100).toInt()}%" }) { v -> up { it.copy(drawerOpacity = v) } }
     }
     Group("Recent") {
@@ -1002,7 +1086,7 @@ private fun AppsPage(s: Settings, up: Up) {
 private fun IconsPage(s: Settings, up: Up) {
     val app = LocalContext.current.applicationContext as ZpicApp
     val apps by app.apps.apps.collectAsState()
-    val colors = rememberIconColors(MaterialTheme.colorScheme.onSurface, s.glyphInk)
+    val colors = rememberIconColors(MaterialTheme.colorScheme.onSurface, s.glyphInk, bg = s.iconBgColor, fg = s.iconFgColor)
     Group {
         RowSurface {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -1023,6 +1107,10 @@ private fun IconsPage(s: Settings, up: Up) {
         }, hint = null, onPick = { v -> up { it.copy(iconStyle = v) } })
         if (s.iconStyle == IconStyle.Ghost) Choice("Glyph colour", GlyphInk.entries, s.glyphInk, { if (it == GlyphInk.Theme) "Match theme" else "White" }, onPick = { v -> up { it.copy(glyphInk = v) } })
         Choice("Shape", IconShape.entries, s.iconShape, onPick = { v -> up { it.copy(iconShape = v) } })
+        if (s.iconStyle != IconStyle.System) {
+            ColorRow("Background colour", s.iconBgColor, autoText = "From your theme") { c -> up { it.copy(iconBgColor = c) } }
+            ColorRow("Symbol colour", s.iconFgColor, autoText = "From your theme") { c -> up { it.copy(iconFgColor = c) } }
+        }
     }
     val packs = remember { app.icons.installedPacks() }
     Group("Icon pack") {

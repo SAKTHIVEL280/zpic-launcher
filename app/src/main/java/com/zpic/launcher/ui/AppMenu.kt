@@ -109,7 +109,7 @@ fun AppMenu(app: AppEntry, settings: Settings, repo: SettingsRepo, onPlace: ((Ap
     }
     val shortcutList by produceState(emptyList<ShortcutInfo>(), app) { value = withContext(Dispatchers.IO) { shortcuts(context, app) } }
     val done = onDismiss
-    val colors = rememberIconColors(MaterialTheme.colorScheme.onSurface, settings.glyphInk)
+    val colors = rememberIconColors(MaterialTheme.colorScheme.onSurface, settings.glyphInk, bg = settings.iconBgColor, fg = settings.iconFgColor)
     val engine = (context.applicationContext as ZpicApp).icons
     val scope = rememberCoroutineScope()
     val look = settings.iconOverrides[app.key] ?: IconOverride.Auto

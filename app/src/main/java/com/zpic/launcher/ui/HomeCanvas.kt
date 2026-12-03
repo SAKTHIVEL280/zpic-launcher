@@ -1,5 +1,7 @@
 package com.zpic.launcher.ui
 
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.foundation.layout.fillMaxHeight
 import com.zpic.launcher.data.isFree
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -396,13 +398,13 @@ internal fun CountBadge(count: Int, modifier: Modifier = Modifier) {
 
 /** Apps with something waiting, in one quiet pill. A wide cell lays them out in a row. */
 @Composable
-private fun NotificationShelf(waiting: List<Pair<AppEntry, WaitingApp>>, s: Settings, colors: IconColors, horizontal: Boolean, onLaunch: Launch) {
+private fun NotificationShelf(waiting: List<Pair<AppEntry, WaitingApp>>, s: Settings, colors: IconColors, horizontal: Boolean, onLaunch: Launch, fill: Int? = null) {
     val scheme = MaterialTheme.colorScheme
     val editing = LocalHomeEditing.current
     val peek = LocalShelfPeek.current
     if (waiting.isEmpty() && !editing) return
     val ordered = if (s.shelfNewestFirst) waiting else waiting.reversed()
-    val pill = Modifier.clip(RoundedCornerShape(28.dp)).background(scheme.surfaceContainerHigh.copy(alpha = .86f)).padding(8.dp)
+    val pill = Modifier.clip(RoundedCornerShape(28.dp)).background(fill?.let { Color(it) } ?: scheme.surfaceContainerHigh.copy(alpha = .86f)).padding(8.dp)
     val content: @Composable () -> Unit = {
         if (waiting.isEmpty()) Text("Shelf", color = scheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(6.dp))
         ordered.take(if (horizontal) 6 else 5).forEach { (app, w) ->
@@ -480,14 +482,14 @@ private fun FolderTile(cell: HomeCell, apps: List<AppEntry>, s: Settings, ink: C
         Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, enabled = !editing, onClick = onOpen),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        Box(Modifier.size(icon.dp).clip(RoundedCornerShape(icon.dp * .3f)).background(scheme.surfaceContainerHigh.copy(alpha = .86f)), Alignment.Center) {
+        Box(Modifier.size(icon.dp).clip(RoundedCornerShape(icon.dp * .3f)).background(cell.bg?.let { Color(it) } ?: scheme.surfaceContainerHigh.copy(alpha = .86f)), Alignment.Center) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 inside.chunked(2).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { row.forEach { AppIcon(it, s, mini, colors) } }
                 }
             }
         }
-        if (s.homeLabels) Text(cell.title, Modifier.padding(top = 4.dp), style = inkStyle(ink).copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (s.homeLabels) Text(cell.title, Modifier.padding(top = 4.dp), style = inkStyle(ink).copy(fontSize = s.homeLabelSize.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -503,15 +505,19 @@ private fun CellContent(
             // A wide cell reads better on one line, so the clock reflows instead of floating in space.
             // The clock re-lays itself out for its frame: stacked in a tall one, on one line in a wide one, so
             // stretching either edge makes the digits bigger instead of leaving empty space beside them.
-            val wide = box.width > box.height * 1.4f
-            val tall = box.height > box.width * 1.1f
+            // Only the default designs switch (an Outline or Bold hour stays what was chosen), and only when the frame
+            // clearly suits the other: a stacked clock in a wide strip, an inline one in a tall column.
+            val plain = s.clockDesign() == clockDesigns[s.clock]?.firstOrNull()
+            val wide = box.width > box.height * 2f
+            val tall = box.height > box.width * 1.5f
             val face = when {
-                wide && s.clock == ClockStyle.Stacked -> s.copy(clock = ClockStyle.Inline)
-                tall && s.clock == ClockStyle.Inline -> s.copy(clock = ClockStyle.Stacked)
-                wide && s.clock == ClockStyle.Analog -> s.copy(showDate = false, showAlarm = false, showBattery = false)
+                wide && plain && s.clock == ClockStyle.Stacked -> s.copy(clock = ClockStyle.Inline)
+                tall && plain && s.clock == ClockStyle.Inline -> s.copy(clock = ClockStyle.Stacked)
+                box.width > box.height * 1.4f && s.clock == ClockStyle.Analog -> s.copy(showDate = false, showAlarm = false, showBattery = false)
                 else -> s
             }
-            FitBox(alignX = alignOf(s.clockAlignment()), onNatural = onNatural) { ClockFace(face, ink, resumeTick, s.clockAlignment().horizontal()) }
+            // The small clock stays small: grown six times, its date line ended up as big as the time.
+            FitBox(maxScale = if (s.clock == ClockStyle.Small) 2.2f else 6f, alignX = alignOf(s.clockAlignment()), onNatural = onNatural) { ClockFace(face, ink, resumeTick, s.clockAlignment().horizontal()) }
         }
         HomeKind.Intention -> if (s.intention.isNotBlank()) FitBox(maxScale = 2f, alignX = alignOf(s.align), wrap = true) { Intention(s, ink) }
         else if (editing) Text("Today's intention. Tap Edit to write it", color = ink.copy(alpha = .7f), fontSize = 13.sp)
@@ -526,7 +532,7 @@ private fun CellContent(
             // A wide cell gets a row; the alignment runs along whichever way the shelf grows.
             val horizontal = box.width > box.height
             val along = alignOf(s.shelfAlign)
-            FitBox(maxScale = 2f, alignX = if (horizontal) along else .5f, alignY = if (horizontal) .5f else along) { NotificationShelf(waiting, s, colors, horizontal, onLaunch) }
+            FitBox(maxScale = 2f, alignX = if (horizontal) along else .5f, alignY = if (horizontal) .5f else along) { NotificationShelf(waiting, s, colors, horizontal, onLaunch, cell.bg) }
         }
     }
 }
@@ -662,14 +668,17 @@ private fun ContextPill(actions: List<Triple<ImageVector, String, () -> Unit>>) 
     // Scrolls sideways when the actions don't fit, so the last one (Remove) is never squeezed out.
     Surface(Modifier.padding(horizontal = 8.dp), shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest, shadowElevation = 8.dp) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            val compact = actions.size >= 4
             actions.forEach { (icon, label, run) ->
                 Row(
-                    Modifier.clip(CircleShape).clickable { haptics?.tick(); run() }.padding(horizontal = 12.dp, vertical = 10.dp),
+                    Modifier.clip(CircleShape).clickable(onClickLabel = label) { haptics?.tick(); run() }.padding(horizontal = if (compact) 11.dp else 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.size(6.dp))
-                    CappedText { Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1) }
+                    Icon(icon, label.takeIf { compact }, Modifier.size(if (compact) 20.dp else 18.dp), tint = MaterialTheme.colorScheme.onSurface)
+                    if (!compact) {
+                        Spacer(Modifier.size(6.dp))
+                        CappedText { Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1) }
+                    }
                 }
             }
         }
@@ -773,19 +782,20 @@ private fun PageCanvas(
             ) {
                 // Text-like items get a little inset, so they never touch the page edge or sit under the resize handles.
                 val inset = cell.kind in setOf(HomeKind.Clock, HomeKind.Pins, HomeKind.Intention, HomeKind.Shelf)
-                val pad = if (inset) DpSize(10.dp, 6.dp) else DpSize(0.dp, 0.dp)
+                val pad = if (inset) DpSize(10.dp, 6.dp) else if (cell.kind.isBuiltInWidget) DpSize(4.dp, 4.dp) else DpSize(0.dp, 0.dp)
                 // Text sitting straight on the wallpaper takes its colour from the wallpaper right behind it, and a
                 // soft shade when even the better colour isn't readable enough there (busy or mid-tone areas).
                 // Items with nothing to show yet (no pinned apps, no intention) get no shade either.
                 val empty = (cell.kind == HomeKind.Pins && s.favorites.isEmpty()) || (cell.kind == HomeKind.Intention && s.intention.isBlank())
                 val onWallpaper = !empty && (cell.kind in setOf(HomeKind.Clock, HomeKind.Pins, HomeKind.Intention) || (cell.kind.isBuiltInWidget && cell.currentLook() == WidgetLook.Clear))
                 val region = if (onWallpaper) LocalInkAt.current(Rect(at.x.toFloat(), at.y.toFloat(), at.x + cell.spanX * cwPx, at.y + cell.spanY * chPx)) else null
-                val itemInk = region?.ink ?: ink
+                // An item's own text colour, when it has one, wins over the colour picked for the wallpaper behind it.
+                val itemInk = cell.tint?.let { Color(it) } ?: s.homeTextColor?.let { Color(it) } ?: region?.ink ?: ink
                 val protectState = animateFloatAsState(region?.protect ?: 0f, motion.effects(), label = "protect")
                 Canvas(Modifier.matchParentSize()) {
                     val protect = protectState.value
                     if (protect <= .02f) return@Canvas
-                    val shade = if (itemInk == Color.White) Color.Black else Color.White
+                    val shade = if (itemInk.luminance() > .5f) Color.Black else Color.White
                     val a = .42f * protect
                     val area = this.size
                     scale(area.width / area.height.coerceAtLeast(1f), 1f) {
@@ -1042,6 +1052,8 @@ fun HomePages(
     LaunchedEffect(home) { if (home > 0) { folder = null; peeking = null; addSheet = false; dockSheet = false; renaming = null; styling = null } }
     var deleting by remember { mutableStateOf<Int?>(null) }
     var quick by remember { mutableStateOf<HomeKind?>(null) }
+    var colouring by remember { mutableStateOf<HomeCell?>(null) }
+    var clockColouring by remember { mutableStateOf(false) }
     // Done on an empty page goes back to the main one, rather than leave home showing nothing.
     LaunchedEffect(editor.editing) {
         if (!editor.editing && items.none { it.page == pager.currentPage } && pager.currentPage != s.homeMain) {
@@ -1120,7 +1132,7 @@ fun HomePages(
         buildList<Triple<ImageVector, String, () -> Unit>> {
             when (c.kind) {
                 // Changed in a sheet over home, like Zpic's widgets, so arranging carries on where it was.
-                HomeKind.Clock -> add(Triple(Icons.Outlined.Tune, "Style") { quick = HomeKind.Clock })
+                HomeKind.Clock -> { add(Triple(Icons.Outlined.Tune, "Style") { quick = HomeKind.Clock }); add(Triple(Icons.Outlined.Palette, "Colour") { clockColouring = true }) }
                 HomeKind.Pins -> add(Triple(Icons.Outlined.Edit, "Edit") { quick = HomeKind.Pins })
                 HomeKind.Intention -> add(Triple(Icons.Outlined.Edit, "Edit") { quick = HomeKind.Intention })
                 HomeKind.Shelf -> add(Triple(Icons.Outlined.Tune, "Options") { quick = HomeKind.Shelf })
@@ -1150,6 +1162,10 @@ fun HomePages(
                     // Still offered when something is beside it, saying why it can't, rather than silently missing.
                     else add(Triple(Icons.Outlined.SwapHoriz, "Full width") { SystemActions.toast(context, "Something is beside it on this row. Move that first.") })
                 }
+            }
+            // Its own colours: the label or text for apps, folders, the pinned list, intention and shelf, and a folder's tile.
+            if (c.kind in setOf(HomeKind.App, HomeKind.Folder, HomeKind.Pins, HomeKind.Intention, HomeKind.Shelf)) {
+                add(Triple(Icons.Outlined.Palette, "Colour") { colouring = c })
             }
             if (!s.lockLayout) add(Triple(Icons.Outlined.Delete, "Remove") { arrangement.remove(c.id); editor.selected = null })
         }
@@ -1264,12 +1280,21 @@ fun HomePages(
                     }
                 }
             }
-            if (pages > 1) Row(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp).graphicsLayer { alpha = if (editor.editing) 0f else 1f }, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (pages > 1 && s.pageDots == com.zpic.launcher.data.PageDots.Dots) Row(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp).graphicsLayer { alpha = if (editor.editing) 0f else 1f }, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 repeat(pages) { i ->
                     val on = pager.currentPage == i
                     val w by animateFloatAsState(if (on) 18f else 6f, motion.settle(), label = "pip")
                     Spacer(Modifier.size(w.dp, 6.dp).clip(CircleShape).background(ink.copy(alpha = if (on) .95f else .45f)))
                 }
+            }
+            // A thin track with a sliding segment, following the swipe as it happens.
+            if (pages > 1 && s.pageDots == com.zpic.launcher.data.PageDots.Line) Box(
+                Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp).size(width = 96.dp, height = 3.dp).clip(CircleShape).background(ink.copy(alpha = .25f))
+                    .graphicsLayer { alpha = if (editor.editing) 0f else 1f },
+            ) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(1f / pages).graphicsLayer {
+                    translationX = (pager.currentPage + pager.currentPageOffsetFraction) * size.width
+                }.clip(CircleShape).background(ink.copy(alpha = .95f)))
             }
             if (s.showDock) Dock(apps, s, iconColors, onLaunch, onMenu, editor.editing)
         }
@@ -1375,6 +1400,19 @@ fun HomePages(
             }
         }
         renaming?.let { c -> RenameDialog(c.title, { renaming = null }) { t -> arrangement.rename(c.id, t); renaming = null } }
+        if (clockColouring) ColorPickerSheet(
+            "Clock colour", s.clockColor.takeIf { s.clockTint == com.zpic.launcher.data.ClockTint.Custom }, { clockColouring = false },
+            autoLabel = "Wallpaper colour", inUse = s.clockColor,
+            live = { c -> repo.update { it.copy(clockTint = com.zpic.launcher.data.ClockTint.Custom, clockColor = c) } },
+        ) { c ->
+            clockColouring = false
+            repo.update { if (c == null) it.copy(clockTint = com.zpic.launcher.data.ClockTint.Wallpaper) else it.copy(clockTint = com.zpic.launcher.data.ClockTint.Custom, clockColor = c) }
+        }
+        colouring?.let { c ->
+            val live = items.firstOrNull { it.id == c.id }
+            if (live == null) colouring = null
+            else ItemColorSheet(live, { colouring = null }) { n -> arrangement.replace(n) }
+        }
         quick?.let { k ->
             QuickSheet(k, apps, s, onMore = {
                 quick = null; editor.close()
@@ -1439,12 +1477,27 @@ private fun QuickSheet(kind: HomeKind, apps: List<AppEntry>, s: Settings, onMore
             when (kind) {
                 HomeKind.Clock -> {
                     heading("Clock")
+                    section("Colour")
+                    var picking by remember { mutableStateOf(false) }
+                    val tints = listOf(
+                        com.zpic.launcher.data.ClockTint.Wallpaper to "Wallpaper colour", com.zpic.launcher.data.ClockTint.Ink to "White or black",
+                        com.zpic.launcher.data.ClockTint.Primary to "Theme primary", com.zpic.launcher.data.ClockTint.Secondary to "Theme secondary",
+                        com.zpic.launcher.data.ClockTint.Tertiary to "Theme tertiary",
+                    )
+                    tints.forEach { (t, name) -> PickRow(name, s.clockTint == t) { repo.update { it.copy(clockTint = t) } } }
+                    PickRow(if (s.clockTint == com.zpic.launcher.data.ClockTint.Custom) "My own colour: ${hexOf(s.clockColor)}" else "My own colour", s.clockTint == com.zpic.launcher.data.ClockTint.Custom) { picking = true }
+                    if (picking) ColorPickerSheet("Clock colour", s.clockColor, { picking = false }, autoLabel = null, live = { c -> repo.update { it.copy(clockTint = com.zpic.launcher.data.ClockTint.Custom, clockColor = c) } }) { c ->
+                        picking = false
+                        if (c != null) repo.update { it.copy(clockTint = com.zpic.launcher.data.ClockTint.Custom, clockColor = c) }
+                    }
+                    section("Style")
                     com.zpic.launcher.data.ClockStyle.entries.forEach { c -> PickRow(clockName(c), s.clock == c) { repo.update { it.copy(clock = c) } } }
                     val designs = clockDesigns[s.clock].orEmpty()
                     if (designs.size > 1) {
                         section("Design")
                         designs.forEach { d -> PickRow(d, s.clockDesign() == d) { repo.update { it.copy(clockVariants = it.clockVariants + (it.clock.name to d)) } } }
                     }
+
                 }
                 HomeKind.Intention -> {
                     heading("Today's intention")
@@ -1478,6 +1531,37 @@ private fun QuickSheet(kind: HomeKind, apps: List<AppEntry>, s: Settings, onMore
             }
             TextButton(onMore, Modifier.padding(top = 8.dp)) { Text("More settings") }
         }
+    }
+}
+
+/** One home item's own colours: its text, and for a folder its tile. Each can go back to automatic. */
+@Composable
+private fun ItemColorSheet(cell: HomeCell, onDismiss: () -> Unit, onChange: (HomeCell) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    var picking by remember { mutableStateOf<String?>(null) }
+    val what = when (cell.kind) { HomeKind.App -> "App label"; HomeKind.Folder -> "Folder"; HomeKind.Pins -> "Pinned apps"; HomeKind.Intention -> "Intention"; else -> "Shelf" }
+    androidx.compose.material3.ModalBottomSheet(onDismiss, sheetState = rememberFullSheetState()) {
+        Column(Modifier.navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("$what colours", Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.headlineSmall)
+            @Composable fun row(label: String, color: Int?, key: String) = Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { picking = key }.padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(32.dp).clip(CircleShape).background(color?.let { Color(it) } ?: scheme.surfaceVariant).border(1.dp, scheme.outline, CircleShape))
+                Column(Modifier.padding(start = 16.dp)) {
+                    Text(label, style = MaterialTheme.typography.bodyLarge)
+                    Text(color?.let { hexOf(it) } ?: "Automatic", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
+            }
+            if (cell.kind != HomeKind.Shelf) row(if (cell.kind == HomeKind.App || cell.kind == HomeKind.Folder) "Label" else "Text", cell.tint, "tint")
+            if (cell.kind == HomeKind.Folder) row("Tile", cell.bg, "bg")
+            if (cell.kind == HomeKind.Shelf) row("Background", cell.bg, "bg")
+            Text("All of home's text can change colour at once under Settings, Look and feel, Your colours.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        }
+    }
+    when (picking) {
+        "tint" -> ColorPickerSheet("${if (cell.kind == HomeKind.App || cell.kind == HomeKind.Folder) "Label" else "Text"} colour", cell.tint, { picking = null }, live = { c -> onChange(cell.copy(tint = c)) }) { c -> picking = null; onChange(cell.copy(tint = c)) }
+        "bg" -> ColorPickerSheet(if (cell.kind == HomeKind.Shelf) "Shelf colour" else "Tile colour", cell.bg, { picking = null }, withAlpha = true, live = { c -> onChange(cell.copy(bg = c)) }) { c -> picking = null; onChange(cell.copy(bg = c)) }
     }
 }
 
@@ -1524,8 +1608,8 @@ private fun Dock(
     if (docked.isEmpty()) return
     val background = when (s.dockStyle) {
         DockStyle.Plain -> Modifier
-        DockStyle.Pill -> Modifier.clip(RoundedCornerShape(percent = 50)).background(scheme.surfaceContainerHigh.copy(alpha = .72f)).padding(vertical = 10.dp)
-        DockStyle.Bar -> Modifier.clip(RoundedCornerShape(28.dp)).background(scheme.surfaceContainerHigh.copy(alpha = .86f)).padding(vertical = 14.dp)
+        DockStyle.Pill -> Modifier.clip(RoundedCornerShape(percent = 50)).background(s.dockColor?.let { Color(it) } ?: scheme.surfaceContainerHigh.copy(alpha = .72f)).padding(vertical = 10.dp)
+        DockStyle.Bar -> Modifier.clip(RoundedCornerShape(28.dp)).background(s.dockColor?.let { Color(it) } ?: scheme.surfaceContainerHigh.copy(alpha = .86f)).padding(vertical = 14.dp)
     }
     // While arranging, the toolbar sits where the dock is, so the dock keeps its space (the page mustn't
     // resize) but steps aside. It's edited from the toolbar's Dock button instead.

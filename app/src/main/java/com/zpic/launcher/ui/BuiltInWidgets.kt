@@ -200,7 +200,17 @@ fun HomeCell.currentLook() = lookOf(defaultLook())
 /** Text and control colours that work on a given background. */
 data class LookColors(val content: Color, val muted: Color, val onContent: Color)
 
-fun lookColors(look: WidgetLook, ink: Color, scheme: ColorScheme): LookColors = when (look) {
+/** A widget's own text and background colours, when it has them; read where each widget draws itself. */
+data class WidgetPaint(val tint: Color? = null, val bg: Color? = null)
+internal val LocalWidgetPaint = staticCompositionLocalOf { WidgetPaint() }
+
+fun lookColors(look: WidgetLook, ink: Color, scheme: ColorScheme, paint: WidgetPaint = WidgetPaint()): LookColors =
+    paint.tint?.let { t -> LookColors(t, t.copy(alpha = .72f), if (t.luminanceSimple() > .5f) Color.Black else Color.White) }
+        // A background of your own with automatic text: dark text on a light colour, white on a dark one.
+        ?: paint.bg?.let { b -> val t = if (b.luminanceSimple() > .55f) Color(0xFF1A1B20) else Color.White; LookColors(t, t.copy(alpha = .72f), if (t == Color.White) Color.Black else Color.White) }
+        ?: lookColorsOf(look, ink, scheme)
+
+private fun lookColorsOf(look: WidgetLook, ink: Color, scheme: ColorScheme): LookColors = when (look) {
     WidgetLook.Glass -> LookColors(Color.White, Color.White.copy(alpha = .72f), Color.Black)
     WidgetLook.Solid -> LookColors(scheme.onSurface, scheme.onSurfaceVariant, scheme.surface)
     WidgetLook.Clear -> LookColors(ink, ink.copy(alpha = .72f), if (ink.luminanceSimple() > .5f) Color.Black else Color.White)
@@ -210,7 +220,10 @@ fun lookColors(look: WidgetLook, ink: Color, scheme: ColorScheme): LookColors = 
 private fun Color.luminanceSimple() = .2126f * red + .7152f * green + .0722f * blue
 
 /** Translucent is a smoky glass that keeps white text readable on any wallpaper, light or dark. */
-fun Modifier.lookSurface(look: WidgetLook, shape: Shape, scheme: ColorScheme): Modifier = when (look) {
+fun Modifier.lookSurface(look: WidgetLook, shape: Shape, scheme: ColorScheme, paint: WidgetPaint = WidgetPaint()): Modifier =
+    if (paint.bg != null) clip(shape).background(paint.bg) else lookSurfaceOf(look, shape, scheme)
+
+private fun Modifier.lookSurfaceOf(look: WidgetLook, shape: Shape, scheme: ColorScheme): Modifier = when (look) {
     WidgetLook.Glass -> clip(shape).background(Color.Black.copy(alpha = .28f)).border(1.dp, Color.White.copy(alpha = .16f), shape)
     WidgetLook.Solid -> clip(shape).background(scheme.surfaceContainerHigh)
     WidgetLook.Clear -> this
@@ -232,7 +245,8 @@ fun BuiltInWidget(cell: HomeCell, box: DpSize, ink: Color, s: Settings, preview:
         if (resumeTick > 0 && !preview && level != com.zpic.launcher.data.MotionLevel.Reduced) { intro.snapTo(0f); intro.animateTo(1f, tween(800, easing = LinearOutSlowInEasing)) }
     }
     val at = remember { { intro.value } }
-    CompositionLocalProvider(LocalWidgetIntro provides at) {
+    val paint = remember(cell.tint, cell.bg) { WidgetPaint(cell.tint?.let { Color(it) }, cell.bg?.let { Color(it) }) }
+    CompositionLocalProvider(LocalWidgetIntro provides at, LocalWidgetPaint provides paint) {
         Box(Modifier.graphicsLayer {
             val t = FastOutSlowInEasing.transform(intro.value)
             alpha = (t * 1.4f).coerceAtMost(1f)
@@ -434,7 +448,7 @@ fun MusicWidget(cell: HomeCell, box: DpSize, ink: Color, s: Settings, preview: B
     )
     val scheme = MaterialTheme.colorScheme
     val look = cell.currentLook()
-    val colors = lookColors(look, ink, scheme)
+    val colors = lookColors(look, ink, scheme, LocalWidgetPaint.current)
     when (cell.musicStyle()) {
         MusicStyle.Disc -> DiscPlayer(ui, actions, look, colors, enabled)
         MusicStyle.Card -> CardPlayer(ui, actions, look, colors, enabled)
@@ -522,14 +536,14 @@ private fun Disc(ui: MusicUi, onClick: () -> Unit, enabled: Boolean, modifier: M
                 Box(Modifier.align(Alignment.TopCenter).padding(top = 6.dp).size(5.dp).clip(CircleShape).background(scheme.onPrimary.copy(alpha = .8f)))
             }
         }
-        Box(Modifier.fillMaxSize(.06f).clip(CircleShape).background(Color.Black.copy(alpha = .7f)))
+        if (ui.art != null) Box(Modifier.fillMaxSize(.06f).clip(CircleShape).background(Color.Black.copy(alpha = .7f)))
     }
 }
 
 @Composable
 private fun DiscPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, colors: LookColors, enabled: Boolean) {
     val scheme = MaterialTheme.colorScheme
-    BoxWithConstraints(Modifier.fillMaxSize().lookSurface(look, RoundedCornerShape(28.dp), scheme).padding(12.dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize().lookSurface(look, RoundedCornerShape(28.dp), scheme, LocalWidgetPaint.current).padding(12.dp)) {
         val mw = maxWidth; val mh = maxHeight
         val wide = maxWidth > maxHeight * 1.25f
         if (wide) Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
@@ -554,7 +568,10 @@ private fun CardPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, col
     val shape = RoundedCornerShape(28.dp)
     val art = ui.art
     // Over album art the text is always white on a shade; without art the chosen background applies.
-    val c = if (art != null || look != WidgetLook.Clear) LookColors(Color.White, Color.White.copy(alpha = .78f), Color.Black) else colors
+    val paint = LocalWidgetPaint.current
+    // Over album art (or the cover made from the theme) text is white on a shade, unless you chose its colour.
+    val c = if (paint.tint != null || (art == null && paint.bg != null)) colors
+    else if (art != null || look != WidgetLook.Clear) LookColors(Color.White, Color.White.copy(alpha = .78f), Color.Black) else colors
     BoxWithConstraints(Modifier.fillMaxSize().then(if (look != WidgetLook.Clear) Modifier.clip(shape) else Modifier).tap(enabled, actions.open)) {
         // Narrow cards keep the title and just the play button; skip buttons need room to be worth it.
         val roomy = maxWidth >= 240.dp
@@ -563,7 +580,7 @@ private fun CardPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, col
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .45f to Color.Black.copy(alpha = .1f), 1f to Color.Black.copy(alpha = .72f))))
         } else if (look != WidgetLook.Clear) {
             // No cover: a soft cover made from the theme colours, so the card still reads as album art.
-            Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(scheme.primary, scheme.tertiary, scheme.secondaryContainer))))
+            Box(Modifier.fillMaxSize().background(paint.bg?.let { androidx.compose.ui.graphics.SolidColor(it) } ?: Brush.linearGradient(listOf(scheme.primary, scheme.tertiary, scheme.secondaryContainer))))
             Icon(Icons.Outlined.MusicNote, null, Modifier.align(Alignment.Center).fillMaxSize(.42f), tint = Color.White.copy(alpha = .22f))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .5f to Color.Transparent, 1f to Color.Black.copy(alpha = .55f))))
         }
@@ -587,7 +604,7 @@ private fun BarPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, colo
         // The controls keep a bar's proportions, but the card fills the cell, leaving no empty band around it.
         val h = min(maxHeight, 72.dp)
         Row(
-            Modifier.fillMaxSize().lookSurface(look, RoundedCornerShape(h / 2), scheme).padding(horizontal = h * .14f),
+            Modifier.fillMaxSize().lookSurface(look, RoundedCornerShape(h / 2), scheme, LocalWidgetPaint.current).padding(horizontal = h * .14f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(h * .7f).clip(CircleShape).background(scheme.primary).tap(enabled, actions.open), Alignment.Center) {
@@ -605,7 +622,7 @@ private fun MinimalPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, 
     val scheme = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Row(
-            Modifier.lookSurface(look, RoundedCornerShape(50), scheme).padding(horizontal = 14.dp, vertical = 8.dp),
+            Modifier.lookSurface(look, RoundedCornerShape(50), scheme, LocalWidgetPaint.current).padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -672,10 +689,16 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
     val scheme = MaterialTheme.colorScheme
     val (level, charging) = rememberBattery()
     val look = cell.currentLook()
-    val colors = lookColors(look, ink, scheme)
+    val colors = lookColors(look, ink, scheme, LocalWidgetPaint.current)
     val low = level in 0..15 && !charging
     // Level changes glide, low battery fades to red, and on the entrance the fill sweeps up from empty.
-    val fill = animateFloatAsState(level.coerceAtLeast(0) / 100f, tween(900, easing = FastOutSlowInEasing), label = "fill")
+    // The first level read is taken as it is; later changes glide. Gliding from empty too, under the entrance's own
+    // sweep, left the ring far behind its number.
+    val fill = remember { Animatable(-1f) }
+    LaunchedEffect(level) {
+        val to = level.coerceAtLeast(0) / 100f
+        if (fill.value < 0f || level < 0) fill.snapTo(to) else fill.animateTo(to, tween(900, easing = FastOutSlowInEasing))
+    }
     val bar by animateColorAsState(if (low) Color(0xFFFF6B5E) else colors.content, tween(600), label = "low")
     val intro = LocalWidgetIntro.current
     // The number climbs with the sweep; read here only while the entrance runs.
@@ -683,7 +706,7 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
     val pct = if (level < 0) "–" else "$shown%"
     val glow = rememberInfiniteTransition(label = "charge")
     val pulse by glow.animateFloat(.2f, .55f, infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
-    fun swept() = fill.value * FastOutSlowInEasing.transform(intro().coerceIn(0f, 1f))
+    fun swept() = fill.value.coerceAtLeast(0f) * FastOutSlowInEasing.transform(intro().coerceIn(0f, 1f))
     // The bar is a slim card centred in its space; the ring and number fill theirs.
     val slim = cell.batteryStyle() == BatteryStyle.Bar
     // The ring's panel is square around the ring, so a narrow cell gives a smaller ring rather than a tall pill.
@@ -691,7 +714,7 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     val square = min(maxWidth, maxHeight)
     BoxWithConstraints(
-        (if (ring) Modifier.size(square) else Modifier.fillMaxSize()).then(if (slim) Modifier else Modifier.lookSurface(look, RoundedCornerShape(28.dp), scheme)).padding(if (slim) 0.dp else 14.dp),
+        (if (ring) Modifier.size(square) else Modifier.fillMaxSize()).then(if (slim) Modifier else Modifier.lookSurface(look, RoundedCornerShape(28.dp), scheme, LocalWidgetPaint.current)).padding(if (slim) 0.dp else 14.dp),
         contentAlignment = Alignment.Center,
     ) {
         val mw = maxWidth; val mh = maxHeight
@@ -713,7 +736,7 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
                 }
             }
             // The card fills its whole cell, so no empty band is left above or below it.
-            BatteryStyle.Bar -> Column(Modifier.fillMaxSize().lookSurface(look, RoundedCornerShape(24.dp), scheme).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
+            BatteryStyle.Bar -> Column(Modifier.fillMaxSize().lookSurface(look, RoundedCornerShape(24.dp), scheme, LocalWidgetPaint.current).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (charging) "Charging" else "Battery", Modifier.weight(1f), color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (charging) Icon(Icons.Outlined.Bolt, null, Modifier.size(18.dp), tint = colors.content)
@@ -723,7 +746,7 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
                 Canvas(Modifier.fillMaxWidth().height(14.dp)) {
                     val r = CornerRadius(size.height / 2)
                     drawRoundRect(colors.content.copy(alpha = .18f), cornerRadius = r)
-                    val w = (size.width * swept()).coerceAtLeast(if (fill.value > 0f) size.height else 0f)
+                    val w = (size.width * swept()).coerceAtLeast(if (fill.value > 0f && swept() > 0f) size.height else 0f)
                     if (charging) drawRoundRect(bar.copy(alpha = pulse * .35f), size = Size(w, size.height), cornerRadius = r)
                     drawRoundRect(bar, size = Size(w, size.height), cornerRadius = r)
                 }
@@ -747,7 +770,7 @@ fun DateWidget(cell: HomeCell, ink: Color, preview: Boolean = false) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val look = cell.currentLook()
-    val colors = lookColors(look, ink, scheme)
+    val colors = lookColors(look, ink, scheme, LocalWidgetPaint.current)
     val today by produceState(Calendar.getInstance()) { while (true) { value = Calendar.getInstance(); delay(60_000) } }
     var asked by remember { mutableIntStateOf(0) }
     val event by produceState<String?>(null, today.get(Calendar.MINUTE), asked) { value = withContext(Dispatchers.IO) { nextEvent(context) } }
@@ -756,12 +779,12 @@ fun DateWidget(cell: HomeCell, ink: Color, preview: Boolean = false) {
     val enabled = !preview && !LocalHomeEditing.current
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val date = today.time
-    BoxWithConstraints(Modifier.fillMaxSize().lookSurface(look, RoundedCornerShape(28.dp), scheme).padding(16.dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize().lookSurface(look, RoundedCornerShape(28.dp), scheme, LocalWidgetPaint.current).padding(16.dp)) {
         val mw = maxWidth; val mh = maxHeight
         val density = LocalDensity.current
         when (cell.dateStyle()) {
             DateStyle.Big -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                Text(SimpleDateFormat("EEEE", locale).format(date), color = scheme.primary.takeIf { look == WidgetLook.Solid } ?: colors.muted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(SimpleDateFormat("EEEE", locale).format(date), color = scheme.primary.takeIf { look == WidgetLook.Solid && LocalWidgetPaint.current == WidgetPaint() } ?: colors.muted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 // At midnight the new day number slides up into place.
                 AnimatedContent(
                     today.get(Calendar.DAY_OF_MONTH),
@@ -805,7 +828,10 @@ private fun MonthGrid(today: Calendar, colors: LookColors, scheme: ColorScheme, 
         SimpleDateFormat("EEEEE", locale).format(c.time)
     }
     // Sized so every week fits: the month name, the weekday names and each week take a line of about twice the type.
-    val font = ((height.value - 8f) / ((rows + 2.2f) * 2f)).coerceIn(6f, 15f).sp
+    val byHeight = (height.value - 8f) / ((rows + 2.2f) * 2f)
+    // Two digits and today's circle must fit in a seventh of the width as well.
+    val byWidth = if (width != Dp.Unspecified) width.value / 7f / 2.1f else byHeight
+    val font = minOf(byHeight, byWidth).coerceIn(6f, 15f).sp
     // Two-letter day names only where a column has room for them; otherwise one, so they never run together.
     val letters = if (width != Dp.Unspecified && width.value / 7f < font.value * 2.3f) 1 else 2
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
@@ -878,13 +904,23 @@ fun WidgetStyleSheet(cell: HomeCell, s: Settings, ink: Color, onDismiss: () -> U
                     }
                 }
             }
+            var pickingTint by remember { mutableStateOf(false) }
+            var pickingBg by remember { mutableStateOf(false) }
             Text("Background", Modifier.padding(start = 24.dp, top = 20.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = scheme.primary)
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val look = cell.currentLook()
                 WidgetLook.entries.forEach { l ->
-                    FilterChip(look == l, { onChange(cell.copy(look = l.name)) }, label = { Text(l.label, maxLines = 1) })
+                    FilterChip(look == l && cell.bg == null, { onChange(cell.copy(look = l.name, bg = null)) }, label = { Text(l.label, maxLines = 1) })
                 }
+                ColorChip("My colour", cell.bg) { pickingBg = true }
             }
+            Text("Text", Modifier.padding(start = 24.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = scheme.primary)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(cell.tint == null, { onChange(cell.copy(tint = null)) }, label = { Text("Automatic", maxLines = 1) })
+                ColorChip("My colour", cell.tint) { pickingTint = true }
+            }
+            if (pickingTint) ColorPickerSheet("Text colour", cell.tint, { pickingTint = false }, autoLabel = "Automatic", live = { c -> onChange(cell.copy(tint = c)) }) { c -> pickingTint = false; onChange(cell.copy(tint = c)) }
+            if (pickingBg) ColorPickerSheet("Background colour", cell.bg, { pickingBg = false }, autoLabel = null, withAlpha = true, live = { c -> onChange(cell.copy(bg = c)) }) { c -> pickingBg = false; onChange(cell.copy(bg = c)) }
             if (cell.kind == HomeKind.Media) {
                 val label = s.musicApp?.let { remember(it) { MusicControl.label(context, it) } }
                 Row(
@@ -905,3 +941,15 @@ fun WidgetStyleSheet(cell: HomeCell, s: Settings, ink: Color, onDismiss: () -> U
 
 /** A tap shield over a preview, filling the box it sits in. */
 private fun Modifier.matchParentSizeCompat() = fillMaxSize()
+
+/** A chip naming a colour setting, with its swatch, or "Auto" while it follows the widget's look. */
+@Composable
+private fun ColorChip(label: String, color: Int?, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    FilterChip(
+        color != null, onClick, label = { Text(label, maxLines = 1) },
+        leadingIcon = {
+            Box(Modifier.size(18.dp).clip(CircleShape).background(color?.let { Color(it) } ?: scheme.surfaceVariant).border(1.dp, scheme.outline, CircleShape))
+        },
+    )
+}

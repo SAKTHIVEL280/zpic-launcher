@@ -1,5 +1,11 @@
 package com.zpic.launcher.ui
 
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -116,12 +122,17 @@ fun Settings.clockDesign(style: ClockStyle = clock): String {
 
 // ---------------------------------------------------------------- Time
 
+/** Where the clock reads the time from. Only tests replace it, to step the time frame by frame. */
+internal var clockNow: () -> Long = { System.currentTimeMillis() }
+
+private fun calendarNow(): Calendar = Calendar.getInstance().apply { timeInMillis = clockNow() }
+
 /** The time, refreshed on the minute, or on the second when something on the face needs it. */
 @Composable
 private fun rememberNow(resumeTick: Int, everySecond: Boolean): Calendar {
-    val now by produceState(Calendar.getInstance(), resumeTick, everySecond) {
+    val now by produceState(calendarNow(), resumeTick, everySecond) {
         while (true) {
-            val c = Calendar.getInstance()
+            val c = calendarNow()
             value = c
             val unit = if (everySecond) 1_000L else 60_000L
             delay(unit - (c.timeInMillis % unit))
@@ -194,65 +205,108 @@ private fun List<BooleanArray>.on(x: Int, y: Int) = y in indices && x in 0 until
 private fun ease(t: Float) = FastOutSlowInEasing.transform(t.coerceIn(0f, 1f))
 
 /**
- * One digit drawn from cells. When it changes, cells leaving shrink and cells arriving grow in a diagonal wave
- * (Pixels), or cross-fade (anything else); the entrance builds every cell up in a wave across the face.
+ * How far one cell has grown in on the entrance, 0 to 1: a wave across the face, cell by cell, digit by digit. The
+ * wave is spread over the whole entrance so the last cell (the seconds' last) finishes exactly when it ends; it used
+ * to start too late for the seconds, which stayed half drawn as scattered dots for good.
+ */
+private fun entered(ip: Float, index: Int, x: Int, y: Int): Float {
+    if (ip >= 1f) return 1f
+    val wave = ((index * 5 + x + y) / 50f).coerceIn(0f, 1f)
+    return ease((ip - wave * .5f) / .5f)
+}
+
+/**
+ * One digit drawn from cells, changing in the chosen motion: Pixels rebuilds it cell by cell in a diagonal wave, Roll
+ * scrolls the old rows up and the new ones in from below, Flip folds the old digit away and the new one open, Fade
+ * cross-fades. The entrance builds every cell up in a wave across the face. [quick] is for the seconds, which
+ * change every second and must settle well within it.
  */
 @Composable
-private fun PixelDigit(ch: Char, cell: Dp, ink: Color, look: PixelLook, weight: Float, motion: ClockMotion, index: Int) {
+private fun PixelDigit(ch: Char, cell: Dp, ink: Color, look: PixelLook, weight: Float, motion: ClockMotion, index: Int, quick: Boolean = false) {
     val glyph = remember(ch, look) { glyphOf(ch, look) }
     var from by remember { mutableStateOf(glyph) }
     var to by remember { mutableStateOf(glyph) }
     val change = remember { Animatable(1f) }
+    val reduced = LocalMotion.current.level == MotionLevel.Reduced
+    val effective = if (reduced && motion != ClockMotion.Still) ClockMotion.Fade else motion
     LaunchedEffect(glyph) {
-        if (glyph == to) return@LaunchedEffect
+        if (glyph === to) return@LaunchedEffect
         from = to; to = glyph
-        if (motion == ClockMotion.Still) change.snapTo(1f)
-        else { change.snapTo(0f); change.animateTo(1f, tween(if (motion == ClockMotion.Pixels) 700 else 380, easing = LinearOutSlowInEasing)) }
+        if (effective == ClockMotion.Still) change.snapTo(1f)
+        else {
+            val ms = when (effective) { ClockMotion.Pixels -> if (quick) 420 else 760; ClockMotion.Fade -> if (quick) 220 else 360; else -> if (quick) 300 else 480 }
+            change.snapTo(0f); change.animateTo(1f, tween(ms, easing = if (effective == ClockMotion.Pixels) LinearEasing else FastOutSlowInEasing))
+        }
     }
     val intro = LocalClockIntro.current
-    Canvas(Modifier.size(cell * 5, cell * 7)) {
+    Canvas(Modifier.size(cell * 5, cell * 7).clipToBounds()) {
         val step = cell.toPx()
         val p = change.value
         val ip = intro()
         val radius = step * .34f
-        for (y in 0 until 7) for (x in 0 until 5) {
-            val was = from.on(x, y); val now = to.on(x, y)
-            // Each cell's moment: a wave from the top left, for both changes and the entrance.
-            val local = ((p - (x + y) / 10f * .45f) / .55f).coerceIn(0f, 1f)
-            val enter = ease((ip * 1.6f - (index * 5 + x + y) / 26f) / .5f)
-            var scale = 1f; var alpha = 1f
-            when {
-                was && now -> Unit
-                now -> if (motion == ClockMotion.Pixels) scale = ease(local) else alpha = ease(local)
-                was -> if (motion == ClockMotion.Pixels) scale = 1f - ease(local) else alpha = 1f - ease(local)
-                else -> { scale = 0f }
-            }
-            scale *= enter
-            val cx = (x + .5f) * step; val cy = (y + .5f) * step
-            if (scale <= .01f || alpha <= .01f) {
-                // Unlit dots stay faintly visible on dot faces, as on a real matrix display.
-                if (look != PixelLook.Blocks) drawCircle(ink.copy(alpha = ink.alpha * .1f * enter), step * .16f, Offset(cx, cy))
-                continue
-            }
-            val c = ink.copy(alpha = ink.alpha * alpha)
-            when (look) {
-                PixelLook.Dots -> drawCircle(c, step * .42f * weight * scale, Offset(cx, cy))
-                PixelLook.Rings -> drawCircle(c, step * .36f * scale, Offset(cx, cy), style = Stroke(step * .13f * weight))
-                PixelLook.Blocks -> {
-                    if (scale >= .999f) {
+        val moving = p < 1f
+        // Draws one glyph's lit cells, shifted down by [dy] cells, squashed to [sy] about the middle, at [a] alpha,
+        // each cell grown to [grow] (cell, row, column) of its full size.
+        fun glyph(g: List<BooleanArray>, dy: Float, sy: Float, a: Float, grow: (Int, Int) -> Float) {
+            if (a <= .01f || sy <= .01f) return
+            val mid = step * 3.5f
+            // Whole blocks go into one shape, drawn once: at a see-through ink (the seconds), overlapping edges drawn
+            // twice showed as a grid of lines.
+            val solid = Path()
+            val c = ink.copy(alpha = ink.alpha * a)
+            for (y in 0 until 7) for (x in 0 until 5) {
+                if (!g.on(x, y)) continue
+                val enter = entered(ip, index, x, y)
+                val scale = grow(x, y) * enter
+                if (scale <= .01f) continue
+                val cx = (x + .5f) * step
+                val cy = mid + ((y + .5f + dy) * step - mid) * sy
+                when (look) {
+                    PixelLook.Dots -> drawCircle(c, step * minOf(.42f * weight, .47f) * scale, Offset(cx, cy))
+                    PixelLook.Rings -> drawCircle(c, step * .36f * scale, Offset(cx, cy), style = Stroke(step * .13f * weight))
+                    // Lighter weights draw each block smaller, standing apart; regular and up join them into strokes.
+                    PixelLook.Blocks -> if (scale >= .999f && sy >= .999f && weight >= .99f) {
                         // Whole blocks run into their neighbours; a corner is cut only where nothing touches it, so the
                         // steps of a diagonal (the 2, the 7) join into one staircase instead of separate squares.
-                        val g = to
-                        fun cut(dx: Int, dy: Int) = if (!g.on(x + dx, y) && !g.on(x, y + dy) && !g.on(x + dx, y + dy)) CornerRadius(radius) else CornerRadius.Zero
-                        val path = Path().apply {
-                            addRoundRect(RoundRect(x * step, y * step, (x + 1) * step + .6f, (y + 1) * step + .6f, cut(-1, -1), cut(1, -1), cut(1, 1), cut(-1, 1)))
-                        }
-                        drawPath(path, c)
+                        fun cut(dx: Int, dyy: Int) = if (!g.on(x + dx, y) && !g.on(x, y + dyy) && !g.on(x + dx, y + dyy)) CornerRadius(radius) else CornerRadius.Zero
+                        val top = cy - step / 2
+                        // Neighbours overlap by a pixel or so, so no hairline seam shows between blocks at any size.
+                        val seam = maxOf(1.2f, step * .08f)
+                        solid.addRoundRect(RoundRect(x * step, top, (x + 1) * step + seam, top + step + seam, cut(-1, -1), cut(1, -1), cut(1, 1), cut(-1, 1)))
                     } else {
-                        val half = step * scale / 2
-                        drawRoundRect(c, Offset(cx - half, cy - half), Size(half * 2, half * 2), CornerRadius(radius * scale))
+                        val k = scale * weight.coerceAtMost(1f)
+                        val w = step * k; val h = step * k * sy
+                        drawRoundRect(c, Offset(cx - w / 2, cy - h / 2), Size(w, h), CornerRadius(radius * k))
                     }
                 }
+            }
+            if (!solid.isEmpty) drawPath(solid, c)
+        }
+        // Unlit dots stay faintly visible on dot faces, as on a real matrix display.
+        if (look != PixelLook.Blocks) for (y in 0 until 7) for (x in 0 until 5) {
+            val enter = entered(ip, index, x, y)
+            drawCircle(ink.copy(alpha = ink.alpha * .1f * enter), step * .16f, Offset((x + .5f) * step, (y + .5f) * step))
+        }
+        if (!moving) { glyph(to, 0f, 1f, 1f) { _, _ -> 1f }; return@Canvas }
+        when (effective) {
+            ClockMotion.Roll -> {
+                // Like a counter: the whole digit scrolls up one height, the new one following from below.
+                val e = ease(p)
+                glyph(from, -7f * e, 1f, 1f) { _, _ -> 1f }
+                glyph(to, 7f * (1f - e), 1f, 1f) { _, _ -> 1f }
+            }
+            ClockMotion.Flip -> {
+                // Folds flat about its middle, then opens out as the new digit, like a turning card.
+                if (p < .5f) glyph(from, 0f, 1f - ease(p * 2f), 1f) { _, _ -> 1f }
+                else glyph(to, 0f, ease((p - .5f) * 2f), 1f) { _, _ -> 1f }
+            }
+            ClockMotion.Fade -> { glyph(from, 0f, 1f, 1f - ease(p)) { _, _ -> 1f }; glyph(to, 0f, 1f, ease(p)) { _, _ -> 1f } }
+            else -> {
+                // Pixels: cells only in the old digit shrink away and cells only in the new one grow, in a wave from
+                // the top left; cells in both stay lit throughout.
+                fun local(x: Int, y: Int) = ease(((p - (x + y) / 10f * .45f) / .55f).coerceIn(0f, 1f))
+                glyph(from, 0f, 1f, 1f) { x, y -> if (to.on(x, y)) 1f else 1f - local(x, y) }
+                glyph(to, 0f, 1f, 1f) { x, y -> if (from.on(x, y)) 0f else local(x, y) }
             }
         }
     }
@@ -260,7 +314,7 @@ private fun PixelDigit(ch: Char, cell: Dp, ink: Color, look: PixelLook, weight: 
 
 /** The separator for the pixel faces: two cells in the middle rows, pulsing with the seconds if asked. */
 @Composable
-private fun PixelColon(cell: Dp, ink: Color, look: PixelLook, blink: () -> Float) {
+private fun PixelColon(cell: Dp, ink: Color, look: PixelLook, blink: () -> Float, weight: Float = 1f) {
     val intro = LocalClockIntro.current
     Canvas(Modifier.size(cell * 2, cell * 7)) {
         val step = cell.toPx()
@@ -270,7 +324,7 @@ private fun PixelColon(cell: Dp, ink: Color, look: PixelLook, blink: () -> Float
         for (row in listOf(2, 4)) {
             val cx = step; val cy = (row + .5f) * step
             when (look) {
-                PixelLook.Blocks -> drawRoundRect(c, Offset(cx - step / 2, cy - step / 2), Size(step, step), CornerRadius(step * .34f))
+                PixelLook.Blocks -> { val k = step * weight.coerceAtMost(1f); drawRoundRect(c, Offset(cx - k / 2, cy - k / 2), Size(k, k), CornerRadius(k * .34f)) }
                 PixelLook.Dots -> drawCircle(c, step * .42f, Offset(cx, cy))
                 PixelLook.Rings -> drawCircle(c, step * .36f, Offset(cx, cy), style = Stroke(step * .13f))
             }
@@ -283,12 +337,13 @@ private fun PixelTime(hour: String, minute: String, seconds: String?, ink: Color
     val cell = 9.dp
     Row(verticalAlignment = Alignment.Bottom) {
         hour.forEachIndexed { i, ch -> key(i) { PixelDigit(ch, cell, ink, look, weight, motion, i); Spacer(Modifier.width(cell)) } }
-        PixelColon(cell, ink, look, blink)
+        PixelColon(cell, ink, look, blink, weight)
         Spacer(Modifier.width(cell))
         minute.forEachIndexed { i, ch -> key(10 + i) { PixelDigit(ch, cell, ink, look, weight, motion, hour.length + i + 1); if (i < minute.lastIndex) Spacer(Modifier.width(cell)) } }
         if (seconds != null) {
-            Spacer(Modifier.width(cell * 1.5f))
-            seconds.forEachIndexed { i, ch -> key(20 + i) { PixelDigit(ch, cell * .5f, ink.copy(alpha = ink.alpha * .72f), look, weight, motion, 6 + i); Spacer(Modifier.width(cell * .5f)) } }
+            // Smaller, and changing quickly: they turn over every second, so they must settle well within one.
+            Spacer(Modifier.width(cell * 1.2f))
+            seconds.forEachIndexed { i, ch -> key(20 + i) { PixelDigit(ch, cell * .55f, ink.copy(alpha = ink.alpha * .8f), look, weight, motion, 6 + i, quick = true); if (i == 0) Spacer(Modifier.width(cell * .55f)) } }
         }
     }
 }
@@ -313,14 +368,25 @@ private fun Ticker(text: String, motion: ClockMotion, offset: Int = 0, cell: @Co
                     when (effective) {
                         ClockMotion.Still -> cell(ch)
                         ClockMotion.Flip -> FlipCell(ch, cell)
+                        // Like a counter: the old digit scrolls up out of its slot and the new one follows from below.
+                        ClockMotion.Roll -> AnimatedContent(
+                            ch, Modifier.clipToBounds(),
+                            transitionSpec = {
+                                (slideInVertically(tween(460, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200))) togetherWith
+                                    (slideOutVertically(tween(460, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(260, delayMillis = 120))) using
+                                    SizeTransform(clip = true)
+                            },
+                            label = "digit$i",
+                        ) { cell(it) }
+                        // Pixels on a text face dissolves: the old digit shrinks away as the new one grows in.
+                        ClockMotion.Pixels -> AnimatedContent(
+                            ch,
+                            transitionSpec = { (fadeIn(tween(380)) + scaleIn(tween(380), .6f)) togetherWith (fadeOut(tween(220)) + scaleOut(tween(220), 1.25f)) },
+                            label = "digit$i",
+                        ) { cell(it) }
                         else -> AnimatedContent(
                             ch,
-                            transitionSpec = {
-                                if (effective == ClockMotion.Roll)
-                                    (slideInVertically(m.spatial()) { it / 2 } + fadeIn(m.effects()) + scaleIn(m.spatial(), .8f)) togetherWith
-                                        (slideOutVertically(m.spatial()) { -it / 2 } + fadeOut(m.effects()) + scaleOut(m.effects(), .8f))
-                                else (fadeIn(tween(420)) + scaleIn(tween(420), .9f)) togetherWith (fadeOut(tween(260)) + scaleOut(tween(260), 1.08f))
-                            },
+                            transitionSpec = { fadeIn(tween(420, delayMillis = 80)) togetherWith fadeOut(tween(320)) },
                             label = "digit$i",
                         ) { cell(it) }
                     }
@@ -330,19 +396,47 @@ private fun Ticker(text: String, motion: ClockMotion, offset: Int = 0, cell: @Co
     }
 }
 
-/** A digit that flips over like a split-flap card: the old face turns away, the new one swings in and settles. */
+/** The top or bottom half of whatever is drawn, for the two leaves of a split-flap card. */
+private class HalfShape(private val top: Boolean) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(size: Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection, density: androidx.compose.ui.unit.Density) =
+        androidx.compose.ui.graphics.Outline.Rectangle(if (top) androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height / 2) else androidx.compose.ui.geometry.Rect(0f, size.height / 2, size.width, size.height))
+}
+private val TopHalf = HalfShape(true)
+private val BottomHalf = HalfShape(false)
+
+/**
+ * A digit on a split-flap card. The new digit's top half is already showing behind; the old top leaf falls forward
+ * over the hinge, and the new bottom leaf drops into place over the old bottom one, settling with a small bounce.
+ */
 @Composable
 private fun FlipCell(ch: Char, cell: @Composable (Char) -> Unit) {
-    var shown by remember { mutableStateOf(ch) }
-    val turn = remember { Animatable(0f) }
+    var old by remember { mutableStateOf(ch) }
+    var new by remember { mutableStateOf(ch) }
+    val fall = remember { Animatable(1f) }
     LaunchedEffect(ch) {
-        if (ch == shown) return@LaunchedEffect
-        turn.animateTo(90f, tween(170, easing = FastOutLinearInEasing))
-        shown = ch
-        turn.snapTo(-90f)
-        turn.animateTo(0f, spring(dampingRatio = .55f, stiffness = 520f))
+        if (ch == new) return@LaunchedEffect
+        old = new; new = ch
+        fall.snapTo(0f)
+        fall.animateTo(1f, tween(560, easing = LinearEasing))
     }
-    Box(Modifier.graphicsLayer { rotationX = turn.value; cameraDistance = 14f * density }) { cell(shown) }
+    val p = fall.value
+    Box {
+        // Behind: the new top, and until the new bottom leaf lands, the old bottom.
+        Box(Modifier.graphicsLayer { clip = true; shape = TopHalf }) { cell(new) }
+        Box(Modifier.graphicsLayer { clip = true; shape = BottomHalf }) { cell(if (p < .5f) old else new) }
+        if (p < 1f) {
+            if (p < .5f) {
+                // The old top leaf folds down to flat over the hinge, darkening as it turns away from the light.
+                val t = FastOutLinearInEasing.transform(p * 2f)
+                Box(Modifier.graphicsLayer { clip = true; shape = TopHalf; rotationX = -90f * t; cameraDistance = 18f * density; alpha = 1f - .35f * t }) { cell(old) }
+            } else {
+                // The new bottom leaf drops from flat to its place, with a small settle at the end.
+                val t = (p - .5f) * 2f
+                val angle = 90f * (1f - LinearOutSlowInEasing.transform(t)) - 8f * sin(t * PI.toFloat()) * (1f - t)
+                Box(Modifier.graphicsLayer { clip = true; shape = BottomHalf; rotationX = angle; cameraDistance = 18f * density; alpha = .65f + .35f * t }) { cell(new) }
+            }
+        }
+    }
 }
 
 @Composable
@@ -364,7 +458,7 @@ private fun AnalogFace(now: Calendar, size: Dp, ink: Color, accent: Color, weigh
     if (seconds) LaunchedEffect(Unit) {
         var last = 0L
         while (true) withFrameMillis { t ->
-            if (t - last >= 33L) { last = t; sweep.floatValue = (System.currentTimeMillis() % 60_000L) / 1000f }
+            if (t - last >= 33L) { last = t; sweep.floatValue = (clockNow() % 60_000L) / 1000f }
         }
     }
     val numberStyle = TextStyle(color = ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
@@ -456,13 +550,14 @@ fun ClockFace(s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Ho
     val blink = remember { { pulse.value } }
     val introAt = remember { { intro.value } }
 
-    fun readable(c: Color) = if (ink == Color.White) lerp(c, Color.White, .5f) else lerp(c, Color.Black, .25f)
+    val lightInk = ink.luminance() > .5f
+    fun readable(c: Color) = if (lightInk) lerp(c, Color.White, .5f) else lerp(c, Color.Black, .25f)
     val seed = LocalWallpaperSeed.current
     // Follows the wallpaper's own colour, lifted until it reads against that wallpaper.
     val fromWallpaper = seed?.let { argb ->
         val hsl = FloatArray(3)
         ColorUtils.colorToHSL(argb, hsl)
-        Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], hsl[1].coerceIn(.35f, .85f), if (ink == Color.White) .8f else .3f)))
+        Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], hsl[1].coerceIn(.35f, .85f), if (lightInk) .8f else .3f)))
     } ?: readable(colors.primary)
     val face = when (s.clockTint) {
         ClockTint.Wallpaper -> fromWallpaper
@@ -470,14 +565,32 @@ fun ClockFace(s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Ho
         ClockTint.Primary -> readable(colors.primary)
         ClockTint.Secondary -> readable(colors.secondary)
         ClockTint.Tertiary -> readable(colors.tertiary)
+        ClockTint.Custom -> Color(s.clockColor)
     }
-    val accent = readable(colors.primary)
+    // A colour of your own reaches every part of every style: accents, hands, cards (with digits that read on them).
+    val custom = s.clockTint == ClockTint.Custom
+    val own = Color(s.clockColor)
+    val accent = if (custom) own else readable(colors.primary)
+    val secondTone = if (custom) lerp(own, if (own.luminance() > .5f) Color.Black else Color.White, .4f) else readable(colors.tertiary)
+    val cardBg = if (custom) own else colors.primaryContainer
+    val cardInk = if (custom) (if (own.luminance() > .5f) Color(0xFF15161A) else Color.White) else colors.onPrimaryContainer
     val base = inkStyle(ink).copy(color = face)
     val display = MaterialTheme.typography.displayLarge
     fun weight(default: FontWeight) = s.clockWeight?.font() ?: default
+    // Tabular figures: every digit the same width, so a change (or its animation) never shifts or rescales the face.
+    // The clock's own typeface, when one is chosen, replaces each style's.
+    val clockFamily = when (s.clockFont) {
+        null -> null
+        com.zpic.launcher.data.FontChoice.System -> FontFamily.Default
+        com.zpic.launcher.data.FontChoice.Serif -> FontFamily.Serif
+        com.zpic.launcher.data.FontChoice.Mono -> FontFamily.Monospace
+        com.zpic.launcher.data.FontChoice.Condensed -> FontFamily(android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.NORMAL))
+    }
     fun big(size: Int, w: FontWeight, family: FontFamily? = null) = base.merge(display).copy(
-        fontSize = size.sp, lineHeight = (size * .98f).sp, fontWeight = weight(w), fontFamily = family ?: display.fontFamily,
+        fontSize = size.sp, lineHeight = (size * .98f).sp, fontWeight = weight(w), fontFamily = clockFamily ?: family ?: display.fontFamily, fontFeatureSettings = "tnum",
     )
+    // The date, alarm and other lines: a colour of their own, or the home text's.
+    val lines = s.dateColor?.let { Color(it) } ?: ink
     // An outline about as thick as a thin weight's stroke, at any screen density.
     val px = androidx.compose.ui.platform.LocalDensity.current.density
     fun outline(style: TextStyle, size: Int) = style.copy(drawStyle = Stroke(width = size * .035f * px), shadow = null)
@@ -497,7 +610,7 @@ fun ClockFace(s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Ho
     val dateLine: @Composable () -> Unit = {
         if (s.showDate) Text(
             date, after.padding(vertical = 4.dp).clickable(remember { MutableInteractionSource() }, null, enabled = !editing) { SystemActions.openCalendar(context) },
-            style = inkStyle(ink).merge(MaterialTheme.typography.titleMedium),
+            style = inkStyle(lines).merge(MaterialTheme.typography.titleMedium),
         )
     }
     // Faces that draw the time as one block get AM/PM as a small tag beside or under it.
@@ -505,7 +618,17 @@ fun ClockFace(s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Ho
         if (meridiem != null) Text(meridiem, after, style = base.merge(MaterialTheme.typography.titleLarge).copy(fontWeight = weight(FontWeight.Medium)))
     }
     val secondsTag: @Composable (TextStyle) -> Unit = { style ->
-        if (second != null) Ticker(second, style.copy(fontSize = style.fontSize * .34f, color = style.color.copy(alpha = .7f)), motion, offset = 6)
+        if (second != null) {
+            val size = style.fontSize * .34f
+            // Their own line height: the big digits' would centre them high up in a line as tall as the hour.
+            val small = style.copy(
+                fontSize = size, lineHeight = size, color = style.color.copy(alpha = .7f),
+                drawStyle = (style.drawStyle as? Stroke)?.let { Stroke(width = it.width * .45f) } ?: style.drawStyle,
+            )
+            // Lifted onto the digits' baseline: the big digits' descent below the line is deeper than the small ones'.
+            val lift = with(androidx.compose.ui.platform.LocalDensity.current) { (style.fontSize * .14f).toDp() }
+            Box(Modifier.padding(start = 4.dp, bottom = lift)) { Ticker(second, small, motion, offset = 6) }
+        }
     }
     val beside: @Composable (@Composable () -> Unit) -> Unit = { time ->
         Row(verticalAlignment = Alignment.Bottom) {
@@ -547,7 +670,7 @@ fun ClockFace(s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Ho
                     }
                     ClockStyle.OneUi -> beside {
                         val b = big(84, if (design == "Light") FontWeight.Light else FontWeight.Thin)
-                        if (design == "Two lines") Column { Ticker(hour, b, motion); Ticker(minute, b, motion, offset = 2) }
+                        if (design == "Two lines") Column { Ticker(hour, b, motion); Row(verticalAlignment = Alignment.Bottom) { Ticker(minute, b, motion, offset = 2); secondsTag(b) } }
                         else Row(verticalAlignment = Alignment.Bottom) { Ticker(hour, b, motion); colon(b, ":"); Ticker(minute, b, motion, offset = 3); secondsTag(b) }
                     }
                     ClockStyle.Ios -> beside {
@@ -565,9 +688,9 @@ fun ClockFace(s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Ho
                     ClockStyle.Accent -> beside {
                         val strong = big(88, FontWeight.Medium); val light = big(88, FontWeight.Light)
                         val (hs, ms) = when (design) {
-                            "Minute" -> light to strong.copy(color = accent)
-                            "Duo" -> strong.copy(color = readable(colors.primary)) to strong.copy(color = readable(colors.tertiary))
-                            else -> strong.copy(color = accent) to light
+                            "Minute" -> light.copy(color = if (custom) own.copy(alpha = .7f) else face) to strong.copy(color = accent)
+                            "Duo" -> strong.copy(color = accent) to strong.copy(color = secondTone)
+                            else -> strong.copy(color = accent) to light.copy(color = if (custom) own.copy(alpha = .7f) else face)
                         }
                         Row(verticalAlignment = Alignment.Bottom) { Ticker(hour, hs, motion); Ticker(minute, ms, motion, offset = 2); secondsTag(ms) }
                     }
@@ -575,29 +698,52 @@ fun ClockFace(s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Ho
                     ClockStyle.Hyper -> beside {
                         val b = big(110, FontWeight.Bold, condensed)
                         when (design) {
-                            "Stacked" -> Column { Ticker(hour, b.copy(lineHeight = 96.sp), motion); Ticker(minute, b.copy(lineHeight = 96.sp, color = face.copy(alpha = .8f)), motion, offset = 2) }
+                            "Stacked" -> Column {
+                                Ticker(hour, b.copy(lineHeight = 96.sp), motion)
+                                Row(verticalAlignment = Alignment.Bottom) { Ticker(minute, b.copy(lineHeight = 96.sp, color = face.copy(alpha = .8f)), motion, offset = 2); secondsTag(b) }
+                            }
                             "Outline" -> Row(verticalAlignment = Alignment.Bottom) { Ticker("$hour$minute", outline(b, 110), motion); secondsTag(b) }
                             else -> Row(verticalAlignment = Alignment.Bottom) { Ticker("$hour$minute", b, motion); secondsTag(b) }
                         }
                     }
-                    ClockStyle.Cards -> beside {
-                        val shape = when (design) { "Pill" -> RoundedCornerShape(50); "Flip cards" -> RoundedCornerShape(12.dp); else -> RoundedCornerShape(28.dp) }
-                        val cardMotion = if (design == "Flip cards" && motion == ClockMotion.Roll) ClockMotion.Flip else motion
+                    ClockStyle.Cards -> if (design == "Flip cards") beside {
+                        // A split-flap board: each digit on its own card with a seam across it, and the card itself flips.
+                        val flip = if (motion == ClockMotion.Still) ClockMotion.Still else ClockMotion.Flip
+                        val b = big(60, FontWeight.Medium).copy(color = cardInk, shadow = null)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            listOfNotNull(hour, minute, second).forEachIndexed { i, part ->
+                                val style = if (i == 2) b.copy(fontSize = 30.sp, lineHeight = 30.sp) else b
+                                Box(Modifier.graphicsLayer {
+                                    val t = ease((intro.value * 1.5f - i * .15f) / .6f)
+                                    alpha = t; scaleX = .85f + .15f * t; scaleY = .85f + .15f * t
+                                }) {
+                                    Ticker(part, flip, offset = i * 2) { ch ->
+                                        Box(
+                                            Modifier.padding(horizontal = 2.dp).clip(RoundedCornerShape(if (i == 2) 6.dp else 10.dp)).background(cardBg)
+                                                .padding(horizontal = if (i == 2) 5.dp else 9.dp, vertical = if (i == 2) 3.dp else 6.dp),
+                                            Alignment.Center,
+                                        ) {
+                                            Text(ch.toString(), style = style)
+                                            Box(Modifier.matchParentSize()) { Box(Modifier.align(Alignment.Center).fillMaxWidth().height(1.5.dp).background(colors.surface.copy(alpha = .55f))) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else beside {
+                        val shape = when (design) { "Pill" -> RoundedCornerShape(50); else -> RoundedCornerShape(28.dp) }
+                        val cardMotion = motion
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val b = big(64, FontWeight.Medium).copy(color = colors.onPrimaryContainer, shadow = null)
+                            val b = big(64, FontWeight.Medium).copy(color = cardInk, shadow = null)
                             listOfNotNull(hour, minute, second).forEachIndexed { i, part ->
                                 Box(
                                     Modifier.graphicsLayer {
                                         val t = ease((intro.value * 1.5f - i * .15f) / .6f)
                                         alpha = t; scaleX = .85f + .15f * t; scaleY = .85f + .15f * t
-                                    }.clip(shape).background(colors.primaryContainer).padding(horizontal = 18.dp, vertical = 10.dp),
+                                    }.clip(shape).background(cardBg).padding(horizontal = 18.dp, vertical = 10.dp),
                                     Alignment.Center,
                                 ) {
-                                    Ticker(part, if (i == 2) b.copy(fontSize = 34.sp) else b, cardMotion, offset = i * 2)
-                                    // A split-flap card's seam, across the middle.
-                                    if (design == "Flip cards") Box(Modifier.matchParentSize().padding(vertical = 0.dp)) {
-                                        Box(Modifier.align(Alignment.Center).size(200.dp, 1.5.dp).background(colors.primaryContainer.copy(alpha = .9f)))
-                                    }
+                                    Ticker(part, if (i == 2) b.copy(fontSize = 34.sp, lineHeight = 34.sp) else b, cardMotion, offset = i * 2)
                                 }
                             }
                         }
@@ -619,13 +765,13 @@ fun ClockFace(s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Ho
                         tag()
                     }
                     ClockStyle.Small -> {
-                        val b = base.merge(MaterialTheme.typography.headlineMedium).copy(fontSize = 28.sp, fontWeight = weight(FontWeight.Normal))
+                        val b = base.merge(MaterialTheme.typography.headlineMedium).copy(fontSize = 28.sp, fontWeight = weight(FontWeight.Normal), fontFeatureSettings = "tnum")
                         val frame = when (design) {
                             "Pill" -> Modifier.clip(RoundedCornerShape(50)).background(colors.surfaceContainerHigh.copy(alpha = .8f)).padding(horizontal = 16.dp, vertical = 6.dp)
                             "Outline" -> Modifier.border(1.5.dp, face.copy(alpha = .7f), RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 6.dp)
                             else -> Modifier
                         }
-                        val style = if (design == "Pill") b.copy(color = colors.onSurface, shadow = null) else b
+                        val style = if (design == "Pill") b.copy(color = if (custom) own else colors.onSurface, shadow = null) else b
                         Row(frame, verticalAlignment = Alignment.Bottom) {
                             Ticker(hour, style, motion); colon(style, ":"); Ticker(minute, style, motion, offset = 3); secondsTag(style)
                             if (meridiem != null) Text(ampm, style = style)
@@ -637,16 +783,16 @@ fun ClockFace(s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Ho
             if (!dateFirst) dateLine()
             if (s.calendarGlance) {
                 val event by produceState<String?>(null, now.get(Calendar.MINUTE)) { value = withContext(Dispatchers.IO) { nextEvent(context) } }
-                event?.let { Text(it, after, style = inkStyle(ink).merge(MaterialTheme.typography.bodyMedium).copy(color = ink.copy(alpha = .78f)), maxLines = 1) }
+                event?.let { Text(it, after, style = inkStyle(lines).merge(MaterialTheme.typography.bodyMedium).copy(color = lines.copy(alpha = .78f)), maxLines = 1) }
             }
             if (s.showBattery) {
                 val level = remember(now.get(Calendar.MINUTE)) { context.getSystemService(android.os.BatteryManager::class.java).getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) }
-                Text("Battery $level%", after, style = inkStyle(ink).merge(MaterialTheme.typography.bodyMedium).copy(color = ink.copy(alpha = .78f)))
+                Text("Battery $level%", after, style = inkStyle(lines).merge(MaterialTheme.typography.bodyMedium).copy(color = lines.copy(alpha = .78f)))
             }
             // In the clock's own hour format: Java's short time pattern ignores the phone's 24-hour setting.
             if (alarm != null) Text(
                 "Alarm " + android.text.format.DateFormat.format(android.text.format.DateFormat.getBestDateTimePattern(locale, if (is24) "Hm" else "hm"), Date(alarm)),
-                after, style = inkStyle(ink).merge(MaterialTheme.typography.bodyMedium).copy(color = ink.copy(alpha = .78f)),
+                after, style = inkStyle(lines).merge(MaterialTheme.typography.bodyMedium).copy(color = lines.copy(alpha = .78f)),
             )
         }
     }

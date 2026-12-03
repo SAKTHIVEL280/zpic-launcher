@@ -158,7 +158,7 @@ fun ZpicTheme(settings: Settings, content: @Composable () -> Unit) {
     val motionScheme = remember(settings.motion) { if (settings.motion == MotionLevel.Expressive) MotionScheme.expressive() else MotionScheme.standard() }
     MaterialExpressiveTheme(colorScheme = scheme, typography = type, motionScheme = motionScheme) {
         val haptics = remember(settings.haptics, settings.hapticStrength) { Haptics(context.applicationContext, settings.haptics, settings.hapticStrength) }
-        CompositionLocalProvider(LocalMotion provides motion, LocalHaptics provides haptics, LocalWallpaperSeed provides seed, content = content)
+        CompositionLocalProvider(LocalMotion provides motion, LocalHaptics provides haptics, LocalWallpaperSeed provides seed, LocalHomeShadow provides settings.homeShadow, content = content)
     }
 }
 

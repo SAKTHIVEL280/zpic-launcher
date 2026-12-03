@@ -169,11 +169,11 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
      * Adds one of Zpic's own items (a clock, the pinned list, a player…) at the largest size up to
      * [spanX]×[spanY] that fits on [page], down to half the width and one app tall. Returns its id.
      */
-    fun addElement(kind: HomeKind, spanX: Int, spanY: Int, page: Int, min: Pair<Int, Int>? = null): String? {
+    fun addElement(kind: HomeKind, spanX: Int, spanY: Int, page: Int, min: Pair<Int, Int>? = null, style: String? = null): String? {
         val rows = now.homeRows
         // Never below [min], the smallest the item can draw everything at; it starts at least that big.
         val minX = maxOf((spanX / 2).coerceAtLeast(1), min?.first ?: 1); val minY = maxOf(appSpanY(rows).coerceAtMost(spanY), min?.second ?: 1)
-        return place(HomeCell(newId(kind.name.lowercase()), kind, page, 0, 0, maxOf(spanX, minX), maxOf(spanY, minY)), page, minX, minY)
+        return place(HomeCell(newId(kind.name.lowercase()), kind, page, 0, 0, maxOf(spanX, minX), maxOf(spanY, minY), style = style.orEmpty()), page, minX, minY)
     }
 
     /**

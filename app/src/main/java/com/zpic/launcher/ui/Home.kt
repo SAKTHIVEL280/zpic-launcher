@@ -1,5 +1,6 @@
 package com.zpic.launcher.ui
 
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -61,9 +62,15 @@ import com.zpic.launcher.data.label
 import com.zpic.launcher.icons.IconColors
 import kotlin.math.min
 
+/** Whether light text on the wallpaper gets its soft shadow (a setting). */
+internal val LocalHomeShadow = androidx.compose.runtime.staticCompositionLocalOf { true }
+
+/** Text drawn straight on the wallpaper: light text gets a soft shadow so it reads over busy pictures, if wanted. */
+@Composable
+@androidx.compose.runtime.ReadOnlyComposable
 internal fun inkStyle(ink: Color) = TextStyle(
     color = ink,
-    shadow = if (ink == Color.White) Shadow(Color(0x40000000), blurRadius = 12f) else null,
+    shadow = if (LocalHomeShadow.current && ink.luminance() > .6f) Shadow(Color(0x40000000), blurRadius = 12f) else null,
 )
 
 @Composable
@@ -150,6 +157,6 @@ fun SingleApp(app: AppEntry, settings: Settings, dot: Boolean, ink: Color, color
             AppIcon(app, settings, icon, colors, pressed = pressed)
             if (dot) Spacer(Modifier.align(Alignment.TopEnd).size(9.dp).clip(CircleShape).background(ink))
         }
-        if (settings.homeLabels) Text(app.label(settings), Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp), style = inkStyle(ink).copy(fontSize = 12.sp, textAlign = TextAlign.Center), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (settings.homeLabels) Text(app.label(settings), Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp), style = inkStyle(ink).copy(fontSize = settings.homeLabelSize.sp, textAlign = TextAlign.Center), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
