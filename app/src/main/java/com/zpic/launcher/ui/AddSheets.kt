@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -75,7 +76,7 @@ internal fun AppChecklist(apps: List<AppEntry>, s: Settings, picked: MutableList
             items(shown, key = { it.key }) { a ->
                 val on = a.key in picked
                 Row(
-                    Modifier.fillMaxWidth().clickable { if (on) picked.remove(a.key) else picked.add(a.key) }.padding(horizontal = 24.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().toggleable(on, role = androidx.compose.ui.semantics.Role.Checkbox) { if (on) picked.remove(a.key) else picked.add(a.key) }.padding(horizontal = 24.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     AppIcon(a, s, 40, colors)
@@ -156,10 +157,11 @@ fun AddToHomeSheet(apps: List<AppEntry>, s: Settings, items: List<HomeCell>, pag
                 AppChecklist(offered, s, picked, Modifier.weight(1f).padding(top = 12.dp))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button({ onAdded(home.addApps(picked.toList(), page)) }, Modifier.weight(1f), enabled = picked.isNotEmpty()) {
-                        Text(if (picked.size > 1) "Add ${picked.size} apps" else "Add app", maxLines = 1)
+                        Text(if (picked.size > 1) "Add ${picked.size} apps" else "Add app", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     FilledTonalButton({ onAdded(listOfNotNull(home.addFolder(picked.toList(), "Folder", page))) }, Modifier.weight(1f), enabled = picked.size > 1) {
-                        Text("Group in folder", maxLines = 1)
+                        // Short, so it fits beside the other button even with large text.
+                        Text("Make folder", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             } else LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {

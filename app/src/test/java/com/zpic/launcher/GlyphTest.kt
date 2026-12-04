@@ -115,3 +115,79 @@ class WordmarkTest {
         assertTrue(m[10 * s + 10] < 128)
     }
 }
+
+class PictureIconTest {
+    private val s = 96
+    private val white = 0xFFFFFFFF.toInt()
+    private val ink = 0xFF0B3D91.toInt()
+    private fun img(f: (Int, Int) -> Int) = IntArray(s * s) { f(it % s, it / s) }
+    private fun logo(x: Int, y: Int) = x in 34..62 && y in 30..66 && !(x in 44..52 && y in 40..56)
+
+    private fun rgb(r: Double, g: Double, b: Double) = (0xFF shl 24) or (r.toInt().coerceIn(0, 255) shl 16) or (g.toInt().coerceIn(0, 255) shl 8) or b.toInt().coerceIn(0, 255)
+
+    /** Game-art-like: busy detail in many colours over the whole icon. */
+    private val art = img { x, y ->
+        val block = ((x / 6) * 31 + (y / 6) * 17) % 7
+        rgb(120 + 90 * kotlin.math.sin(x * .9) * kotlin.math.cos(y * .6) + block * 12, 110 + 100 * kotlin.math.sin(x * .35 + y * .8), 130 + 95 * kotlin.math.cos(x * 1.2 - y * .45) - block * 9)
+    }
+
+    @Test fun gameArtIsAPicture() = assertTrue(Glyph.isPicture(art, s))
+
+    @Test fun aFlatLogoIsNotAPicture() = assertTrue(!Glyph.isPicture(img { x, y -> if (logo(x, y)) ink else white }, s))
+
+    @Test fun aSmoothGradientWithAGlyphIsNotAPicture() {
+        // Like Instagram's: a gradient plate across several hues, a white outline on it.
+        val g = img { x, y ->
+            val ring = kotlin.math.abs(kotlin.math.hypot(x - 48.0, y - 48.0) - 26) < 4
+            if (ring) white else rgb(250 - x * 1.2, 60 + y * .9, 120 + x * 1.1)
+        }
+        assertTrue(!Glyph.isPicture(g, s))
+    }
+
+    @Test fun aMonochromeThatIsTheWholePictureIsBlank() {
+        // An app's full-colour picture used as its one-colour icon: every pixel opaque.
+        assertTrue(Glyph.isBlank(IntArray(s * s) { 255 }, s))
+        assertTrue(Glyph.isBlank(IntArray(s * s) { 0 }, s))
+    }
+
+    @Test fun realOneColourShapesAreNotBlank() {
+        assertTrue(!Glyph.isBlank(IntArray(s * s) { i -> if (logo(i % s, i / s)) 255 else 0 }, s))
+        // A big filled disc is a shape, not a plate.
+        assertTrue(!Glyph.isBlank(IntArray(s * s) { i -> if (kotlin.math.hypot(i % s - 48.0, i / s - 48.0) < 30) 255 else 0 }, s))
+    }
+
+    @Test fun aGradientIconWithAnOutlinedGlyphIsNotAPicture() {
+        // Instagram's shape: a rounded-square outline, a ring and a dot, in white on a gradient.
+        val g = img { x, y ->
+            val sq = kotlin.math.abs(x - 48) <= 30 && kotlin.math.abs(y - 48) <= 30 && !(kotlin.math.abs(x - 48) <= 26 && kotlin.math.abs(y - 48) <= 26)
+            val ring = kotlin.math.abs(kotlin.math.hypot(x - 48.0, y - 48.0) - 13) < 3
+            val dot = kotlin.math.hypot(x - 66.0, y - 30.0) < 3
+            if (sq || ring || dot) white else rgb(250 - x * 1.2, 60 + y * .9, 120 + x * 1.1)
+        }
+        assertTrue(!Glyph.isPicture(g, s))
+    }
+
+    @Test fun aCartoonWithBlackOutlinesIsAPicture() {
+        // Flat regions in many colours, every one outlined in black, as cel-shaded game art is.
+        val rnd = java.util.Random(3)
+        val palette = IntArray(30) { rgb(rnd.nextInt(256).toDouble(), rnd.nextInt(256).toDouble(), rnd.nextInt(256).toDouble()) }
+        val c = img { x, y ->
+            val d = kotlin.math.hypot(x - 40.0, y - 50.0)
+            if (d % 7 < 1.0) rgb(10.0, 10.0, 10.0) else palette[(((d / 7).toInt() + (x + y) / 23) * 7 + (x / 19) * 3) % 30]
+        }
+        assertTrue(Glyph.isPicture(c, s))
+    }
+
+    @Test fun aLogoOnABoardInsideTheIconIsFoundNotTheBoard() {
+        // Classroom's layout: a yellow plate, a green board on it, a white figure on the board.
+        val yellow = 0xFFF4B400.toInt(); val green = 0xFF0F9D58.toInt()
+        val px = img { x, y ->
+            val board = x in 14..81 && y in 18..77
+            val figure = kotlin.math.hypot(x - 48.0, y - 38.0) < 8 || (x in 36..60 && y in 50..66)
+            when { board && figure -> white; board -> green; else -> yellow }
+        }
+        val m = Glyph.extract(px, s)!!
+        assertTrue(m[38 * s + 48] > 128)  // the figure
+        assertTrue(m[25 * s + 20] < 128)  // the board around it
+    }
+}

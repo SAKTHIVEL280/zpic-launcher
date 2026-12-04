@@ -4,8 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
-import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.CalendarContract
 import android.provider.ContactsContract
@@ -24,8 +24,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -91,22 +91,30 @@ private fun ExtraRow(icon: ImageVector, title: String, hint: String, onClick: ()
     }
 }
 
-/** Beyond apps: contacts if allowed, app shortcuts, and pages of the phone's Settings. */
+/**
+ * Beyond apps: contacts if allowed, app shortcuts if chosen, and pages of the phone's Settings. Shortcuts are off
+ * unless switched on (asked for on GitHub): they crowded the apps being searched for.
+ */
 @Composable
 fun SearchExtras(query: String, s: Settings) {
     val context = LocalContext.current
     val launcher = remember { context.getSystemService(LauncherApps::class.java) }
-    val shortcuts by produceState(emptyList<ShortcutInfo>()) { value = withContext(Dispatchers.IO) { allShortcuts(context) } }
+    // Read only once they're wanted: a query of every app's shortcuts is wasted work otherwise.
+    val shortcuts by produceState(emptyList<ShortcutInfo>(), s.searchShortcuts) {
+        value = if (s.searchShortcuts) withContext(Dispatchers.IO) { allShortcuts(context) } else emptyList()
+    }
     val people by produceState(emptyList<Contact>(), query, s.searchContacts) {
         value = emptyList()
         if (s.searchContacts && query.length >= 2) { delay(120); value = withContext(Dispatchers.IO) { contacts(context, query) } }
     }
     people.forEach { p -> ExtraRow(Icons.Outlined.Person, p.name, "Contact") { SystemActions.start(context, Intent(Intent.ACTION_VIEW, p.uri)) } }
     // A shortcut opens its app straight away, so none for apps that are hidden, in a focus mode that's on, or that
-    // pause before opening: those would slip past the hiding and the pause.
+    // pause before opening (by hand or past today's limit): those would slip past the hiding and the pause.
     val blocked = remember(s) {
         val v = com.zpic.launcher.data.AppVisibility.now(s)
-        val keys = s.hidden + s.distracting + v.mode?.hidden.orEmpty()
+        val day = com.zpic.launcher.data.LaunchGate.day()
+        val overLimit = if (s.openNudge > 0) s.openCounts.keys.filter { com.zpic.launcher.data.LaunchGate.decide(s, it, day) is com.zpic.launcher.data.Gate.Pause } else emptyList()
+        val keys = s.hidden + s.distracting + v.mode?.hidden.orEmpty() + overLimit
         keys.mapTo(HashSet()) { it.substringBefore('/') }
     }
     val matched = remember(shortcuts, query, blocked) { shortcuts.filter { it.`package` !in blocked && rank(query, (it.shortLabel ?: "").toString()) > 0 }.take(3) }

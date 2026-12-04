@@ -178,6 +178,8 @@ fun RecentsRow(recent: List<RecentApp>, s: Settings, colors: IconColors, onLaunc
 fun CustomPages(
     apps: List<AppEntry>, s: Settings, dots: Set<String>, colors: IconColors, controller: DrawerController, top: Dp,
     onLaunch: Launch, onMenu: (AppEntry) -> Unit,
+    /** Room for the navigation bar, when nothing else (the search bar) sits between the pages and it. */
+    bottom: Dp = 0.dp,
 ) {
     val context = LocalContext.current
     val repo = (context.applicationContext as ZpicApp).settings
@@ -196,7 +198,7 @@ fun CustomPages(
     var pointer by remember { mutableStateOf(Offset.Zero) }
     var gridOrigin by remember { mutableStateOf(Offset.Zero) }
 
-    Column(Modifier.fillMaxSize().padding(top = top + 8.dp, bottom = 4.dp).pointerInput(Unit) {
+    Column(Modifier.fillMaxSize().padding(top = top + 8.dp, bottom = 4.dp + bottom).pointerInput(Unit) {
         var tracker = VelocityTracker()
         detectVerticalDragGestures(
             onDragStart = { tracker = VelocityTracker() },

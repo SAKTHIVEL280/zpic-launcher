@@ -78,6 +78,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -94,7 +95,6 @@ import com.zpic.launcher.data.GroupApp
 import com.zpic.launcher.data.GroupSort
 import com.zpic.launcher.data.GroupView
 import com.zpic.launcher.data.Settings
-import com.zpic.launcher.data.autoGroup
 import com.zpic.launcher.data.createGroup
 import com.zpic.launcher.data.deleteGroup
 import com.zpic.launcher.data.groupsFor
@@ -143,6 +143,13 @@ fun GroupsPage(
     val state = rememberLazyListState()
     var naming by remember { mutableStateOf<GroupView?>(null) }
     var creating by remember { mutableStateOf(false) }
+    // A group just made is scrolled to, so you see it appear: it's added at the top, far from the button at the bottom.
+    var justMade by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(justMade, groups) {
+        val id = justMade ?: return@LaunchedEffect
+        val i = groups.indexOfFirst { it.id == id }
+        if (i >= 0) { state.animateScrollToItem(1 + i); justMade = null }
+    }
     var deleting by remember { mutableStateOf<GroupView?>(null) }
     // The group being arranged in place, and its apps in their new order while you drag them.
     var arranging by remember { mutableStateOf<String?>(null) }
@@ -173,7 +180,12 @@ fun GroupsPage(
                         g, byKey, s, dots, colors, closed[g.id] == true && arranging != g.id, Modifier.animateItem(),
                         onToggle = { closed[g.id] = closed[g.id] != true },
                         onSort = { sort -> repo.update { setGroupSort(it, g.id, sort) } },
-                        onArrange = { order.clear(); order.addAll(g.keys); arranging = g.id }, onChoose = { choosing = g },
+                        // Starts from your own order, when there is one, whatever the group is sorted by now: starting from
+                        // the current sort and pressing Done wrote over the order you'd made.
+                        onArrange = {
+                            val saved = s.groupAppOrder[g.id].orEmpty().filter { it in g.keys }
+                            order.clear(); order.addAll(saved + g.keys.filter { it !in saved }); arranging = g.id
+                        }, onChoose = { choosing = g },
                         onMove = { delta -> repo.update { moveGroup(it, g.id, delta, groups.map(GroupView::id)) } },
                         onRename = { naming = g }, onDelete = { deleting = g },
                         onLaunch = onLaunch, onMenu = onMenu,
@@ -204,7 +216,10 @@ fun GroupsPage(
         if (arranging == null) GroupScrollbar(state, groups, firstGroupItem = 1, Modifier.fillMaxSize().padding(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding()))
     }
 
-    if (creating) NameDialog("New group", "") { name -> creating = false; if (name != null) repo.update { createGroup(it, name).first } }
+    if (creating) NameDialog("New group", "") { name ->
+        creating = false
+        if (name != null) repo.update { val (next, id) = createGroup(it, name); justMade = id; next }
+    }
     naming?.let { g -> NameDialog("Rename group", g.title) { name -> naming = null; if (name != null) repo.update { renameGroup(it, g.id, name) } } }
     deleting?.let { g ->
         AlertDialog(
@@ -232,6 +247,7 @@ private fun GroupCard(
     onRename: () -> Unit, onDelete: () -> Unit, onLaunch: Launch, onMenu: (AppEntry) -> Unit,
     arrangingOrder: androidx.compose.runtime.snapshots.SnapshotStateList<String>? = null, onArrangeDone: (save: Boolean) -> Unit = {},
 ) {
+    val hasOwnOrder = s.groupAppOrder[g.id].orEmpty().isNotEmpty()
     val motion = LocalMotion.current
     val scheme = MaterialTheme.colorScheme
     val arrangingHere = arrangingOrder != null
@@ -273,7 +289,8 @@ private fun GroupCard(
                     Text("Sort apps by", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = scheme.primary)
                     GroupSort.entries.forEach { sort ->
                         DropdownMenuItem(
-                            { Text(sort.title) }, { menu = false; if (sort == GroupSort.Custom) onArrange() else onSort(sort) },
+                            // "My order" brings back the order you made; with none made yet, it's time to make one.
+                            { Text(sort.title) }, { menu = false; if (sort == GroupSort.Custom && !hasOwnOrder) onArrange() else onSort(sort) },
                             trailingIcon = { if (g.sort == sort) Icon(Icons.Outlined.Check, "Current", tint = scheme.primary) },
                         )
                     }
@@ -517,7 +534,7 @@ private fun ChooseApps(g: GroupView, apps: List<AppEntry>, s: Settings, onDismis
                 sorted.forEach { a ->
                     val on = a.key in picked
                     val locked = on && !canRemove && a.key in g.keys
-                    Row(Modifier.fillMaxWidth().clickable(enabled = !locked) { if (on) picked.remove(a.key) else picked.add(a.key) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().toggleable(on, enabled = !locked, role = androidx.compose.ui.semantics.Role.Checkbox) { if (on) picked.remove(a.key) else picked.add(a.key) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(a.label(s), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Checkbox(on, null, enabled = !locked)
                     }

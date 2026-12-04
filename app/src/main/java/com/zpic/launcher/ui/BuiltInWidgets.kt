@@ -129,6 +129,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -139,6 +140,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -185,7 +188,7 @@ import kotlin.math.min
  * freely, and every design lays itself out for the space it's given instead of being scaled to fit.
  */
 
-enum class WidgetLook(val label: String) { Glass("Translucent"), Solid("Solid"), Clear("No background"), Accent("Accent") }
+enum class WidgetLook(val label: String) { Zpic("Zpic"), Glass("Translucent"), Solid("Solid"), Clear("No background"), Accent("Accent") }
 enum class MusicStyle(val label: String) { Disc("Disc"), Card("Album art"), Bar("Bar"), Minimal("Minimal") }
 enum class BatteryStyle(val label: String) { Ring("Ring"), Bar("Bar"), Number("Number") }
 enum class DateStyle(val label: String) { Big("Big date"), Agenda("Next event"), Month("Month") }
@@ -198,7 +201,8 @@ fun HomeCell.batteryStyle() = BatteryStyle.entries.firstOrNull { it.name == styl
 fun HomeCell.dateStyle() = DateStyle.entries.firstOrNull { it.name == style } ?: DateStyle.Big
 
 /** The background a widget starts with: Minimal music reads best straight on the wallpaper. */
-fun HomeCell.defaultLook() = if (kind == HomeKind.Media && musicStyle() == MusicStyle.Minimal) WidgetLook.Clear else WidgetLook.Glass
+/** Zpic's own look unless you chose another; the one-line player sits on the wallpaper. */
+fun HomeCell.defaultLook() = if (kind == HomeKind.Media && musicStyle() == MusicStyle.Minimal) WidgetLook.Clear else WidgetLook.Zpic
 fun HomeCell.currentLook() = lookOf(defaultLook())
 
 /** Text and control colours that work on a given background. */
@@ -215,6 +219,7 @@ fun lookColors(look: WidgetLook, ink: Color, scheme: ColorScheme, paint: WidgetP
         ?: lookColorsOf(look, ink, scheme)
 
 private fun lookColorsOf(look: WidgetLook, ink: Color, scheme: ColorScheme): LookColors = when (look) {
+    WidgetLook.Zpic -> LookColors(ZpicPalette.Lavender, ZpicPalette.Periwinkle, ZpicPalette.Deep)
     WidgetLook.Glass -> LookColors(Color.White, Color.White.copy(alpha = .72f), Color.Black)
     WidgetLook.Solid -> LookColors(scheme.onSurface, scheme.onSurfaceVariant, scheme.surface)
     WidgetLook.Clear -> LookColors(ink, ink.copy(alpha = .72f), if (ink.luminanceSimple() > .5f) Color.Black else Color.White)
@@ -226,14 +231,23 @@ private fun Color.luminanceSimple() = .2126f * red + .7152f * green + .0722f * b
 /** Translucent is a smoky glass that keeps white text readable on any wallpaper, light or dark. */
 fun Modifier.lookSurface(look: WidgetLook, shape: Shape, scheme: ColorScheme, paint: WidgetPaint = WidgetPaint()): Modifier {
     // Corners of your own replace the design's.
-    val s = paint.radius?.let { RoundedCornerShape(it) } ?: shape
+    // Zpic's cards have their own slanted corners; pills and round parts keep their shape.
+    val s = paint.radius?.let { RoundedCornerShape(it) } ?: if (look == WidgetLook.Zpic && shape == CardShape) ZpicCardShape else shape
     return if (paint.bg != null) clip(s).background(paint.bg).border(1.dp, Hairline, s) else lookSurfaceOf(look, s, scheme)
 }
 
 /** A barely-there edge that defines a card against any wallpaper without drawing a line around it. */
 private val Hairline = Brush.verticalGradient(listOf(Color.White.copy(alpha = .14f), Color.White.copy(alpha = .03f)))
 
+/** The corners every one of Zpic's widget cards is drawn with, unless you give it your own. */
+val CardShape = RoundedCornerShape(28.dp)
+
 private fun Modifier.lookSurfaceOf(look: WidgetLook, shape: Shape, scheme: ColorScheme): Modifier = when (look) {
+    // The mark's deep indigo, lit from the top left in its periwinkle, with a lavender hairline: the same on any
+    // wallpaper and in either theme, because it's Zpic's own.
+    WidgetLook.Zpic -> clip(shape).background(Brush.linearGradient(listOf(ZpicPalette.Indigo, ZpicPalette.Deep)))
+        .background(Brush.radialGradient(listOf(ZpicPalette.Periwinkle.copy(alpha = .16f), Color.Transparent), Offset.Zero, 520f))
+        .border(1.dp, Brush.linearGradient(listOf(ZpicPalette.Lavender.copy(alpha = .22f), ZpicPalette.Lavender.copy(alpha = .04f))), shape)
     // Smoked glass: dark enough for white text on any wallpaper, a soft sheen from above, and an edge lit at the top
     // and fading down, the way light catches real glass.
     WidgetLook.Glass -> clip(shape).background(Color.Black.copy(alpha = .3f))
@@ -249,8 +263,8 @@ private fun Modifier.lookSurfaceOf(look: WidgetLook, shape: Shape, scheme: Color
 }
 
 /** "72%" with a smaller percent sign, as a premium dial sets it: the number is what matters. */
-private fun percent(text: String): AnnotatedString = buildAnnotatedString {
-    if (text.endsWith('%')) { append(text.dropLast(1)); withStyle(SpanStyle(fontSize = .58.em, fontWeight = FontWeight.Normal)) { append("%") } }
+private fun percent(text: String, sign: Color = Color.Unspecified): AnnotatedString = buildAnnotatedString {
+    if (text.endsWith('%')) { append(text.dropLast(1)); withStyle(SpanStyle(fontSize = .58.em, fontWeight = FontWeight.Normal, color = sign)) { append("%") } }
     else append(text)
 }
 
@@ -492,17 +506,21 @@ private fun Modifier.tap(enabled: Boolean, onClick: () -> Unit) =
 
 /** Previous, play or pause, next. The play button is solid so it's the obvious thing to press. */
 @Composable
-private fun Controls(ui: MusicUi, actions: MusicActions, colors: LookColors, enabled: Boolean, modifier: Modifier = Modifier, size: Dp = 44.dp, skips: Boolean = true) {
+private fun Controls(ui: MusicUi, actions: MusicActions, colors: LookColors, enabled: Boolean, modifier: Modifier = Modifier, size: Dp = 44.dp, skips: Boolean = true, sig: Boolean = false) {
+    // Zpic's look: the play button is the mark's amber rounded square, the obvious thing to press.
+    val playShape = if (sig) ZpicSquircle else CircleShape
+    val playBg = if (sig) ZpicPalette.Amber else colors.content
+    val playInk = if (sig) ZpicPalette.Deep else colors.onContent
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(size * .18f)) {
         if (ui.hasTrack && skips) Icon(Icons.Outlined.SkipPrevious, "Previous", Modifier.size(size * .8f).clip(CircleShape).tap(enabled, actions.previous).padding(size * .12f), tint = colors.content)
-        Box(Modifier.size(size).clip(CircleShape).background(colors.content).tap(enabled, actions.playPause), Alignment.Center) {
+        Box(Modifier.size(size).clip(playShape).background(playBg).tap(enabled, actions.playPause), Alignment.Center) {
             // Play turns into pause with a quarter turn and a pop, rather than swapping.
             AnimatedContent(
                 ui.playing,
                 transitionSpec = { (fadeIn(tween(220)) + scaleIn(spring(.5f, 600f), .6f)) togetherWith (fadeOut(tween(120)) + scaleOut(tween(120), .6f)) },
                 label = "play",
             ) { playing ->
-                Icon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playing) "Pause" else "Play", Modifier.size(size * .56f), tint = colors.onContent)
+                Icon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playing) "Pause" else "Play", Modifier.size(size * .56f), tint = playInk)
             }
         }
         if (ui.hasTrack && skips) Icon(Icons.Outlined.SkipNext, "Next", Modifier.size(size * .8f).clip(CircleShape).tap(enabled, actions.next).padding(size * .12f), tint = colors.content)
@@ -527,7 +545,7 @@ private fun Titles(ui: MusicUi, colors: LookColors, modifier: Modifier = Modifie
 
 /** A translucent record that turns while music plays and rests where it stopped. */
 @Composable
-private fun Disc(ui: MusicUi, onClick: () -> Unit, enabled: Boolean, modifier: Modifier) {
+private fun Disc(ui: MusicUi, onClick: () -> Unit, enabled: Boolean, modifier: Modifier, sig: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     // Spins up when music starts and coasts to a stop when it pauses, like a real turntable.
     val turn = remember { mutableFloatStateOf(0f) }
@@ -542,6 +560,7 @@ private fun Disc(ui: MusicUi, onClick: () -> Unit, enabled: Boolean, modifier: M
             last = t
         }
     }
+    if (sig) { CookieDisc(ui, turn, onClick, enabled, modifier); return }
     Box(modifier.aspectRatio(1f).clip(CircleShape).tap(enabled, onClick), Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val r = size.minDimension / 2f
@@ -572,18 +591,56 @@ private fun Disc(ui: MusicUi, onClick: () -> Unit, enabled: Boolean, modifier: M
     }
 }
 
+/**
+ * Zpic's record: the scalloped cookie from its mark, deep indigo with grooves that follow its edge. Because its edge
+ * isn't round you see it turn, and the light stays put while it does. The label is the album art, or the amber of the
+ * mark with a note.
+ */
+@Composable
+private fun CookieDisc(ui: MusicUi, turn: androidx.compose.runtime.MutableFloatState, onClick: () -> Unit, enabled: Boolean, modifier: Modifier) {
+    val shape = remember { CookieShape() }
+    Box(modifier.aspectRatio(1f).clip(shape).tap(enabled, onClick), Alignment.Center) {
+        Canvas(Modifier.fillMaxSize().graphicsLayer { rotationZ = turn.floatValue }) {
+            drawPath(cookiePath(size), Brush.radialGradient(listOf(Color(0xFF262A5C), ZpicPalette.Deep), center, size.minDimension / 2f))
+            var g = .52f
+            while (g < .95f) {
+                val sz = Size(size.width * g, size.height * g)
+                translate((size.width - sz.width) / 2f, (size.height - sz.height) / 2f) { drawPath(cookiePath(sz), ZpicPalette.Lavender.copy(alpha = .06f), style = Stroke(.8.dp.toPx())) }
+                g += .06f
+            }
+            drawPath(cookiePath(size, inset = .75.dp.toPx()), ZpicPalette.Lavender.copy(alpha = .2f), style = Stroke(1.dp.toPx()))
+        }
+        // The light, fixed while the record turns under it.
+        Canvas(Modifier.fillMaxSize()) {
+            drawPath(
+                cookiePath(size),
+                Brush.sweepGradient(0f to Color.Transparent, .1f to Color.White.copy(alpha = .12f), .2f to Color.Transparent, .55f to Color.Transparent, .65f to ZpicPalette.Periwinkle.copy(alpha = .12f), .75f to Color.Transparent, 1f to Color.Transparent, center = center),
+            )
+        }
+        Box(Modifier.fillMaxSize(.42f).graphicsLayer { rotationZ = turn.floatValue }.clip(CircleShape).background(ZpicPalette.Amber), Alignment.Center) {
+            if (ui.art != null) Image(ui.art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else {
+                Icon(Icons.Outlined.MusicNote, null, Modifier.fillMaxSize(.5f), tint = ZpicPalette.Deep)
+                Box(Modifier.align(Alignment.TopCenter).padding(top = 6.dp).size(5.dp).clip(CircleShape).background(ZpicPalette.Deep.copy(alpha = .7f)))
+            }
+        }
+        Box(Modifier.fillMaxSize(.06f).clip(CircleShape).background(ZpicPalette.Deep))
+    }
+}
+
 @Composable
 private fun DiscPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, colors: LookColors, enabled: Boolean) {
+    val sig = look == WidgetLook.Zpic
     val scheme = MaterialTheme.colorScheme
-    BoxWithConstraints(Modifier.fillMaxSize().lookSurface(look, RoundedCornerShape(28.dp), scheme, LocalWidgetPaint.current).padding(12.dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize().lookSurface(look, CardShape, scheme, LocalWidgetPaint.current).padding(12.dp)) {
         val mw = maxWidth; val mh = maxHeight
         val wide = maxWidth > maxHeight * 1.25f
         if (wide) Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            Disc(ui, actions.open, enabled, Modifier.size(min(mh, mw * .42f)))
+            Disc(ui, actions.open, enabled, Modifier.size(min(mh, mw * .42f)), sig)
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Titles(ui, colors)
-                Controls(ui, actions, colors, enabled, size = min(44.dp, mh * .34f), skips = mw >= 260.dp)
+                Controls(ui, actions, colors, enabled, size = min(44.dp, mh * .34f), skips = mw >= 260.dp, sig = sig)
             }
         } else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
             // Titles and controls first; the record takes what height is left, and steps aside when that's too little
@@ -591,9 +648,9 @@ private fun DiscPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, col
             val titles = 38.dp
             val controls = min(40.dp, (mh - titles - 8.dp).coerceAtLeast(28.dp))
             val disc = min(mw, mh - titles - controls - 16.dp)
-            if (disc >= 44.dp) Disc(ui, actions.open, enabled, Modifier.size(disc))
+            if (disc >= 44.dp) Disc(ui, actions.open, enabled, Modifier.size(disc), sig)
             Titles(ui, colors, align = TextAlign.Center)
-            Controls(ui, actions, colors, enabled, size = controls, skips = mw >= 150.dp)
+            Controls(ui, actions, colors, enabled, size = controls, skips = mw >= 150.dp, sig = sig)
         }
     }
 }
@@ -601,7 +658,8 @@ private fun DiscPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, col
 @Composable
 private fun CardPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, colors: LookColors, enabled: Boolean) {
     val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(LocalWidgetPaint.current.radius ?: 28.dp)
+    val sig = look == WidgetLook.Zpic
+    val shape = LocalWidgetPaint.current.radius?.let { RoundedCornerShape(it) } ?: if (sig) ZpicCardShape else CardShape
     val art = ui.art
     // Over album art the text is always white on a shade; without art the chosen background applies.
     val paint = LocalWidgetPaint.current
@@ -617,19 +675,19 @@ private fun CardPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, col
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .45f to Color.Black.copy(alpha = .1f), 1f to Color.Black.copy(alpha = .72f))))
         } else if (look != WidgetLook.Clear) {
             // No cover: a soft cover made from the theme colours, so the card still reads as album art.
-            Box(Modifier.fillMaxSize().background(paint.bg?.let { androidx.compose.ui.graphics.SolidColor(it) } ?: Brush.linearGradient(listOf(scheme.primary, scheme.tertiary, scheme.secondaryContainer))))
+            Box(Modifier.fillMaxSize().background(paint.bg?.let { androidx.compose.ui.graphics.SolidColor(it) } ?: if (sig) Brush.linearGradient(listOf(ZpicPalette.Periwinkle, ZpicPalette.Indigo, ZpicPalette.Deep)) else Brush.linearGradient(listOf(scheme.primary, scheme.tertiary, scheme.secondaryContainer))))
             Icon(Icons.Outlined.MusicNote, null, Modifier.align(Alignment.Center).fillMaxSize(.42f), tint = Color.White.copy(alpha = .22f))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .5f to Color.Transparent, 1f to Color.Black.copy(alpha = .55f))))
         }
         // A narrow card puts the controls above the titles, so the title keeps the full width to itself; when it's
         // short as well there's no room for both above each other, so the play button sits beside the titles.
         if (maxWidth < 200.dp && maxHeight >= 140.dp) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Controls(ui, actions, c, enabled, Modifier.align(Alignment.End), size = 40.dp, skips = false)
+            Controls(ui, actions, c, enabled, Modifier.align(Alignment.End), size = 40.dp, skips = false, sig = sig)
             Titles(ui, c, modifier = Modifier.fillMaxWidth())
         }
         else Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(if (narrow) 12.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Titles(ui, c, modifier = Modifier.weight(1f).padding(end = 12.dp))
-            Controls(ui, actions, c, enabled, size = if (narrow) 40.dp else 44.dp, skips = roomy)
+            Controls(ui, actions, c, enabled, size = if (narrow) 40.dp else 44.dp, skips = roomy, sig = sig)
         }
     }
 }
@@ -637,6 +695,8 @@ private fun CardPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, col
 @Composable
 private fun BarPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, colors: LookColors, enabled: Boolean) {
     val scheme = MaterialTheme.colorScheme
+    val sig = look == WidgetLook.Zpic
+    val artShape = remember(sig) { if (sig) CookieShape() else CircleShape }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val mw = maxWidth; val mh = maxHeight
         // The controls keep a bar's proportions. The card fills a cell of about a bar's height, leaving no empty band
@@ -646,12 +706,12 @@ private fun BarPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, colo
             Modifier.fillMaxWidth().height(min(mh, h * 1.6f)).lookSurface(look, RoundedCornerShape(h / 2), scheme, LocalWidgetPaint.current).padding(horizontal = h * .14f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(h * .7f).clip(CircleShape).background(scheme.primary).tap(enabled, actions.open), Alignment.Center) {
+            Box(Modifier.size(h * .7f).clip(artShape).background(if (sig) ZpicPalette.Periwinkle else scheme.primary).tap(enabled, actions.open), Alignment.Center) {
                 if (ui.art != null) Image(ui.art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                else Icon(Icons.Outlined.MusicNote, null, Modifier.fillMaxSize(.5f), tint = scheme.onPrimary)
+                else Icon(Icons.Outlined.MusicNote, null, Modifier.fillMaxSize(.5f), tint = if (sig) ZpicPalette.Deep else scheme.onPrimary)
             }
             Titles(ui, colors, scale = .92f, modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
-            Controls(ui, actions, colors, enabled, size = h * .56f, skips = mw >= 260.dp)
+            Controls(ui, actions, colors, enabled, size = h * .56f, skips = mw >= 260.dp, sig = sig)
         }
     }
 }
@@ -659,6 +719,7 @@ private fun BarPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, colo
 @Composable
 private fun MinimalPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, colors: LookColors, enabled: Boolean) {
     val scheme = MaterialTheme.colorScheme
+    val sig = look == WidgetLook.Zpic
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Row(
             Modifier.lookSurface(look, RoundedCornerShape(50), scheme, LocalWidgetPaint.current).padding(horizontal = 14.dp, vertical = 8.dp),
@@ -666,7 +727,7 @@ private fun MinimalPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, 
         ) {
             Icon(
                 if (ui.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (ui.playing) "Pause" else "Play",
-                Modifier.size(28.dp).clip(CircleShape).tap(enabled, actions.playPause).padding(2.dp), tint = colors.content,
+                Modifier.size(28.dp).clip(if (sig) ZpicSquircle else CircleShape).then(if (sig) Modifier.background(ZpicPalette.Amber) else Modifier).tap(enabled, actions.playPause).padding(if (sig) 4.dp else 2.dp), tint = if (sig) ZpicPalette.Deep else colors.content,
             )
             Text(
                 if (ui.hasTrack) "${ui.title}  ·  ${ui.subtitle}" else ui.subtitle,
@@ -742,13 +803,16 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
         val to = level.coerceAtLeast(0) / 100f
         if (fill.value < 0f || level < 0) fill.snapTo(to) else fill.animateTo(to, tween(900, easing = FastOutSlowInEasing))
     }
-    val bar by animateColorAsState(if (low) Color(0xFFFF6B5E) else colors.content, tween(600), label = "low")
+    val sig = look == WidgetLook.Zpic
+    // Zpic's look fills in the mark's amber; low battery turns coral in any look.
+    val bar by animateColorAsState(if (low) (if (sig) ZpicPalette.Coral else Color(0xFFFF6B5E)) else if (sig) ZpicPalette.Amber else colors.content, tween(600), label = "low")
+    val sign = if (sig) ZpicPalette.Amber else Color.Unspecified
     val intro = LocalWidgetIntro.current
     // The number climbs with the sweep; read here only while the entrance runs.
     val shown = (level * FastOutSlowInEasing.transform(intro().coerceIn(0f, 1f))).roundToInt()
     val pct = if (level < 0) "–" else "$shown%"
-    val glow = rememberInfiniteTransition(label = "charge")
-    val pulse by glow.animateFloat(.2f, .55f, infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
+    // The glow breathes only while charging: running all the time, it kept home drawing frames for nothing.
+    val pulse = if (charging) rememberInfiniteTransition(label = "charge").animateFloat(.2f, .55f, infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse").value else .35f
     fun swept() = fill.value.coerceAtLeast(0f) * FastOutSlowInEasing.transform(intro().coerceIn(0f, 1f))
     // The bar is a slim card centred in its space; the ring and number fill theirs.
     val slim = cell.batteryStyle() == BatteryStyle.Bar
@@ -759,7 +823,7 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
     // A small panel gets a smaller margin, in proportion, so what's in it isn't shrunk to make room for the edge.
     val inset = if (slim) 0.dp else min(14.dp, square * .1f)
     BoxWithConstraints(
-        (if (ring) Modifier.size(square) else Modifier.fillMaxSize()).then(if (slim) Modifier else Modifier.lookSurface(look, RoundedCornerShape(28.dp), scheme, LocalWidgetPaint.current)).padding(inset),
+        (if (ring) Modifier.size(square) else Modifier.fillMaxSize()).then(if (slim) Modifier else Modifier.lookSurface(look, CardShape, scheme, LocalWidgetPaint.current)).padding(inset),
         contentAlignment = Alignment.Center,
     ) {
         val mw = maxWidth; val mh = maxHeight
@@ -767,7 +831,17 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
         val density = LocalDensity.current
         when (cell.batteryStyle()) {
             BatteryStyle.Ring -> Box(Modifier.size(side), Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
+                // Zpic's look: the level runs round the scalloped edge of the mark's cookie instead of a plain ring.
+                if (sig) Canvas(Modifier.fillMaxSize()) {
+                    val w = size.minDimension * .085f
+                    val edge = cookiePath(size, depth = .055f, inset = w * 1.15f)
+                    drawPath(edge, ZpicPalette.Periwinkle.copy(alpha = .22f), style = Stroke(w))
+                    val run = androidx.compose.ui.graphics.PathMeasure().apply { setPath(edge, false) }
+                    val part = Path()
+                    if (swept() > 0f) run.getSegment(0f, run.length * swept(), part, true)
+                    if (charging) drawPath(part, bar.copy(alpha = pulse * .5f), style = Stroke(w * 2.2f, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                    drawPath(part, bar, style = Stroke(w, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                } else Canvas(Modifier.fillMaxSize()) {
                     val w = size.minDimension * .09f
                     // Room for the charging glow, which is wider than the ring: otherwise the panel's edge cut it off.
                     val inset = w * 1.1f
@@ -777,17 +851,37 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
                     drawArc(bar, -90f, 360f * swept(), false, Offset(inset, inset), Size(size.width - inset * 2, size.height - inset * 2), style = Stroke(w, cap = StrokeCap.Round))
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (charging) Icon(Icons.Outlined.Bolt, "Charging", Modifier.size(side * .14f).graphicsLayer { val k = .9f + pulse * .3f; scaleX = k; scaleY = k }, tint = colors.content)
-                    Text(percent(pct), color = colors.content, fontSize = with(density) { (side * .22f).toSp() }, fontWeight = FontWeight.Medium, letterSpacing = (-.5).sp, maxLines = 1)
+                    if (charging) Icon(Icons.Outlined.Bolt, "Charging", Modifier.size(side * .14f).graphicsLayer { val k = .9f + pulse * .3f; scaleX = k; scaleY = k }, tint = if (sig) ZpicPalette.Amber else colors.content)
+                    Text(percent(pct, sign), color = colors.content, fontSize = with(density) { (side * if (sig) .24f else .22f).toSp() }, fontWeight = if (sig) FontWeight.Bold else FontWeight.Medium, letterSpacing = if (sig) (-1).sp else (-.5).sp, maxLines = 1)
                 }
             }
             // A bar's card, however tall its cell: a big card with a thin bar in the middle read as a mistake.
-            BatteryStyle.Bar -> Column(Modifier.fillMaxWidth().height(min(mh, 128.dp)).lookSurface(look, RoundedCornerShape(28.dp), scheme, LocalWidgetPaint.current).padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
+            BatteryStyle.Bar -> Column(Modifier.fillMaxWidth().height(min(mh, 128.dp)).lookSurface(look, CardShape, scheme, LocalWidgetPaint.current).padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (charging) "Charging" else "Battery", Modifier.weight(1f), color = colors.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium, letterSpacing = .2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (charging) Icon(Icons.Outlined.Bolt, null, Modifier.size(18.dp), tint = colors.content)
-                    Text(percent(pct), color = colors.content, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.3).sp)
+                    // Spaced capitals need room; where there isn't enough, Zpic's mark stands in for the word.
+                    if (sig && mw < 190.dp) { ZpicMark(size = 13.dp); Spacer(Modifier.weight(1f)) }
+                    else Text(if (sig) (if (charging) "CHARGING" else "BATTERY") else if (charging) "Charging" else "Battery", Modifier.weight(1f), color = colors.muted, fontSize = if (sig) 11.sp else 13.sp, fontWeight = if (sig) FontWeight.SemiBold else FontWeight.Medium, letterSpacing = if (sig) 1.6.sp else .2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (charging) Icon(Icons.Outlined.Bolt, null, Modifier.size(18.dp), tint = if (sig) ZpicPalette.Amber else colors.content)
+                    Text(percent(pct, sign), color = colors.content, fontSize = if (sig) 22.sp else 20.sp, fontWeight = if (sig) FontWeight.Bold else FontWeight.SemiBold, letterSpacing = if (sig) (-.6).sp else (-.3).sp)
                 }
+                // Zpic's look: ten of the mark's rounded squares, lit one by one, instead of a smooth bar.
+                if (sig) Canvas(Modifier.fillMaxWidth().height(12.dp)) {
+                    val n = 10; val gap = 3.dp.toPx()
+                    val w = (size.width - gap * (n - 1)) / n
+                    val lit = swept() * n
+                    for (i in 0 until n) {
+                        val x = i * (w + gap)
+                        val r = CornerRadius(size.height * .32f)
+                        drawRoundRect(ZpicPalette.Periwinkle.copy(alpha = .2f), Offset(x, 0f), Size(w, size.height), r)
+                        // Whole segments, the one in progress lit faintly: a sliver of one read as a glitch.
+                        val part = (lit - i).coerceIn(0f, 1f)
+                        if (part > 0f) {
+                            val a = if (part >= .999f) 1f else .25f + part * .4f
+                            if (charging && part >= .999f) drawRoundRect(bar.copy(alpha = pulse * .4f), Offset(x - 1.dp.toPx(), -1.dp.toPx()), Size(w + 2.dp.toPx(), size.height + 2.dp.toPx()), r)
+                            drawRoundRect(bar.copy(alpha = a), Offset(x, 0f), Size(w, size.height), r)
+                        }
+                    }
+                } else
                 // Drawn rather than laid out, so the fill can move every frame without re-measuring anything.
                 Canvas(Modifier.fillMaxWidth().height(10.dp)) {
                     val r = CornerRadius(size.height / 2)
@@ -801,10 +895,11 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
             // and in proportion, where sizing the number alone left the label to wrap in a narrow cell.
             BatteryStyle.Number -> FitBox(Modifier.fillMaxSize(), maxScale = 4f, alignX = .5f) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(percent(pct), color = bar, fontSize = 46.sp, lineHeight = 50.sp, fontWeight = FontWeight.Light, letterSpacing = (-1.5).sp, maxLines = 1, softWrap = false)
+                    // Zpic's look: a heavy number in lavender, its percent sign in the mark's amber.
+                    Text(percent(pct, sign), color = if (sig && !low) colors.content else bar, fontSize = 46.sp, lineHeight = 50.sp, fontWeight = if (sig) FontWeight.Bold else FontWeight.Light, letterSpacing = (-1.5).sp, maxLines = 1, softWrap = false)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (charging) Icon(Icons.Outlined.Bolt, null, Modifier.size(15.dp), tint = colors.muted)
-                        Text(if (charging) "Charging" else "Battery", color = colors.muted, fontSize = 13.sp, maxLines = 1, softWrap = false)
+                        if (charging) Icon(Icons.Outlined.Bolt, null, Modifier.size(15.dp), tint = if (sig) ZpicPalette.Amber else colors.muted)
+                        Text(if (sig) (if (charging) "CHARGING" else "BATTERY") else if (charging) "Charging" else "Battery", color = colors.muted, fontSize = if (sig) 11.sp else 13.sp, letterSpacing = if (sig) 1.6.sp else 0.sp, fontWeight = if (sig) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -829,29 +924,36 @@ fun DateWidget(cell: HomeCell, ink: Color, preview: Boolean = false) {
     val enabled = !preview && !LocalHomeEditing.current
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val date = today.time
+    val sig = look == WidgetLook.Zpic
     // A month needs every bit of width for its seven columns, so its margin is smaller.
     val inset = if (cell.dateStyle() == DateStyle.Month) 12.dp else 16.dp
-    BoxWithConstraints(Modifier.fillMaxSize().lookSurface(look, RoundedCornerShape(28.dp), scheme, LocalWidgetPaint.current).padding(inset)) {
+    BoxWithConstraints(Modifier.fillMaxSize().lookSurface(look, CardShape, scheme, LocalWidgetPaint.current).padding(inset)) {
         val mw = maxWidth; val mh = maxHeight
         val density = LocalDensity.current
         when (cell.dateStyle()) {
-            DateStyle.Big -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                Text(SimpleDateFormat("EEEE", locale).format(date).uppercase(locale), color = scheme.primary.takeIf { look == WidgetLook.Solid && LocalWidgetPaint.current == WidgetPaint() } ?: colors.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp, maxLines = 1)
+            DateStyle.Big -> Box(Modifier.fillMaxSize()) {
+                // Zpic's signature in the corner of its own date: the mark, small.
+                if (sig) ZpicMark(Modifier.align(Alignment.TopEnd), size = min(16.dp, mw * .12f))
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                Text(SimpleDateFormat("EEEE", locale).format(date).uppercase(locale), color = scheme.primary.takeIf { look == WidgetLook.Solid && LocalWidgetPaint.current == WidgetPaint() } ?: colors.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = if (sig) 2.sp else 1.4.sp, maxLines = 1)
                 // At midnight the new day number slides up into place.
                 AnimatedContent(
                     today.get(Calendar.DAY_OF_MONTH),
                     transitionSpec = { (slideInVertically(tween(520, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(520))) togetherWith (slideOutVertically(tween(360)) { -it } + fadeOut(tween(300))) },
                     label = "day",
                 ) { d ->
-                    Text("$d", color = colors.content, fontWeight = FontWeight.Light, letterSpacing = (-2).sp, maxLines = 1, fontSize = with(density) { min(mh * .5f, mw * .5f).toSp() })
+                    Text("$d", color = colors.content, fontWeight = if (sig) FontWeight.Bold else FontWeight.Light, letterSpacing = if (sig) (-3).sp else (-2).sp, maxLines = 1, fontSize = with(density) { min(mh * .5f, mw * .5f).toSp() })
                 }
-                Text(SimpleDateFormat("MMMM yyyy", locale).format(date), color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(SimpleDateFormat("MMMM yyyy", locale).format(date), color = if (sig) ZpicPalette.Amber else colors.muted, fontSize = 14.sp, fontWeight = if (sig) FontWeight.Medium else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             DateStyle.Agenda -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
                 Text(SimpleDateFormat("EEE, MMM d", locale).format(date), color = colors.content, fontSize = min(22f, mw.value * .13f).sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.2).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(width = 3.dp, height = 32.dp).clip(CircleShape).background(scheme.primary.takeIf { look == WidgetLook.Solid && LocalWidgetPaint.current == WidgetPaint() } ?: colors.content.copy(alpha = .6f)))
+                    // Zpic's look marks the next event with the mark's amber cookie.
+                    if (sig) Box(Modifier.size(14.dp).clip(remember { CookieShape(lobes = 8, depth = .1f) }).background(ZpicPalette.Amber))
+                    else Box(Modifier.size(width = 3.dp, height = 32.dp).clip(CircleShape).background(scheme.primary.takeIf { look == WidgetLook.Solid && LocalWidgetPaint.current == WidgetPaint() } ?: colors.content.copy(alpha = .6f)))
                     // A new next event cross-fades in rather than jumping.
                     AnimatedContent(when { !granted -> "Tap to show your events"; event != null -> event!!; else -> "Nothing else today" }, transitionSpec = { fadeIn(tween(400)) togetherWith fadeOut(tween(250)) }, label = "event") { line ->
                         Text(
@@ -861,13 +963,15 @@ fun DateWidget(cell: HomeCell, ink: Color, preview: Boolean = false) {
                     }
                 }
             }
-            DateStyle.Month -> MonthGrid(today, colors, scheme, mh, mw)
+            DateStyle.Month -> MonthGrid(today, colors, scheme, mh, mw, sig)
         }
     }
 }
 
 @Composable
-private fun MonthGrid(today: Calendar, colors: LookColors, scheme: ColorScheme, height: Dp, width: Dp = Dp.Unspecified) {
+private fun MonthGrid(today: Calendar, colors: LookColors, scheme: ColorScheme, height: Dp, width: Dp = Dp.Unspecified, sig: Boolean = false) {
+    // Zpic's look marks today with the mark's amber cookie instead of a circle.
+    val todayShape = remember(sig) { if (sig) CookieShape(lobes = 8, depth = .09f) else CircleShape }
     val intro = LocalWidgetIntro.current
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val first = (today.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, 1) }
@@ -887,7 +991,7 @@ private fun MonthGrid(today: Calendar, colors: LookColors, scheme: ColorScheme, 
     // Two-letter day names only where a column has room for them; otherwise one, so they never run together.
     val letters = if (width != Dp.Unspecified && width.value / 7f < font.value * 2.3f) 1 else 2
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
-        Text(SimpleDateFormat("MMMM", locale).format(today.time), color = colors.content, fontSize = font * 1.2f, lineHeight = font * 1.4f, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(SimpleDateFormat("MMMM", locale).format(today.time).let { if (sig) it.uppercase(locale) else it }, color = colors.content, fontSize = font * 1.2f, lineHeight = font * 1.4f, fontWeight = if (sig) FontWeight.Bold else FontWeight.Medium, letterSpacing = if (sig) 1.2.sp else 0.sp, maxLines = 1)
         // One line each, whatever the locale's short names are, so the weeks below always have their room.
         Row(Modifier.fillMaxWidth()) { names.forEach { Text(it.take(letters), Modifier.weight(1f), color = colors.muted, fontSize = font, lineHeight = font * 1.2f, textAlign = TextAlign.Center, maxLines = 1, softWrap = false) } }
         repeat(rows) { r ->
@@ -902,7 +1006,7 @@ private fun MonthGrid(today: Calendar, colors: LookColors, scheme: ColorScheme, 
                                 Modifier.size(font.value.dp * 1.75f).graphicsLayer {
                                     val t = FastOutSlowInEasing.transform(((intro() * 1.5f - (r + c) / 14f) / .5f).coerceIn(0f, 1f))
                                     alpha = t; val k = if (on) .4f + .6f * t else .8f + .2f * t; scaleX = k; scaleY = k
-                                }.clip(CircleShape).background(if (on) colors.content else Color.Transparent),
+                                }.clip(todayShape).background(if (on) (if (sig) ZpicPalette.Amber else colors.content) else Color.Transparent),
                                 Alignment.Center,
                             ) {
                                 // Its own line height: the theme's is set for body text and would push the number out of its circle.
@@ -935,7 +1039,8 @@ fun WidgetStyleSheet(cell: HomeCell, s: Settings, ink: Color, onDismiss: () -> U
     val current = cell.style.ifEmpty { styles.firstOrNull()?.first.orEmpty() }
     val title = when (cell.kind) { HomeKind.Media -> "Music player"; HomeKind.Battery -> "Battery"; else -> "Date" }
     ModalBottomSheet(onDismiss, sheetState = rememberFullSheetState()) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
+        // Scrolls, so on a small phone or with large text its last rows (the music app, one look for all) stay reachable.
+        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
             Text(title, Modifier.padding(start = 24.dp, bottom = 16.dp), style = MaterialTheme.typography.headlineSmall)
             Text("Style", Modifier.padding(start = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, color = scheme.primary)
             LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,6 +34,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -236,14 +240,15 @@ fun AppDrawer(
                 return Offset.Zero
             }
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y > 0) {
+                // Not while a group is being arranged: a flick past the top closed the pages and lost the new order.
+                if (source == NestedScrollSource.UserInput && available.y > 0 && !arrangingGroup) {
                     controller.drag(-available.y)
                     return available
                 }
                 return Offset.Zero
             }
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (controller.value < 1f) {
+                if (controller.value < 1f && !arrangingGroup) {
                     controller.settle(-available.y)
                     return available
                 }
@@ -264,7 +269,9 @@ fun AppDrawer(
         }
         Unit
     }
-    val statusPad = WindowInsets.statusBars.asPaddingValues()
+    // The status bar, or the camera cutout when the bar is hidden: with it hidden the bar's inset is nothing, and the
+    // search bar and first row went under the punch-hole.
+    val statusPad = WindowInsets.statusBars.union(WindowInsets.displayCutout.only(androidx.compose.foundation.layout.WindowInsetsSides.Top)).asPaddingValues()
     val railOn = settings.rail != RailSide.Off && !isSearching && (pages == DrawerMode.Text || pages == DrawerMode.Icons)
     val railEnd = settings.rail != RailSide.Start
     val searchTop = settings.searchPosition == SearchPosition.Top
@@ -288,7 +295,16 @@ fun AppDrawer(
         }
 
     // The sheet owns every touch on it: taps in its gaps used to reach the faded home screen and dock below.
-    Box(Modifier.fillMaxSize().background((settings.drawerColor?.let { Color(it) } ?: colors.surface).copy(alpha = settings.drawerOpacity)).pointerInput(Unit) { detectTapGestures { } }) {
+    // It also moves with a drag up or down on anything that doesn't scroll (the search bar, the gaps, sideways pages),
+    // measured on the same axis as the list, so a scroll in the list always stays the list's.
+    Box(
+        Modifier.fillMaxSize().background((settings.drawerColor?.let { Color(it) } ?: colors.surface).copy(alpha = settings.drawerOpacity))
+            .draggable(
+                androidx.compose.foundation.gestures.rememberDraggableState { d -> controller.drag(-d) }, androidx.compose.foundation.gestures.Orientation.Vertical,
+                enabled = !arrangingGroup, onDragStopped = { v -> controller.settle(-v) },
+            )
+            .pointerInput(Unit) { detectTapGestures { } },
+    ) {
         val searchBar: @Composable () -> Unit = {
             // While a smart group is being arranged, everything but that group dims, the search bar included.
             val dim by animateFloatAsState(if (arrangingGroup) .28f else 1f, LocalMotion.current.effects(), label = "searchDim")
@@ -303,7 +319,8 @@ fun AppDrawer(
         }
         Column(Modifier.fillMaxSize().imePadding()) {
             if (searchTop) searchBar()
-            Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(nested).then(fade)) {
+            // Custom pages never scroll, so the edge fade only dimmed their first row and their page dots.
+            Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(nested).then(if (!isSearching && pages == DrawerMode.Custom) Modifier else fade)) {
                 val progress = { controller.value }
                 // One list slot holds all of these, so they must stack or they'd draw over each other.
                 val header: @Composable () -> Unit = { Column(Modifier.fillMaxWidth()) {
@@ -315,7 +332,7 @@ fun AppDrawer(
                     else if (isSearching) WebRow(query, onSearchWeb)
                                 } }
                 when {
-                    !isSearching && pages == DrawerMode.Custom -> CustomPages(apps.shownOn(visibility, Surface.AppPages) { it.key }, settings, dots, iconColors, controller, if (searchTop) 0.dp else statusPad.calculateTopPadding(), onLaunch, onMenu)
+                    !isSearching && pages == DrawerMode.Custom -> CustomPages(apps.shownOn(visibility, Surface.AppPages) { it.key }, settings, dots, iconColors, controller, if (searchTop) 0.dp else statusPad.calculateTopPadding(), onLaunch, onMenu, bottom = if (searchTop) navBottom else 0.dp)
                     !isSearching && pages == DrawerMode.Groups -> GroupsPage(apps.shownOn(visibility, Surface.AppPages) { it.key }, settings, dots, iconColors, contentPad, header, onLaunch, onMenu)
                     listLike -> TextList(rows, listState, settings, dots, touched, contentPad, progress, onLaunch, onMenu, header, searching = isSearching)
                     else -> IconGrid(rows, gridState, settings, dots, touched, iconColors, contentPad, onLaunch, onMenu, header)
@@ -503,7 +520,7 @@ private fun NoResults(query: String, onSearchWeb: (String) -> Unit) {
 private fun SearchBar(query: String, onChange: (String) -> Unit, focus: FocusRequester, top: Boolean, onSubmit: () -> Unit, onSettings: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.then(if (top) Modifier.statusBarsPadding() else Modifier.navigationBarsPadding()).padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().height(56.dp)
+        Modifier.then(if (top) Modifier.windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout.only(androidx.compose.foundation.layout.WindowInsetsSides.Top))) else Modifier.navigationBarsPadding()).padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().height(56.dp)
             .clip(CircleShape).background(colors.surfaceContainerHigh)
             // A tap anywhere on the bar starts typing, rather than falling through to what's behind it.
             .pointerInput(Unit) { detectTapGestures { runCatching { focus.requestFocus() } } }

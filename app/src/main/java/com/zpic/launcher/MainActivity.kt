@@ -78,6 +78,7 @@ import com.zpic.launcher.ui.spec
 import com.zpic.launcher.ui.HomePages
 import com.zpic.launcher.ui.WidgetSheet
 import com.zpic.launcher.ui.addZpicWidget
+import com.zpic.launcher.ui.detectDragGesturesUnless
 import com.zpic.launcher.ui.LocalMotion
 import com.zpic.launcher.ui.PauseOverlay
 import com.zpic.launcher.ui.ZpicTheme
@@ -94,6 +95,8 @@ import kotlin.math.abs
 class MainActivity : ComponentActivity() {
     private val app get() = application as ZpicApp
     private val homePresses = MutableStateFlow(0)
+    /** Home pressed while already on home: the cue to go back to the main page. */
+    private val homeOnHome = MutableStateFlow(0)
     private val resumeTick = MutableStateFlow(0)
     private val stops = MutableStateFlow(0)
     private val launched = MutableStateFlow(0)
@@ -120,6 +123,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        // Once, for a home laid out before every app took exactly one space: nothing changes for one that's on the grid.
+        app.home.alignToAppSpaces()
         setContent {
             val settings by app.settings.settings.collectAsState()
             // In the dark theme, its own colours when it has them. Writes always go to the stored settings.
@@ -176,6 +181,8 @@ class MainActivity : ComponentActivity() {
         // Pressing Home inside an app opened from the app pages, soon after, brings the app pages back rather than
         // resetting to home: that press is how most people leave an app. Home pressed on home still goes home.
         if (intent.action == Intent.ACTION_MAIN && !(away && returning)) homePresses.value++
+        // Coming back from an app lands on the page it was opened from; only Home pressed on home goes to the main page.
+        if (intent.action == Intent.ACTION_MAIN && !away) homeOnHome.value++
     }
 
     private fun syncLockWallpaper() {
@@ -237,6 +244,7 @@ class MainActivity : ComponentActivity() {
         val waiting by DotsService.waiting.collectAsState()
         val dots = remember(waiting) { waiting.map { it.dotKey }.toSet() }
         val home by homePresses.collectAsState()
+        val homeHere by homeOnHome.collectAsState()
         val resume by resumeTick.collectAsState()
         val stopCount by stops.collectAsState()
         val motion = LocalMotion.current
@@ -322,11 +330,15 @@ class MainActivity : ComponentActivity() {
         val lateReturn by closePages.collectAsState()
         LaunchedEffect(lateReturn) { if (lateReturn > 0) { menu = null; drawer.snapClosed() } }
 
+        val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
         val open: (AppEntry, Rect?) -> Unit = { entry, bounds ->
             haptics.confirm()
             when (LaunchGate.decide(settings, entry.key, LaunchGate.day())) {
                 Gate.Open -> launch(entry, bounds, fromPages = drawer.isShown)
-                is Gate.Pause -> pending = entry to bounds
+                // The pause takes the whole screen: the keyboard from a search goes, or it hid the buttons and typing
+                // kept changing the search behind it.
+                is Gate.Pause -> { keyboard?.hide(); focus.clearFocus(); pending = entry to bounds }
             }
         }
         val runGesture: (GestureBinding) -> Unit = { binding ->
@@ -370,8 +382,10 @@ class MainActivity : ComponentActivity() {
                     if (editor.editing) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        // Only the home screen itself: a hold inside the open app drawer is the drawer's business.
-                        if (drawer.isShown) return@awaitEachGesture
+                        // Only the home screen itself: a hold inside the open app drawer is the drawer's business, and one
+                        // on an app, folder or the clock is theirs (they take the touch first). With the layout locked those
+                        // have no hold of their own, so this one opened arrange mode and the app as well.
+                        if (drawer.isShown || down.isConsumed) return@awaitEachGesture
                         fun moved(c: androidx.compose.ui.input.pointer.PointerInputChange, slop: Float) = (c.position - down.position).getDistance() > slop
                         // Lifted, moved or taken by something else before the long-press time: not a hold.
                         val early = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
@@ -408,7 +422,10 @@ class MainActivity : ComponentActivity() {
                     var dx = 0f; var dy = 0f
                     var tracker = VelocityTracker()
                     val fire = 64.dp.toPx()
-                    detectDragGestures(
+                    // Home's swipes only for touches that start on home: over the open app pages (or the pause screen)
+                    // they took slow, slightly angled scrolls away from the list. The pages handle their own drags.
+                    detectDragGesturesUnless(
+                        skip = { drawer.isShown || pending != null },
                         onDragStart = { vertical = null; engaged = false; dx = 0f; dy = 0f; tracker = VelocityTracker() },
                         onDragEnd = {
                             val velocity = tracker.calculateVelocity()
@@ -447,6 +464,7 @@ class MainActivity : ComponentActivity() {
                 onCustomize = { editor.close(); openSettings() },
                 onSettingsPage = { openSettings(it) },
                 onConfigure = { item -> runCatching { app.widgetHost.startAppWidgetConfigureActivityForResult(this@MainActivity, item.widgetId, 0, REQUEST_SETUP_AGAIN, null) } },
+                toMain = homeHere,
                 modifier = Modifier.graphicsLayer {
                     val p = drawer.value
                     val s = (1f - p.coerceIn(0f, 1f) * .08f) * leaving.value

@@ -36,7 +36,9 @@ class ZpicApp : Application() {
     val wallpaperState by lazy { WallpaperState(this, wallpaper, scope) }
     val widgetHost by lazy { ZpicWidgetHost(this) }
     /** New versions of Zpic, from its GitHub releases. */
-    val updater by lazy { com.zpic.launcher.system.Updater(this, scope) { settings.settings.value } }
+    val updater by lazy {
+        com.zpic.launcher.system.Updater(this, scope, { settings.settings.value }) { settings.update { it.copy(betaUpdates = true) } }
+    }
     /** Every change to the home screen goes through this. */
     val home by lazy { HomeArrangement(settings, WidgetBindings { id -> runCatching { widgetHost.deleteAppWidgetId(id) } }) }
 }

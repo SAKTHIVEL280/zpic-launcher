@@ -246,7 +246,8 @@ private fun systemScheme(context: Context, dark: Boolean): ColorScheme {
 private fun extracted(argb: Int, dark: Boolean): ColorScheme {
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(argb, hsl)
-    return presetScheme(hsl[0], hsl[1].coerceIn(.18f, .6f), dark)
+    // A grey wallpaper gets a near-neutral theme rather than one pushed into the red its grey reads as.
+    return presetScheme(hsl[0], if (hsl[1] < .12f) .04f else hsl[1].coerceIn(.18f, .6f), dark)
 }
 
 /** The wallpaper's accent colour, or null if neither the phone nor Zpic knows it. */

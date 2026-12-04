@@ -11,12 +11,23 @@ data class FocusMode(val id: String, val name: String, val hidden: Set<String> =
 
 val defaultModes = listOf(FocusMode("work", "Work"), FocusMode("sleep", "Sleep"))
 
-fun activeMode(s: Settings, hour: Int): FocusMode? {
+fun activeMode(s: Settings, hour: Int, now: Long = System.currentTimeMillis()): FocusMode? {
     s.modes.firstOrNull { it.id == s.manualMode }?.let { return it }
     return s.modes.firstOrNull { m ->
-        m.startHour in 0..23 && m.endHour in 0..23 && m.startHour != m.endHour &&
+        // Switched off by hand while its schedule had it on: it stays off until that stretch of the schedule ends.
+        !(m.id == s.modeOff && now < s.modeOffUntil) &&
+            m.startHour in 0..23 && m.endHour in 0..23 && m.startHour != m.endHour &&
             if (m.startHour < m.endHour) hour in m.startHour until m.endHour else hour >= m.startHour || hour < m.endHour
     }
+}
+
+/** The next time the clock reaches [hour]:00 after [now], in ms: when a schedule on now next ends. */
+fun nextHour(hour: Int, now: Long = System.currentTimeMillis()): Long {
+    val c = java.util.Calendar.getInstance().apply {
+        timeInMillis = now; set(java.util.Calendar.HOUR_OF_DAY, hour); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+    }
+    if (c.timeInMillis <= now) c.add(java.util.Calendar.DAY_OF_MONTH, 1)
+    return c.timeInMillis
 }
 
 /** Counts an open, starting over on a new day. */

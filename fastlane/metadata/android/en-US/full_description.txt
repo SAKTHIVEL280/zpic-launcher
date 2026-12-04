@@ -5,5 +5,5 @@ Zpic is a free, open-source home screen for Android that stays out of your way.
 * Themed icons for every app, including ones built from flat images
 * Material You colour, 12 clock options and 60 recolourable wallpapers
 * Focus modes on a schedule, a pause before distracting apps, and daily open counts
-* Search for apps, contacts, shortcuts and phone settings, with a calculator
+* Search for apps, contacts, phone settings and, if you like, app shortcuts, with a calculator
 * No ads, no account, no tracking. It goes online only to check for its own updates

@@ -39,7 +39,8 @@ private val keywords: List<Pair<AppGroup, List<String>>> = listOf(
 )
 
 /** Lower-case words of a name or a package, split at anything that isn't a letter or digit. */
-internal fun words(text: String): List<String> = text.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+internal fun words(text: String): List<String> = text.lowercase().split(NotWordChars).filter { it.isNotEmpty() }
+private val NotWordChars = Regex("[^\\p{L}\\p{N}]+")
 
 /** Package segments that say nothing about what an app is for. */
 private val genericSegments = setOf("com", "org", "net", "in", "co", "io", "app", "apps", "android", "mobile", "client", "lite", "pro")

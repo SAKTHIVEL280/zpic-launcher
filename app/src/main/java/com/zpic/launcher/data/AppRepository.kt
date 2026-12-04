@@ -39,6 +39,12 @@ data class AppEntry(
      */
     internal val signature get() = listOf(key, systemLabel, category, capability, isWork, installPath)
 
+    /**
+     * The group this app would be in on its own, worked out once per app: a few hundred keyword checks each, and the
+     * smart groups and long-press menu asked for every app on every draw.
+     */
+    val autoGroup: AppGroup by lazy { classify(packageName, systemLabel, category, capability) }
+
     /** Which app this is for notification dots: a work profile's copy of an app has its own. */
     val dotKey: String get() = if (!isWork) packageName else "$packageName@${user.hashCode()}"
 
@@ -173,8 +179,6 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
 /** An app as this user sees it: with their rename applied. */
 fun AppEntry.label(s: Settings) = s.renamed[key] ?: systemLabel
 
-/** The group this app would be in on its own. */
-val AppEntry.autoGroup: AppGroup get() = classify(packageName, systemLabel, category, capability)
 
 /** The id of the group this app is in, by hand or on its own. */
 fun AppEntry.groupId(s: Settings): String = groupOf(s, key, autoGroup)

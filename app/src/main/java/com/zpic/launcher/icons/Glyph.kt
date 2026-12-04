@@ -15,7 +15,108 @@ object Glyph {
     private fun luma(p: Int) = (r(p) * 299 + g(p) * 587 + b(p) * 114) / 1000
     private fun dist(p: Int, q: Int) = abs(r(p) - r(q)) + abs(g(p) - g(q)) + abs(b(p) - b(q))
 
-    fun extract(px: IntArray, size: Int): IntArray? = find(px, size)?.let { clean(it, size) }
+    fun extract(px: IntArray, size: Int): IntArray? {
+        val m = find(px, size) ?: return null
+        // What was found may be a panel of its own, a board or a badge, with the real logo inside it in another colour
+        // (Classroom's figure on its green board). Drawn as it is, that panel is just a block of colour: look again,
+        // inside it. A solid logo of one colour has nothing inside, and stays as it is.
+        if (isBlock(m, size)) {
+            val inside = IntArray(px.size) { if (m[it] > 128) px[it] else 0 }
+            find(inside, size)?.takeIf { !isBlock(it, size) && it.count { v -> v > 128 } > px.size * 0.01f }?.let { return clean(it, size) }
+        }
+        return clean(m, size)
+    }
+
+    /** A big shape that fills nearly all of its box: a panel, not a logo's outline. */
+    private fun isBlock(alpha: IntArray, size: Int): Boolean {
+        val box = bounds(alpha, size) ?: return false
+        val area = (box[2] - box[0] + 1) * (box[3] - box[1] + 1)
+        return area > alpha.size * 0.25f && fill(alpha, size) > 0.85f
+    }
+
+    /**
+     * True for an icon that's a picture, not a logo: game art, a photo, a detailed illustration. Fine detail in many
+     * colours, where a logo has a few flat colours and edges only along its outline, and a gradient changes smoothly.
+     * Such an icon has no one shape to draw in a single ink: forcing one out of it gave a meaningless blob.
+     */
+    fun isPicture(px: IntArray, size: Int): Boolean {
+        var opaque = 0; var edges = 0
+        val buckets = HashMap<Int, Int>()
+        // Which colours sit at each sharp edge. On a logo, almost every edge has the logo's own colour on one side,
+        // even over a gradient (Instagram's white outline); in a picture the edges fall between all sorts of colours.
+        val atEdges = HashMap<Int, Int>()
+        fun coarse(p: Int) = (r(p) shr 5 shl 6) or (g(p) shr 5 shl 3) or (b(p) shr 5)
+        for (i in px.indices) {
+            val p = px[i]
+            if (a(p) < 200) continue
+            opaque++
+            val k = (r(p) shr 4 shl 8) or (g(p) shr 4 shl 4) or (b(p) shr 4)
+            buckets[k] = (buckets[k] ?: 0) + 1
+            val x = i % size; val y = i / size
+            // The step to the next pixel along, or failing that the one below.
+            val step = when {
+                x + 1 < size && a(px[i + 1]) >= 200 && dist(p, px[i + 1]) > 90 -> 1
+                y + 1 < size && a(px[i + size]) >= 200 && dist(p, px[i + size]) > 90 -> size
+                else -> 0
+            }
+            if (step == 0) continue
+            edges++
+            // Judged by the solid colour a couple of pixels either side, not the edge's own blended pixels: smoothing
+            // made every logo's outline look like an edge between many colours.
+            val near = i - 2 * step; val far = i + 3 * step
+            val sides = buildList {
+                if (near >= 0 && (step == size || near / size == y) && a(px[near]) >= 200) add(coarse(px[near]))
+                if (far < px.size && (step == size || far / size == y) && a(px[far]) >= 200) add(coarse(px[far]))
+            }.toSet()
+            for (c in sides) atEdges[c] = (atEdges[c] ?: 0) + 1
+        }
+        if (opaque < px.size * 0.2f || edges < opaque * 0.04f) return false
+        // How many colours it takes to make up most of the icon: a logo needs two or three, a picture dozens.
+        val sorted = buckets.values.sortedDescending()
+        var covered = 0; var colours = 0
+        for (v in sorted) { if (covered >= opaque * .8f) break; covered += v; colours++ }
+        if (colours < 12 || sorted.take(3).sum() >= opaque * .6f) return false
+        if ((atEdges.values.maxOrNull() ?: 0) < edges * .85f) return true
+        // Edges mostly share one colour, as a logo's do, but so do a cartoon's black outlines. A logo traces as a
+        // few clean shapes; a cartoon breaks into many scraps, or into none at all.
+        val traced = find(px, size) ?: return true
+        return pieces(traced, size, (px.size * 0.001f).toInt().coerceAtLeast(2)) > 12
+    }
+
+    /** How many separate parts of at least [minArea] pixels a mask has. */
+    internal fun pieces(alpha: IntArray, size: Int, minArea: Int): Int {
+        val seen = BooleanArray(alpha.size)
+        val stack = IntArray(alpha.size)
+        var count = 0
+        for (start in alpha.indices) {
+            if (alpha[start] <= 128 || seen[start]) continue
+            var top = 0; var area = 0
+            stack[top++] = start; seen[start] = true
+            while (top > 0) {
+                val i = stack[--top]; area++
+                val x = i % size; val y = i / size
+                for (j in intArrayOf(if (x > 0) i - 1 else -1, if (x < size - 1) i + 1 else -1, if (y > 0) i - size else -1, if (y < size - 1) i + size else -1)) {
+                    if (j >= 0 && !seen[j] && alpha[j] > 128) { seen[j] = true; stack[top++] = j }
+                }
+            }
+            if (area >= minArea) count++
+        }
+        return count
+    }
+
+    /**
+     * True when a mask is no shape at all: nothing, or a block filling most of the icon. Some apps ship a
+     * "monochrome" icon that is really their full-colour picture, which painted in one colour is a blank plate.
+     */
+    fun isBlank(alpha: IntArray, size: Int): Boolean {
+        val on = alpha.count { it > 128 }
+        if (on < alpha.size * 0.01f || on > alpha.size * 0.8f) return true
+        // A near-solid block over most of the icon. A real glyph that's a big disc (a filled circle fills only 79%
+        // of its box) still counts as a shape.
+        val box = bounds(alpha, size) ?: return true
+        val area = (box[2] - box[0] + 1) * (box[3] - box[1] + 1)
+        return fill(alpha, size) > 0.9f && area > alpha.size * 0.55f
+    }
 
     private fun find(px: IntArray, size: Int): IntArray? {
         val total = px.size

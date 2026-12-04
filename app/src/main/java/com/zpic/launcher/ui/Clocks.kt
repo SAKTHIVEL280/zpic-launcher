@@ -449,8 +449,10 @@ private fun AnalogFace(now: Calendar, size: Dp, ink: Color, accent: Color, weigh
     val motion = LocalMotion.current
     val intro = LocalClockIntro.current
     val measurer = rememberTextMeasurer()
-    // Absolute minutes, so the hand never spins backwards at the top of the hour.
-    val minutes = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+    // Minutes that only ever count up, midnight included, so the hand never spins backwards: today's minutes plus a
+    // day count (it repeats every thousand days, small enough to stay exact as a float).
+    val day = ((now.timeInMillis + now.get(Calendar.ZONE_OFFSET) + now.get(Calendar.DST_OFFSET)) / 86_400_000L % 1000L).toInt()
+    val minutes = day * 1440 + now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
     val hand by animateFloatAsState(minutes.toFloat(), motion.spatial(), label = "hand")
     // The second hand sweeps smoothly, frame by frame, only while seconds are shown.
     val sweep = remember { mutableFloatStateOf(0f) }
@@ -480,8 +482,10 @@ private fun AnalogFace(now: Calendar, size: Dp, ink: Color, accent: Color, weigh
             }
             else -> for (i in 0 until 12) drawCircle(ink.copy(alpha = if (i % 3 == 0) 1f else .5f), r * (if (i % 3 == 0) .035f else .02f), at(i * 30f, r * .92f))
         }
-        drawLine(ink, c, at(hand / 2f * t, r * .5f), r * .075f * weight, StrokeCap.Round)
-        drawLine(accent, c, at(hand * 6f * t, r * .76f), r * .045f * weight, StrokeCap.Round)
+        // Where each hand is within its own turn, so the entrance sweeps it round once at most rather than
+        // spinning the minute hand once for every hour of the day.
+        drawLine(ink, c, at((hand % 720f) / 2f * t, r * .5f), r * .075f * weight, StrokeCap.Round)
+        drawLine(accent, c, at((hand % 60f) * 6f * t, r * .76f), r * .045f * weight, StrokeCap.Round)
         if (seconds) drawLine(accent.copy(alpha = .9f), at(sweep.floatValue * 6f + 180f, r * .14f), at(sweep.floatValue * 6f * t, r * .84f), r * .018f, StrokeCap.Round)
         drawCircle(accent, r * .06f * weight.coerceAtLeast(1f), c)
     }
@@ -554,10 +558,13 @@ fun ClockFace(s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Ho
     fun readable(c: Color) = if (lightInk) lerp(c, Color.White, .5f) else lerp(c, Color.Black, .25f)
     val seed = LocalWallpaperSeed.current
     // Follows the wallpaper's own colour, lifted until it reads against that wallpaper.
+    // A black, white or grey wallpaper has no colour to follow: its grey reads as hue 0, and lifting that made the
+    // clock pink or khaki. The clock then takes the wallpaper's own text colour.
     val fromWallpaper = seed?.let { argb ->
         val hsl = FloatArray(3)
         ColorUtils.colorToHSL(argb, hsl)
-        Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], hsl[1].coerceIn(.35f, .85f), if (lightInk) .8f else .3f)))
+        if (hsl[1] < .12f) ink
+        else Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], hsl[1].coerceIn(.35f, .85f), if (lightInk) .8f else .3f)))
     } ?: readable(colors.primary)
     val face = when (s.clockTint) {
         ClockTint.Wallpaper -> fromWallpaper

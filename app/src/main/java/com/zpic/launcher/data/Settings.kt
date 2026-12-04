@@ -160,6 +160,8 @@ data class Settings(
     val drawerColor: Int? = null,
     val autoKeyboard: Boolean = false,
     val autoLaunch: Boolean = false,
+    /** App shortcuts among search results. Off unless chosen: they crowded the apps being looked for. */
+    val searchShortcuts: Boolean = false,
     val searchPosition: SearchPosition = SearchPosition.Bottom,
     val suggestions: Boolean = true,
 
@@ -175,6 +177,8 @@ data class Settings(
     val darkColours: Map<String, Int>? = null,
     val colourSets: List<ColourSet> = emptyList(),
     val iconPack: String? = null,
+    /** Icons that are pictures (game art, photos) take the theme's colours; off, they keep their own. */
+    val tintPictureIcons: Boolean = true,
 
     val wallpaperDim: Float = 0.15f,
     val lockFollowsHome: Boolean = false,
@@ -206,6 +210,9 @@ data class Settings(
     @Personal val drawerFolders: List<DrawerFolder> = emptyList(),
     @Personal val modes: List<FocusMode> = defaultModes,
     @Personal val manualMode: String? = null,
+    /** A scheduled focus mode switched off while its schedule had it on: off until [modeOffUntil], in ms. */
+    @Personal val modeOff: String? = null,
+    @Personal val modeOffUntil: Long = 0L,
     @Personal val openCounts: Map<String, Int> = emptyMap(),
     @Personal val countsDay: Int = 0,
     val openNudge: Int = 0,
@@ -245,6 +252,10 @@ class SettingsRepo(private val context: Context, private val scope: CoroutineSco
     fun exportLayout(): String = SettingsJson.encodeToString(Settings.serializer(), shareable(state.value))
 
     fun import(json: String): Boolean {
+        // Any JSON object would decode, to the defaults, and restoring that wiped the whole setup. A real Zpic file
+        // always carries one of these marks. Only files chosen to restore are held to this, never Zpic's own store.
+        val obj = runCatching { SettingsJson.parseToJsonElement(json) as? kotlinx.serialization.json.JsonObject }.getOrNull() ?: return false
+        if (ZPIC_MARKS.none { it in obj }) return false
         val parsed = decode(json) ?: return false
         update { if (parsed.sharedLayout) applyShared(it, parsed) else restored(it, parsed) }
         return true
@@ -252,6 +263,9 @@ class SettingsRepo(private val context: Context, private val scope: CoroutineSco
 
     private fun decode(json: String) = runCatching { migrateGrid(SettingsJson.decodeFromString(Settings.serializer(), json)).sane() }.getOrNull()
 }
+
+/** Keys that every setup file Zpic writes contains, and other JSON files don't. */
+private val ZPIC_MARKS = listOf("gridScaled", "onboarded", "sharedLayout")
 
 /** The settings with every size and count inside the range Zpic's screens can draw, whatever a file said. */
 fun Settings.sane(): Settings = copy(

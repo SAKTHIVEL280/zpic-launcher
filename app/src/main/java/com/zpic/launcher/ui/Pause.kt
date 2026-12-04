@@ -33,6 +33,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
@@ -52,10 +56,16 @@ fun PauseOverlay(label: String, seconds: Int, opensToday: Int, onOpen: () -> Uni
     val breath by rememberInfiniteTransition(label = "breath").animateFloat(
         0f, 1f, infiniteRepeatable(tween(2600), RepeatMode.Reverse), label = "b",
     )
-    Column(
-        // Takes every touch on it, so a tap on its blank space can't open whatever is underneath.
+    // Takes every touch on it, so a tap on its blank space can't open whatever is underneath. Clear of the bars and
+    // any keyboard, and scrolling on a small screen with large text, so its buttons are always there to press.
+    androidx.compose.foundation.layout.Box(
         Modifier.fillMaxSize().graphicsLayer { alpha = appear.value.coerceIn(0f, 1f) }.background(colors.surface)
-            .pointerInput(Unit) { detectTapGestures { } }.padding(32.dp),
+            .pointerInput(Unit) { detectTapGestures { } }
+            .systemBarsPadding().imePadding(),
+        contentAlignment = Alignment.Center,
+    ) {
+    Column(
+        Modifier.verticalScroll(rememberScrollState()).padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -79,5 +89,6 @@ fun PauseOverlay(label: String, seconds: Int, opensToday: Int, onOpen: () -> Uni
         Spacer(Modifier.height(48.dp))
         Button(onCancel, Modifier.fillMaxWidth()) { Text("Not now") }
         TextButton(onOpen, Modifier.fillMaxWidth(), enabled = left == 0) { Text(if (left > 0) "Open in ${left}s" else "Open $label") }
+    }
     }
 }

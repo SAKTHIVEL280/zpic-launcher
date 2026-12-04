@@ -193,9 +193,13 @@ fun WidgetSheet(s: Settings, zpic: List<ZpicWidget>, onDismiss: () -> Unit, onZp
     val loaded by produceState<List<Pair<String, List<Pair<AppWidgetProviderInfo, String>>>>?>(null) { value = withContext(Dispatchers.IO) {
         val manager = AppWidgetManager.getInstance(context)
         val me = android.os.Process.myUserHandle()
+        val launcherApps = context.getSystemService(LauncherApps::class.java)
         context.getSystemService(LauncherApps::class.java).profiles.flatMap { user -> runCatching { manager.getInstalledProvidersForProfile(user) }.getOrDefault(emptyList()) }
             .groupBy { p ->
-                val name = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(p.provider.packageName, 0)).toString() }.getOrDefault(p.provider.packageName)
+                // From the widget's own app info, which covers work-only apps: looked up by package in the personal
+                // profile, those came out as a bare package name.
+                val name = runCatching { launcherApps.getApplicationInfo(p.provider.packageName, 0, p.profile).loadLabel(pm).toString() }.getOrNull()?.takeIf { it.isNotBlank() }
+                    ?: runCatching { pm.getApplicationLabel(pm.getApplicationInfo(p.provider.packageName, 0)).toString() }.getOrDefault(p.provider.packageName)
                 if (p.profile == me) name else "$name (work)"
             }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
             .map { (name, list) -> name to list.map { it to runCatching { it.loadLabel(pm) }.getOrNull().orEmpty() } }

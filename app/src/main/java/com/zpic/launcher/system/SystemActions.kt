@@ -29,10 +29,29 @@ object SystemActions {
     fun isDefaultHome(context: Context) =
         context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
 
+    /** When Android's "Set as default" question was last shown; checked when the screen comes back. */
+    private var homeAskedAt = 0L
+
+    /**
+     * Asks Android to make Zpic the home app. Where Android won't show that question (the phone's maker blocks it, or
+     * it was refused with "Don't ask again"), its own default-apps page is opened instead, so the tap never does nothing.
+     */
     fun requestDefaultHome(activity: Activity) {
-        activity.startActivityForResult(
-            activity.getSystemService(RoleManager::class.java).createRequestRoleIntent(RoleManager.ROLE_HOME), 1,
-        )
+        val roles = activity.getSystemService(RoleManager::class.java)
+        val asked = roles.isRoleAvailable(RoleManager.ROLE_HOME) &&
+            runCatching { activity.startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_HOME), 1) }.isSuccess
+        if (asked) homeAskedAt = android.os.SystemClock.uptimeMillis() else openHomeSettings(activity)
+    }
+
+    /** Back on screen after asking: an answer faster than anyone can tap means no question was shown. */
+    fun afterHomeRequest(activity: Activity) {
+        val at = homeAskedAt
+        homeAskedAt = 0L
+        if (at != 0L && android.os.SystemClock.uptimeMillis() - at < 700 && !isDefaultHome(activity)) openHomeSettings(activity)
+    }
+
+    private fun openHomeSettings(context: Context) {
+        if (!start(context, Intent(Settings.ACTION_HOME_SETTINGS))) start(context, Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
     }
 
     fun isLockServiceOn(context: Context): Boolean =

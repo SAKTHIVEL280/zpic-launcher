@@ -47,7 +47,11 @@ sealed interface UpdateState {
  * Checks GitHub for a newer Zpic, downloads it, checks it, and asks Android to install it. The update itself is
  * installed by Android's own installer, which shows what's changing and asks first.
  */
-class Updater(private val context: Context, private val scope: CoroutineScope, private val settings: () -> Settings) {
+class Updater(
+    private val context: Context, private val scope: CoroutineScope, private val settings: () -> Settings,
+    /** Saves a choice of betas, for one only implied so far by having a beta installed. */
+    private val keepBetas: () -> Unit = {},
+) {
     private val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
     private val info: PackageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -95,6 +99,9 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
     /** Downloads [update] (unless already here), checks it, and hands it to Android's installer. */
     fun install(update: Update) {
         if (job?.isActive == true) return
+        // Someone on a beta who never touched the switch gets betas because of what's installed. Moving to a stable
+        // version would quietly end that, so the choice is kept as it stands.
+        if (settings().betaUpdates == null && betas()) keepBetas()
         job = scope.launch {
             val file = fileFor(update)
             if (!file.exists()) {

@@ -109,7 +109,8 @@ fun PinnedApps(
     // way changes what you see: narrower shrinks the names to fit rather than cutting them off.
     val longest = favorites.maxOf { it.label(settings).length }.coerceAtLeast(1)
     val room = box.width.value - (if (icon > 0) icon + 12f else 0f) - 16f
-    val text = minOf(rowHeight * .5f, room / (longest * .56f)).coerceIn(12f, 44f)
+    // Worked out in dp, then given as sp: divided by the font scale, or large text made the names too big for their rows.
+    val text = minOf(rowHeight * .5f, room / (longest * .56f)).coerceIn(12f, 44f) / androidx.compose.ui.platform.LocalDensity.current.fontScale
     Column(Modifier.fillMaxSize()) {
         favorites.forEach {
             Box(Modifier.weight(1f).fillMaxWidth(), Alignment.CenterStart) {

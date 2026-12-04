@@ -32,9 +32,35 @@ data class HomeCell(
     val resizable get() = kind != HomeKind.App && kind != HomeKind.Folder
 }
 
-/** Apps fill about one fifth by one sixth of the page, whatever the grid density. */
-fun appSpanX(cols: Int) = (cols / 5f).roundToInt().coerceAtLeast(1)
-fun appSpanY(rows: Int) = (rows / 6f).roundToInt().coerceAtLeast(1)
+/**
+ * Home's grid is made of app spaces, each split in two both ways so widgets can be sized in half steps. An app takes
+ * exactly one space, two steps by two, at every grid size: sized as a fraction of the page instead, an app took one
+ * and a half spaces on some grids and stopped lining up with anything.
+ */
+fun appSpanX(cols: Int) = if (cols >= 6) 2 else 1
+fun appSpanY(rows: Int) = if (rows >= 8) 2 else 1
+
+/** Grid steps, in the even counts that make whole app spaces, within what home allows. */
+fun evenSteps(v: Int, min: Int, max: Int) = (v + v % 2).coerceIn(min, max)
+const val MIN_STEP_COLS = 6
+const val MAX_STEP_COLS = 16
+const val MIN_STEP_ROWS = 8
+const val MAX_STEP_ROWS = 20
+
+/**
+ * Apps and folders put back on whole app spaces, a space each, the rest left where they are; anything that no longer
+ * fits finds the nearest free room. Null when everything is already on the grid.
+ */
+fun alignedToAppSpaces(items: List<HomeCell>, cols: Int, rows: Int): List<HomeCell>? {
+    val ax = appSpanX(cols); val ay = appSpanY(rows)
+    fun off(c: HomeCell) = (c.kind == HomeKind.App || c.kind == HomeKind.Folder) && (c.spanX != ax || c.spanY != ay || c.col % ax != 0 || c.row % ay != 0)
+    if (items.none(::off)) return null
+    val keep = items.filterNot(::off)
+    val moved = items.filter(::off).map { c ->
+        c.copy(spanX = ax, spanY = ay, col = ((c.col.toFloat() / ax).roundToInt() * ax).coerceIn(0, cols - ax), row = ((c.row.toFloat() / ay).roundToInt() * ay).coerceIn(0, rows - ay))
+    }
+    return fitted(keep + moved, cols, rows)
+}
 
 /** Saved layouts from the coarse 5 by 6 grid: every cell splits in two, so nothing visibly moves. */
 fun migrateGrid(s: Settings): Settings {
@@ -81,7 +107,11 @@ fun regrid(items: List<HomeCell>, fromCols: Int, fromRows: Int, toCols: Int, toR
         items.map { c ->
             val (col, sx) = scale(c.col, c.spanX, fromCols, toCols)
             val (row, sy) = scale(c.row, c.spanY, fromRows, toRows)
-            if (c.kind == HomeKind.App || c.kind == HomeKind.Folder) c.copy(col = col, row = row, spanX = appSpanX(toCols), spanY = appSpanY(toRows))
+            // Apps and folders land on a whole app space, never between two.
+            if (c.kind == HomeKind.App || c.kind == HomeKind.Folder) {
+                val ax = appSpanX(toCols); val ay = appSpanY(toRows)
+                c.copy(col = ((col.toFloat() / ax).roundToInt() * ax).coerceIn(0, (toCols - ax).coerceAtLeast(0)), row = ((row.toFloat() / ay).roundToInt() * ay).coerceIn(0, (toRows - ay).coerceAtLeast(0)), spanX = ax, spanY = ay)
+            }
             else c.copy(col = col, row = row, spanX = sx, spanY = sy)
         },
         toCols, toRows,
@@ -362,11 +392,19 @@ fun applyPreset(items: List<HomeCell>, preset: HomePreset, cols: Int, rows: Int,
     return fitted(shapes + kept, cols, rows)
 }
 
-/** Takes the last widget back out of a stack, into the nearest free spot. */
-fun unstack(items: List<HomeCell>, id: String, cols: Int, rows: Int): List<HomeCell> {
+/**
+ * Takes a widget back out of a stack, into the nearest free spot: [which], the one showing, or else the last added.
+ * The stack keeps the rest, in order.
+ */
+fun unstack(items: List<HomeCell>, id: String, cols: Int, rows: Int, which: Int? = null): List<HomeCell> {
     val c = items.firstOrNull { it.id == id } ?: return items
-    val last = c.stack.lastOrNull() ?: return items
-    val out = items.map { if (it.id == id) it.copy(stack = it.stack.dropLast(1)) else it }
+    if (c.stack.isEmpty()) return items
+    val all = listOf(c.widgetId) + c.stack
+    val target = which?.takeIf { it in all } ?: all.last()
+    val rest = all - target
+    val out = items.map { if (it.id == id) it.copy(widgetId = rest.first(), stack = rest.drop(1)) else it }
     val spot = findFree(out, c.spanX, c.spanY, c.page, Int.MAX_VALUE / 2, cols, rows) ?: return items
-    return out + HomeCell("w$last", HomeKind.Widget, spot.first, spot.second, spot.third, c.spanX, c.spanY, widgetId = last)
+    // Its own id, even when it was the stack's first widget, whose id the stack keeps.
+    val newId = "w$target".let { base -> if (out.any { it.id == base }) "$base-${all.size}-${rest.size}" else base }
+    return out + HomeCell(newId, HomeKind.Widget, spot.first, spot.second, spot.third, c.spanX, c.spanY, widgetId = target)
 }

@@ -84,7 +84,7 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
     fun widen(id: String) = edit { g, s -> g.map { c -> if (c.id == id) fullWidth(g, c, s.homeColumns) ?: c else c } }
 
     /** Takes the last widget back out of a stack, into the nearest free spot. */
-    fun unstack(id: String) = edit { g, s -> unstack(g, id, s.homeColumns, s.homeRows) }
+    fun unstack(id: String, which: Int? = null) = edit { g, s -> unstack(g, id, s.homeColumns, s.homeRows, which) }
 
     /** Takes an app out of a folder and gives it its own cell, as close to the folder as there's room. */
     fun takeOutOfFolder(folderId: String, key: String) = edit { g, s ->
@@ -268,6 +268,23 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
         bySize[it.homeColumns to it.homeRows] = gridOf(it)
         val back = bySize[c to r]
         it.copy(homeColumns = c, homeRows = r, grid = back ?: regrid(gridOf(it), it.homeColumns, it.homeRows, c, r))
+    }
+
+    /**
+     * Puts a home made on an uneven grid onto whole app spaces: an even number of steps each way, and every app and
+     * folder on a space of its own, so they line up with the dots shown while arranging. A home already on the grid,
+     * the default one included, is left exactly as it is.
+     */
+    fun alignToAppSpaces() {
+        val s = now
+        val c = evenSteps(s.homeColumns, MIN_STEP_COLS, MAX_STEP_COLS); val r = evenSteps(s.homeRows, MIN_STEP_ROWS, MAX_STEP_ROWS)
+        if (c != s.homeColumns || r != s.homeRows) setGrid(c, r)
+        store.update { st ->
+            val g = st.grid ?: return@update st
+            val fixed = alignedToAppSpaces(g, st.homeColumns, st.homeRows) ?: return@update st
+            bySize.clear()
+            st.copy(grid = fixed)
+        }
     }
 
     /** The page the home button returns to. */

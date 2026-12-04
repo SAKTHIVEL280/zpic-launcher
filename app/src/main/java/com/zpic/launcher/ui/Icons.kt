@@ -13,6 +13,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.outlined.Work
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Size
@@ -78,7 +86,9 @@ fun rememberIconColors(ink: Color, glyph: GlyphInk = GlyphInk.Theme, onWallpaper
     val c = MaterialTheme.colorScheme
     return remember(c, ink, glyph, onWallpaper, bg, fg) {
         val darkBehind = ink.luminance() > .5f
-        val themed = if (darkBehind) lerp(c.primary, Color.White, .35f) else c.primary
+        // On a light background the theme colour is darkened until it reads: in dark theme the primary is a pale tone
+        // that all but vanished on a light wallpaper.
+        val themed = if (darkBehind) lerp(c.primary, Color.White, .35f) else if (c.primary.luminance() > .3f) lerp(c.primary, Color.Black, .5f) else c.primary
         val mono = if (onWallpaper || darkBehind) Color.White else ink
         // Colours of your own replace the theme's: the background for tonal, surface and two-tone icons, the
         // symbol for every adaptive style including glyph-only.
@@ -114,23 +124,42 @@ fun AppIcon(
     val label = app.label(settings)
     val override = settings.iconOverrides[app.key] ?: IconOverride.Auto
     val custom by engine.customVersion.collectAsState()
-    val bitmap by produceState<ImageBitmap?>(null, app.key, app.installPath, label, settings.iconStyle, settings.iconPack, sizeDp, colors, override, if (override == IconOverride.Custom) custom else 0) {
-        value = engine.load(app, label, settings.iconStyle, settings.iconPack, engine.pxFor(sizeDp), colors, override)
+    // The icon, and whether it came from the icon pack: a pack's icons bring their own shape, but an app the pack
+    // doesn't cover gets Zpic's icon and must be cut to shape like any other, not left a square.
+    val px = engine.pxFor(sizeDp)
+    val loaded by produceState<Pair<ImageBitmap?, Boolean>>(
+        engine.peek(app, label, settings.iconStyle, settings.iconPack, px, colors, override, settings.tintPictureIcons) to
+            (settings.iconPack != null && override == IconOverride.Auto && engine.peekCovers(settings.iconPack, app) == true),
+        app.key, app.installPath, label, settings.iconStyle, settings.iconPack, sizeDp, colors, override, settings.tintPictureIcons, if (override == IconOverride.Custom) custom else 0) {
+        val pack = settings.iconPack
+        val fromPack = pack != null && override == IconOverride.Auto && engine.packCovers(pack, app)
+        value = engine.load(app, label, settings.iconStyle, settings.iconPack, engine.pxFor(sizeDp), colors, override, settings.tintPictureIcons) to fromPack
     }
+    val bitmap = loaded.first
     val motion = LocalMotion.current
     val morph by animateFloatAsState(if (pressed) 1f else 0f, motion.spatial(), label = "press")
     val scale by animateFloatAsState(if (pressed) 0.9f else 1f, motion.fastSpatial(), label = "scale")
     val morphShape = morphFor(settings.iconShape)
     val clip = override == IconOverride.Custom ||
-        (settings.iconStyle != IconStyle.Ghost || override == IconOverride.Original || override == IconOverride.Monogram) && settings.iconPack == null
-    Box(modifier.then(if (named) Modifier.semantics { contentDescription = label } else Modifier).size(sizeDp.dp).graphicsLayer {
-        scaleX = scale
-        scaleY = scale
-        if (clip) {
-            this.clip = true
-            shape = MorphShape(morphShape, morph.coerceIn(0f, 1f))
+        (settings.iconStyle != IconStyle.Ghost || override == IconOverride.Original || override == IconOverride.Monogram) && !loaded.second
+    // A work app says so, with a small briefcase and in what TalkBack reads: otherwise a work copy and a personal copy
+    // of the same app looked and sounded identical everywhere but the text list.
+    val description = if (app.isWork) "$label, work" else label
+    Box(modifier.then(if (named || app.isWork) Modifier.semantics { contentDescription = description } else Modifier).size(sizeDp.dp)) {
+        Box(Modifier.matchParentSize().graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+            if (clip) {
+                this.clip = true
+                shape = MorphShape(morphShape, morph.coerceIn(0f, 1f))
+            }
+        }) {
+            bitmap?.let { Image(it, null, Modifier.size(sizeDp.dp)) }
         }
-    }) {
-        bitmap?.let { Image(it, null, Modifier.size(sizeDp.dp)) }
+        if (app.isWork) Box(
+            Modifier.align(Alignment.BottomEnd).size((sizeDp * .38f).dp).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary).padding((sizeDp * .07f).dp),
+            Alignment.Center,
+        ) { Icon(Icons.Outlined.Work, null, tint = MaterialTheme.colorScheme.onPrimary) }
     }
 }

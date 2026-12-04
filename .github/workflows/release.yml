@@ -10,6 +10,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # The tag must be the app's own version: a release whose APK says otherwise would be offered to everyone as an
+      # update that never installs.
+      - name: Check the version
+        run: |
+          name=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          if [ "v$name" != "$GITHUB_REF_NAME" ]; then echo "::error::Tag $GITHUB_REF_NAME but versionName is $name."; exit 1; fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

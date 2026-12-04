@@ -63,7 +63,6 @@ import com.zpic.launcher.data.hideApps
 import com.zpic.launcher.data.newId
 import com.zpic.launcher.data.IconOverride
 import com.zpic.launcher.data.AppGroup
-import com.zpic.launcher.data.autoGroup
 import com.zpic.launcher.data.createGroup
 import com.zpic.launcher.data.customGroupId
 import com.zpic.launcher.data.groupId
@@ -126,13 +125,16 @@ fun AppMenu(app: AppEntry, settings: Settings, repo: SettingsRepo, onPlace: ((Ap
                 AppIcon(app, settings, 40, colors)
                 Text(app.label(settings), Modifier.padding(start = 16.dp), style = MaterialTheme.typography.titleLarge)
             }
-            shortcutList.forEach { s ->
+            // A shortcut opens the app straight away, so an app that pauses before opening, or is past today's
+            // limit, offers none: they would slip past the pause.
+            val gated = com.zpic.launcher.data.LaunchGate.decide(settings, app.key, com.zpic.launcher.data.LaunchGate.day()) is com.zpic.launcher.data.Gate.Pause
+            if (!gated) shortcutList.forEach { s ->
                 Item(Icons.Outlined.ArrowOutward, (s.shortLabel ?: s.longLabel ?: "").toString()) {
                     runCatching { context.getSystemService(LauncherApps::class.java).startShortcut(s, null, null) }
                     done()
                 }
             }
-            if (shortcutList.isNotEmpty()) HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
+            if (shortcutList.isNotEmpty() && !gated) HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
             val pinned = app.key in settings.favorites
             Item(Icons.Outlined.PushPin, if (pinned) "Remove from pinned list" else "Add to pinned list") {
                 repo.update { it.copy(favorites = if (pinned) it.favorites - app.key else it.favorites + app.key) }
@@ -149,7 +151,8 @@ fun AppMenu(app: AppEntry, settings: Settings, repo: SettingsRepo, onPlace: ((Ap
                 done()
             }
             Item(Icons.Outlined.DriveFileRenameOutline, "Rename") { renaming = true }
-            Item(Icons.Outlined.CreateNewFolder, "Add to app page folder") { foldering = true }
+            // Custom pages show every app in its own place and no folder row, so there an app page folder would do nothing.
+            if (settings.drawerMode != com.zpic.launcher.data.DrawerMode.Custom) Item(Icons.Outlined.CreateNewFolder, "Add to app page folder") { foldering = true }
             val second = settings.appDouble[app.key]?.let { k -> allApps.firstOrNull { it.key == k } }
             Item(Icons.Outlined.TouchApp, if (second != null) "Double-tap opens ${second.label(settings)}" else "Double-tap on home opens…") { doubling = true }
             Item(Icons.Outlined.AutoFixHigh, "Icon: ${look.title()}") { styling = true }
@@ -161,6 +164,8 @@ fun AppMenu(app: AppEntry, settings: Settings, repo: SettingsRepo, onPlace: ((Ap
             Item(Icons.Outlined.FolderOpen, "Group: ${groupTitle(settings, shownGroupId) ?: "Other"}") { moving = true }
             Item(Icons.Outlined.VisibilityOff, "Hide") {
                 repo.update { hideApps(it, setOf(app.key)) }
+                // It disappears at once, from the dock and pinned list too, so say where it went and how to get it back.
+                SystemActions.toast(context, "${app.label(settings)} hidden. Bring it back in Settings, Focus, Hidden apps")
                 done()
             }
             Item(Icons.Outlined.Info, "App info") {

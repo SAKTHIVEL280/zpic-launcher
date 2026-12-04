@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
 import androidx.core.net.toUri
+import androidx.core.graphics.drawable.toDrawable
 import android.Manifest
 import android.app.Activity
 import android.content.ComponentName
@@ -136,6 +137,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -144,6 +147,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -235,7 +239,7 @@ class SettingsActivity : ComponentActivity() {
                     androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
                         isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = light
                     }
-                    window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(page.toArgb()))
+                    window.setBackgroundDrawable(page.toArgb().toDrawable())
                 }
                 Surface(Modifier.fillMaxSize(), color = page) {
                     SettingsRoot(settings, direct) { finish() }
@@ -246,6 +250,7 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        SystemActions.afterHomeRequest(this)
         // A wallpaper set from another app may have changed the colours shown here.
         (application as ZpicApp).wallpaperState.refresh()
         (application as ZpicApp).updater.resumed()
@@ -319,7 +324,16 @@ private fun SettingsRoot(settings: Settings, direct: String?, finish: () -> Unit
                     .padding(horizontal = 16.dp).padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                CompositionLocalProvider(LocalFound provides found) { when (current) {
+                // Counted up each time Settings comes back to the screen, so a page that shows whether something is allowed
+                // checks again after you've been to Android's settings to allow it.
+                var resumes by remember { mutableIntStateOf(0) }
+                val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                DisposableEffect(owner) {
+                    val observer = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumes++ }
+                    owner.lifecycle.addObserver(observer)
+                    onDispose { owner.lifecycle.removeObserver(observer) }
+                }
+                CompositionLocalProvider(LocalFound provides found, LocalResumes provides resumes) { when (current) {
                     null -> if (settings.onboarded) Index(query, { query = it }) { page, row -> found = row; route = page } else Welcome(settings, update)
                     "Look and feel" -> Look(settings, update)
                     "Clock" -> ClockPage(settings, update)
@@ -363,6 +377,8 @@ private fun RowSurface(modifier: Modifier = Modifier, key: String? = null, conte
 
 /** The row opened from a search result: the title of the row to scroll to and flash, while it's showing. */
 private val LocalFound = compositionLocalOf<String?> { null }
+/** How many times Settings has come back to the screen; read by pages whose notes depend on what's been allowed. */
+private val LocalResumes = compositionLocalOf { 0 }
 
 private class Found(val requester: BringIntoViewRequester, val flash: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>)
 
@@ -430,6 +446,8 @@ private fun Welcome(s: Settings, up: Up) {
 
 @Composable
 private fun Index(query: String, onQuery: (String) -> Unit, go: (page: String, row: String?) -> Unit) {
+    // Re-checked on return from Android's settings, where you may have just allowed what a note asks for.
+    @Suppress("UNUSED_VARIABLE") val resumed = LocalResumes.current
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHaptics.current
@@ -551,7 +569,10 @@ private fun SearchResults(query: String, open: (page: String, row: String?) -> U
 @Composable
 private fun <T> Choice(title: String, options: List<T>, selected: T, name: (T) -> String = { it.toString() }, hint: String? = null, onPick: (T) -> Unit) {
     val haptics = LocalHaptics.current
-    if (options.size <= 3) {
+    // Side by side only while the labels fit: with large text they were cut to "Expr…", so the list opens instead.
+    val fontScale = LocalDensity.current.fontScale
+    val longest = options.maxOfOrNull { name(it).length } ?: 0
+    if (options.size <= 3 && fontScale * longest <= if (options.size == 3) 11f else 16f) {
         RowSurface(key = title) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 TwoLine(title, hint)
@@ -587,7 +608,7 @@ private fun <T> Choice(title: String, options: List<T>, selected: T, name: (T) -
             Text(title, Modifier.padding(start = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
             options.forEach { o ->
                 Row(
-                    Modifier.fillMaxWidth().clickable { haptics?.tick(); onPick(o); open = false }.padding(horizontal = 12.dp, vertical = 4.dp),
+                    Modifier.fillMaxWidth().selectable(o == selected, role = androidx.compose.ui.semantics.Role.RadioButton) { haptics?.tick(); onPick(o); open = false }.padding(horizontal = 12.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RadioButton(o == selected, null, Modifier.padding(12.dp))
@@ -601,11 +622,12 @@ private fun <T> Choice(title: String, options: List<T>, selected: T, name: (T) -
 @Composable
 private fun Toggle(title: String, hint: String? = null, checked: Boolean, onChange: (Boolean) -> Unit) {
     val haptics = LocalHaptics.current
-    RowSurface(Modifier.clickable { haptics?.tick(); onChange(!checked) }, key = title) {
+    // The whole row is the switch, so TalkBack reads its name and whether it's on as one thing.
+    RowSurface(Modifier.toggleable(checked, role = androidx.compose.ui.semantics.Role.Switch) { haptics?.tick(); onChange(it) }, key = title) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TwoLine(title, hint, Modifier.weight(1f))
             Spacer(Modifier.width(16.dp))
-            Switch(checked, { haptics?.tick(); onChange(it) }, thumbContent = if (checked) { { Icon(Icons.Outlined.Check, null, Modifier.size(16.dp)) } } else null)
+            Switch(checked, null, thumbContent = if (checked) { { Icon(Icons.Outlined.Check, null, Modifier.size(16.dp)) } } else null)
         }
     }
 }
@@ -747,6 +769,16 @@ private fun Permissions(up: Up) {
                     Text(if (a.uses.size > 1) "${i + 1}. $use" else use, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                 }
                 if (a.note != null) Text(a.note, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant.copy(alpha = .8f))
+                // Android 13 and later grey out these two for an app installed from a downloaded file, as Zpic is
+                // from GitHub, until it's allowed once in the app's own page. Without saying so, the switch just
+                // won't turn on.
+                if (!ok && a.runtime == null && a.title != "Usage access" && android.os.Build.VERSION.SDK_INT >= 33) {
+                    Text(
+                        "Greyed out, or says “Restricted setting”? Open Zpic's App info, tap ⋮ at the top, choose Allow restricted settings, then try again.",
+                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                    )
+                    TextButton({ SystemActions.start(context, Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) }, contentPadding = PaddingValues(0.dp)) { Text("Open App info") }
+                }
             }
         }
     }
@@ -789,10 +821,12 @@ private fun Look(s: Settings, up: Up) {
         Toggle("Pure black", "True black everywhere, for OLED screens. Turns dark theme on.", s.pureBlack) { v -> up { it.copy(pureBlack = v) } }
     }
     // Every colour on home can be your own; each starts automatic, chosen to suit the wallpaper and theme.
+    // With separate dark-theme colours, the rows below, and saving and using a colour set, work on whichever theme
+    // is chosen here.
+    var editingDark by rememberSaveable { mutableStateOf(false) }
+    val dark = s.darkColours != null && editingDark
+    val editingColours = if (dark) s.darkColours.orEmpty() else s.colours()
     Group("Your colours") {
-        // With separate dark-theme colours, the rows below edit whichever theme is chosen here.
-        var editingDark by rememberSaveable { mutableStateOf(false) }
-        val dark = s.darkColours != null && editingDark
         val shown = if (dark) s.withColours(s.darkColours.orEmpty()) else s
         fun set(slot: ColourSlot, c: Int?) = up {
             if (dark) it.copy(darkColours = it.withColours(it.darkColours.orEmpty()).withColour(slot, c).colours()) else it.withColour(slot, c)
@@ -825,8 +859,8 @@ private fun Look(s: Settings, up: Up) {
     // Colour sets: today's colours kept under a name, to swap between moods or seasons in one tap.
     Group("Saved colour sets") {
         var naming by remember { mutableStateOf(false) }
-        Note("Save your colours", if (s.colours().isEmpty()) "Pick a colour or two above, then keep them here as a set." else "Keeps the ${s.colours().size} colours above as a set you can come back to.") {
-            FilledTonalButton({ naming = true }, enabled = s.colours().isNotEmpty()) { Text("Save as a set") }
+        Note("Save your colours", if (editingColours.isEmpty()) "Pick a colour or two above, then keep them here as a set." else "Keeps the ${editingColours.size} colours above as a set you can come back to.") {
+            FilledTonalButton({ naming = true }, enabled = editingColours.isNotEmpty()) { Text("Save as a set") }
         }
         s.colourSets.forEach { set ->
             RowSurface(key = "set-${set.name}") {
@@ -838,7 +872,7 @@ private fun Look(s: Settings, up: Up) {
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton({ up { it.withColours(set.colours) } }) { Text("Use") }
+                        FilledTonalButton({ up { if (dark) it.copy(darkColours = set.colours) else it.withColours(set.colours) } }) { Text("Use") }
                         TextButton({ up { it.copy(colourSets = it.colourSets.filter { x -> x.name != set.name }) } }) { Text("Delete") }
                     }
                 }
@@ -853,7 +887,7 @@ private fun Look(s: Settings, up: Up) {
                 confirmButton = {
                     TextButton({
                         val n = name.trim().ifEmpty { "Set ${s.colourSets.size + 1}" }
-                        up { it.copy(colourSets = it.colourSets.filter { x -> x.name != n } + com.zpic.launcher.data.ColourSet(n, it.colours())) }
+                        up { it.copy(colourSets = it.colourSets.filter { x -> x.name != n } + com.zpic.launcher.data.ColourSet(n, if (dark) it.darkColours.orEmpty() else it.colours())) }
                         naming = false
                     }) { Text("Save") }
                 },
@@ -995,8 +1029,10 @@ private fun HomePage(s: Settings, up: Up) {
         }
     }
     Group("Grid") {
-        Range("Columns", s.homeColumns.toFloat(), 4f..16f, 11, { "${it.roundToInt()}" }) { v -> home.setGrid(cols = v.roundToInt()) }
-        Range("Rows", s.homeRows.toFloat(), 6f..20f, 13, { "${it.roundToInt()}" }) { v -> home.setGrid(rows = v.roundToInt()) }
+        // Counted in app spaces, as home shows them: the grid underneath has two steps per space, for widgets' half sizes.
+        Note("Columns and rows count app spaces", "One app fills one space; widgets can also take half a space. While arranging, every space shows as a slot.")
+        Range("Columns", (s.homeColumns / 2).toFloat(), (com.zpic.launcher.data.MIN_STEP_COLS / 2f)..(com.zpic.launcher.data.MAX_STEP_COLS / 2f), com.zpic.launcher.data.MAX_STEP_COLS / 2 - com.zpic.launcher.data.MIN_STEP_COLS / 2 - 1, { "${it.roundToInt()}" }) { v -> home.setGrid(cols = v.roundToInt() * 2) }
+        Range("Rows", (s.homeRows / 2).toFloat(), (com.zpic.launcher.data.MIN_STEP_ROWS / 2f)..(com.zpic.launcher.data.MAX_STEP_ROWS / 2f), com.zpic.launcher.data.MAX_STEP_ROWS / 2 - com.zpic.launcher.data.MIN_STEP_ROWS / 2 - 1, { "${it.roundToInt()}" }) { v -> home.setGrid(rows = v.roundToInt() * 2) }
         // Also here: it sizes home and dock icons too, and on App pages it only shows when they have icons.
         Range("Icon size", s.iconSize.toFloat(), 40f..72f, 15, { "${it.roundToInt()} dp" }) { v -> up { it.copy(iconSize = v.roundToInt()) } }
         Toggle("App labels", null, s.homeLabels) { v -> up { it.copy(homeLabels = v) } }
@@ -1118,6 +1154,8 @@ private fun Confirm(title: String, text: String, action: String, onDismiss: () -
 
 @Composable
 private fun AppsPage(s: Settings, up: Up) {
+    // Re-checked on return from Android's settings, where you may have just allowed what a note asks for.
+    @Suppress("UNUSED_VARIABLE") val resumed = LocalResumes.current
     val context = LocalContext.current
     Group("Layout") {
         Choice("App page", DrawerMode.entries, s.drawerMode, {
@@ -1183,6 +1221,7 @@ private fun AppsPage(s: Settings, up: Up) {
     }
     Group("Search") {
         PermissionToggle("Search contacts", "Stays on your phone", Manifest.permission.READ_CONTACTS, s.searchContacts) { v -> up { it.copy(searchContacts = v) } }
+        Toggle("Search app shortcuts", "Things apps can jump straight to, like a new message or a saved place", s.searchShortcuts) { v -> up { it.copy(searchShortcuts = v) } }
         Choice("Search bar", SearchPosition.entries, s.searchPosition, { when (it) { SearchPosition.Bottom -> "Bottom"; SearchPosition.Top -> "Top" } }, onPick = { v -> up { it.copy(searchPosition = v) } })
         Toggle("Open keyboard with apps", "Start typing as soon as the page opens", s.autoKeyboard) { v -> up { it.copy(autoKeyboard = v) } }
         Toggle("Open the only match", "Launch as soon as search finds one app", s.autoLaunch) { v -> up { it.copy(autoLaunch = v) } }
@@ -1214,6 +1253,12 @@ private fun IconsPage(s: Settings, up: Up) {
         }, hint = null, onPick = { v -> up { it.copy(iconStyle = v) } })
         if (s.iconStyle == IconStyle.Ghost) Choice("Glyph colour", GlyphInk.entries, s.glyphInk, { if (it == GlyphInk.Theme) "Match theme" else "White" }, onPick = { v -> up { it.copy(glyphInk = v) } })
         Choice("Shape", IconShape.entries, s.iconShape, onPick = { v -> up { it.copy(iconShape = v) } })
+        // Only themed styles recolour icons, so only they have pictures to tint.
+        if (s.iconStyle != IconStyle.System && s.iconStyle != IconStyle.Monogram) Toggle(
+            "Tint detailed icons",
+            "Icons that are pictures, like game art, take your theme's colours. Off, they keep their own.",
+            s.tintPictureIcons,
+        ) { v -> up { it.copy(tintPictureIcons = v) } }
         if (s.iconStyle != IconStyle.System) {
             ColorRow("Background colour", s.iconBgColor, autoText = "From your theme") { c -> up { it.copy(iconBgColor = c) } }
             ColorRow("Symbol colour", s.iconFgColor, autoText = "From your theme") { c -> up { it.copy(iconFgColor = c) } }
@@ -1282,7 +1327,7 @@ private fun ArtEditor(design: ArtDesign, target: WallpaperTarget, onTarget: (Wal
                             WallpaperTarget.entries.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                             else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                         },
-                    ) { Text(o.screens(), maxLines = 1) }
+                    ) { Text(o.screens(), maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
                 }
             }
             Button({ onApply(spec) }, Modifier.fillMaxWidth()) { Text("Set wallpaper") }
@@ -1379,6 +1424,8 @@ private val gestureChoices = listOf(Gesture.None, Gesture.Notifications, Gesture
 
 @Composable
 private fun GesturesPage(s: Settings, up: Up) {
+    // Re-checked on return from Android's settings, where you may have just allowed what a note asks for.
+    @Suppress("UNUSED_VARIABLE") val resumed = LocalResumes.current
     val context = LocalContext.current
     Group("Home screen") {
         Note("Swipe up", "Always opens your apps")
@@ -1460,10 +1507,20 @@ private fun FocusPage(s: Settings, up: Up) {
                 // Start and end on the same hour can never be "between" them, so it would silently never turn on.
                 m.startHour == m.endHour -> ". Start and end are the same hour, so the schedule never turns it on"
                 byClock -> ", ${m.startHour}:00 to ${m.endHour}:00. On now, by its schedule"
+                s.modeOff == m.id && System.currentTimeMillis() < s.modeOffUntil -> ", ${m.startHour}:00 to ${m.endHour}:00. Off until ${m.endHour}:00, then back on schedule"
                 else -> ", ${m.startHour}:00 to ${m.endHour}:00"
             }
             // Shows as on while its schedule has it on, not only when switched on by hand.
-            Toggle(m.name, hint, s.manualMode == m.id || byClock) { v -> up { it.copy(manualMode = if (v) m.id else null) } }
+            Toggle(m.name, hint, s.manualMode == m.id || byClock) { v ->
+                up {
+                    when {
+                        v -> it.copy(manualMode = m.id, modeOff = null)
+                        // Its schedule has it on: off until the schedule would end it, then the schedule carries on as usual.
+                        byClock -> it.copy(manualMode = null, modeOff = m.id, modeOffUntil = com.zpic.launcher.data.nextHour(m.endHour))
+                        else -> it.copy(manualMode = null)
+                    }
+                }
+            }
             Note("${m.name} options") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({ chooser = "mode:${m.id}" }) { Text("Hide apps") }
@@ -1502,7 +1559,7 @@ private fun AppPickDialog(title: String, apps: List<AppEntry>, s: Settings, init
                 items(apps, key = { it.key }) { a ->
                     val on = a.key in picked
                     Row(
-                        Modifier.fillMaxWidth().clickable { if (on) picked.remove(a.key) else picked.add(a.key) }.padding(vertical = 8.dp),
+                        Modifier.fillMaxWidth().toggleable(on, role = androidx.compose.ui.semantics.Role.Checkbox) { if (on) picked.remove(a.key) else picked.add(a.key) }.padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(a.label(s), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal)
@@ -1519,6 +1576,8 @@ private fun AppPickDialog(title: String, apps: List<AppEntry>, s: Settings, init
 
 @Composable
 private fun NotificationsPage(s: Settings, up: Up) {
+    // Re-checked on return from Android's settings, where you may have just allowed what a note asks for.
+    @Suppress("UNUSED_VARIABLE") val resumed = LocalResumes.current
     val context = LocalContext.current
     val app = context.applicationContext as ZpicApp
     val apps by app.apps.apps.collectAsState()

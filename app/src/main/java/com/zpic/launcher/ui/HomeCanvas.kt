@@ -106,6 +106,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
@@ -141,6 +142,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -318,6 +320,8 @@ private fun WidgetCell(cell: HomeCell, box: DpSize) {
     val ids = listOf(cell.widgetId) + cell.stack
     if (ids.size == 1) { OneWidget(cell.widgetId, box); return }
     val pager = rememberPagerState { ids.size }
+    // Which widget is showing, so Setup and Unstack act on the one you're looking at.
+    LaunchedEffect(pager.currentPage, ids) { stackShowing[cell.id] = ids[pager.currentPage.coerceIn(0, ids.lastIndex)] }
     Box(Modifier.fillMaxSize()) {
         HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !LocalHomeEditing.current) { OneWidget(ids[it], box) }
         // On a small dark pill, so the dots read on a light widget as well as a dark one.
@@ -329,6 +333,9 @@ private fun WidgetCell(cell: HomeCell, box: DpSize) {
         }
     }
 }
+
+/** The widget each stack is showing, by the stack's id. */
+private val stackShowing = androidx.compose.runtime.mutableStateMapOf<String, Int>()
 
 /** Widget views on screen, so a dragged widget can carry a picture of itself instead of a placeholder. */
 private val liveWidgets = HashMap<Int, java.lang.ref.WeakReference<android.view.View>>()
@@ -733,14 +740,28 @@ private fun PageCanvas(
         val chPx = constraints.maxHeight.toFloat() / s.homeRows
         val cw = with(density) { cwPx.toDp() }; val ch = with(density) { chPx.toDp() }
         val live = editor.dragged
-        // Grid guides only while something is moving or resizing. At rest they were just noise over the wallpaper.
+        // The grid, shown whenever you're arranging, so what you see is what things snap to. Each app space (the
+        // columns and rows in Settings, one app each) is a faint slot; while something moves or resizes, dots mark the
+        // half steps a widget can also take. In the page's text colour, so it reads on any wallpaper.
         val guiding = editor.editing && (live != null || editor.resizing != null)
-        val guideState = animateFloatAsState(if (guiding) 1f else 0f, motion.effects(), label = "guides")
+        val slotsState = animateFloatAsState(if (editor.editing) 1f else 0f, motion.effects(), label = "slots")
+        val stepsState = animateFloatAsState(if (guiding) 1f else 0f, motion.effects(), label = "steps")
+        val ax = appSpanX(s.homeColumns); val ay = appSpanY(s.homeRows)
         Canvas(Modifier.fillMaxSize()) {
-            val guide = guideState.value
-            if (guide <= 0f) return@Canvas
-            val dot = Color.White.copy(alpha = .5f * guide)
-            for (c in 1 until s.homeColumns) for (r in 1 until s.homeRows) drawCircle(dot, 1.5.dp.toPx(), Offset(c * cwPx, r * chPx))
+            val slots = slotsState.value
+            if (slots <= 0f) return@Canvas
+            val inset = 5.dp.toPx(); val r = 14.dp.toPx(); val line = 1.dp.toPx()
+            val sw = ax * cwPx; val sh = ay * chPx
+            for (c in 0 until s.homeColumns / ax) for (row in 0 until s.homeRows / ay) {
+                val tl = Offset(c * sw + inset, row * sh + inset)
+                val size = androidx.compose.ui.geometry.Size(sw - inset * 2, sh - inset * 2)
+                drawRoundRect(ink.copy(alpha = .07f * slots), tl, size, androidx.compose.ui.geometry.CornerRadius(r))
+                drawRoundRect(ink.copy(alpha = .22f * slots), tl, size, androidx.compose.ui.geometry.CornerRadius(r), style = androidx.compose.ui.graphics.drawscope.Stroke(line))
+            }
+            val steps = stepsState.value
+            if (steps > 0f) for (c in 1 until s.homeColumns) for (row in 1 until s.homeRows) {
+                drawCircle(ink.copy(alpha = .6f * steps), 1.6.dp.toPx(), Offset(c * cwPx, row * chPx))
+            }
         }
         // Where the item will land, shown while dragging so a drop is never a surprise.
         if (live != null && editor.dragPage == page) {
@@ -852,7 +873,8 @@ private fun PageCanvas(
                                 when {
                                     selected -> Modifier.border(2.dp, scheme.primary, frame).then(if (widget) Modifier else Modifier.background(scheme.primary.copy(alpha = .14f)))
                                     widget -> Modifier
-                                    else -> Modifier.background(Color.White.copy(alpha = .07f)).border(1.dp, Color.White.copy(alpha = .32f), frame)
+                                    // In the page's text colour, so the outline shows on a light wallpaper as well as a dark one.
+                                    else -> Modifier.background(ink.copy(alpha = .07f)).border(1.dp, ink.copy(alpha = .32f), frame)
                                 },
                             )
                             .pointerInput(base.id) { detectTapGestures { haptics?.tick(); editor.selected = if (editor.selected == base.id) null else base.id } }
@@ -888,7 +910,7 @@ private fun PageCanvas(
         if (editor.editing && live == null && items.none { it.page == page }) Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
             Text(
                 "This page is empty.\nAdd apps or widgets with the buttons below, or drag something here.",
-                color = Color.White.copy(alpha = .85f), fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                color = ink.copy(alpha = .85f), fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
         }
         // The action pill sits by the item, above it unless it's at the top of the page.
@@ -973,6 +995,32 @@ private fun EditAction(icon: ImageVector, label: String, modifier: Modifier = Mo
             Icon(icon, null, Modifier.size(24.dp), tint = Color.White)
         }
         CappedText { Text(label, Modifier.padding(top = 6.dp), fontSize = 12.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+/** Columns and rows of app spaces, a step at a time, applied at once so the page and its dots show the result. */
+@Composable
+private fun GridSteppers(cols: Int, rows: Int, onChange: (Int, Int) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val haptics = LocalHaptics.current
+    @Composable
+    fun Stepper(label: String, value: Int, range: IntRange, set: (Int) -> Unit, modifier: Modifier) {
+        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), fontSize = 13.sp, color = scheme.onSurface, maxLines = 1)
+            IconButton({ haptics?.tick(); set(value - 1) }, enabled = value > range.first) { Icon(Icons.Outlined.Remove, "Fewer $label".lowercase().replaceFirstChar { it.uppercase() }) }
+            Text("$value", Modifier.widthIn(min = 20.dp), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            IconButton({ haptics?.tick(); set(value + 1) }, enabled = value < range.last) { Icon(Icons.Outlined.Add, "More $label".lowercase().replaceFirstChar { it.uppercase() }) }
+        }
+    }
+    Surface(shape = RoundedCornerShape(24.dp), color = scheme.surfaceContainerHigh.copy(alpha = .96f), shadowElevation = 4.dp) {
+        Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 8.dp)) {
+            Row {
+                Stepper("Columns", cols, com.zpic.launcher.data.MIN_STEP_COLS / 2..com.zpic.launcher.data.MAX_STEP_COLS / 2, { onChange(it, rows) }, Modifier.weight(1f))
+                Spacer(Modifier.size(8.dp))
+                Stepper("Rows", rows, com.zpic.launcher.data.MIN_STEP_ROWS / 2..com.zpic.launcher.data.MAX_STEP_ROWS / 2, { onChange(cols, it) }, Modifier.weight(1f))
+            }
+            Text("Each slot is one app space. Widgets can also take half a space.", fontSize = 12.sp, lineHeight = 16.sp, color = scheme.onSurfaceVariant, modifier = Modifier.padding(end = 12.dp))
+        }
     }
 }
 
@@ -1062,6 +1110,8 @@ fun HomePages(
     home: Int, modePage: Int, editor: HomeEditor, onLaunch: Launch, onMenu: (AppEntry) -> Unit,
     onAddWidget: (Int) -> Unit, onWallpaper: () -> Unit, onCustomize: () -> Unit, onSettingsPage: (String) -> Unit, onConfigure: (HomeCell) -> Unit,
     modifier: Modifier = Modifier,
+    /** Counts Home presses made on home, each of which goes back to the main page. */
+    toMain: Int = 0,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as ZpicApp
@@ -1075,7 +1125,7 @@ fun HomePages(
     val pages = remember(s.grid, s.widgetId, s.homeColumns, s.homeRows, s.homePages) { arrangement.pageCount(s) }
     val pager = rememberPagerState(initialPage = s.homeMain.coerceIn(0, pages - 1)) { pages }
     LaunchedEffect(modePage) { if (modePage in 0 until pages) pager.animateScrollToPage(modePage, animationSpec = motion.settle()) }
-    LaunchedEffect(home) { if (home > 0) pager.animateScrollToPage(s.homeMain.coerceIn(0, pages - 1), animationSpec = motion.settle()) }
+    LaunchedEffect(toMain) { if (toMain > 0) pager.animateScrollToPage(s.homeMain.coerceIn(0, pages - 1), animationSpec = motion.settle()) }
     BackHandler(editor.editing) { editor.close() }
 
     var folder by remember { mutableStateOf<String?>(null) }
@@ -1087,9 +1137,14 @@ fun HomePages(
     // Home also closes anything open over the home screen, as the system launcher does.
     LaunchedEffect(home) { if (home > 0) { folder = null; peeking = null; addSheet = false; dockSheet = false; renaming = null; styling = null } }
     var deleting by remember { mutableStateOf<Int?>(null) }
+    // The grid's size, changed right on the page you're arranging, with the dots following as you go.
+    var gridOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(editor.editing) { if (!editor.editing) gridOpen = false }
     var quick by remember { mutableStateOf<HomeKind?>(null) }
     var colouring by remember { mutableStateOf<HomeCell?>(null) }
     var clockColouring by remember { mutableStateOf(false) }
+    // Home closes every sheet and question on home, not only some of them.
+    LaunchedEffect(home) { if (home > 0) { quick = null; colouring = null; clockColouring = false; deleting = null } }
     // Done on an empty page goes back to the main one, rather than leave home showing nothing.
     LaunchedEffect(editor.editing) {
         if (!editor.editing && items.none { it.page == pager.currentPage } && pager.currentPage != s.homeMain) {
@@ -1136,6 +1191,10 @@ fun HomePages(
     val zoomT = animateFloatAsState(if (editor.editing && !editor.holdZoom) 1f else 0f, motion.settle(), label = "zoom")
     var frame by remember { mutableStateOf(Rect.Zero) }
     var screen by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    // Positions are measured within home itself, not on the screen: home is scaled and moved as a whole while the app
+    // pages open and apps launch, and measured on the screen every item redrew on every frame of that.
+    var outer by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+    fun local(c: androidx.compose.ui.layout.LayoutCoordinates): Rect = outer?.takeIf { it.isAttached }?.localBoundingBoxOf(c) ?: c.boundsInRoot()
     val wallpaper = rememberWallpaper()
     val luma = wallpaper.measured(s.wallLuma)
     val fallback = if (luma == null) wallpaper.protection() * (1f - s.wallpaperDim * 2f).coerceAtLeast(0f) else 0f
@@ -1151,8 +1210,9 @@ fun HomePages(
     val gap = with(LocalDensity.current) { 12.dp.toPx() }
     val room = toolbarTop - topBarBottom - gap * 2
     val measured = frame.height > 0f && topBarBottom > 0f && room > 0f
-    val fit = if (measured) (room / frame.height).coerceIn(.55f, .9f) else .8f
-    val shiftY = if (measured) topBarBottom + gap + (room - frame.height * fit) / 2 - frame.top else frame.height * .1f
+    // Eased, so the page settles into a new size rather than snapping when the top bar grows a line (Undo, the grid).
+    val fit by animateFloatAsState(if (measured) (room / frame.height).coerceIn(.55f, .9f) else .8f, motion.settle(), label = "fit")
+    val shiftY by animateFloatAsState(if (measured) topBarBottom + gap + (room - frame.height * fit) / 2 - frame.top else frame.height * .1f, motion.settle(), label = "shift")
     val zoomAt = { 1f + (fit - 1f) * zoomT.value }
     SideEffect { editor.zoom = if (editor.editing && !editor.holdZoom) fit else 1f }
     var pageWidth by remember { mutableFloatStateOf(1f) }
@@ -1173,8 +1233,10 @@ fun HomePages(
                 HomeKind.Intention -> add(Triple(Icons.Outlined.Edit, "Edit") { quick = HomeKind.Intention })
                 HomeKind.Shelf -> add(Triple(Icons.Outlined.Tune, "Options") { quick = HomeKind.Shelf })
                 HomeKind.Widget -> {
-                    if (c.stack.isNotEmpty()) add(Triple(Icons.Outlined.Remove, "Unstack") { arrangement.unstack(c.id) })
-                    if (canReconfigure(AppWidgetManager.getInstance(context).getAppWidgetInfo(c.widgetId))) add(Triple(Icons.Outlined.Tune, "Setup") { onConfigure(c) })
+                    // A stack acts on the widget it's showing.
+                    val shown = stackShowing[c.id]?.takeIf { it == c.widgetId || it in c.stack } ?: c.widgetId
+                    if (c.stack.isNotEmpty()) add(Triple(Icons.Outlined.Remove, "Unstack") { arrangement.unstack(c.id, shown) })
+                    if (canReconfigure(AppWidgetManager.getInstance(context).getAppWidgetInfo(shown))) add(Triple(Icons.Outlined.Tune, "Setup") { onConfigure(c.copy(widgetId = shown)) })
                 }
                 HomeKind.Media, HomeKind.Battery, HomeKind.Calendar -> add(Triple(Icons.Outlined.Palette, "Style") { styling = c })
                 HomeKind.Folder -> add(Triple(Icons.Outlined.DriveFileRenameOutline, "Rename") { renaming = c })
@@ -1203,14 +1265,14 @@ fun HomePages(
             if (c.kind in setOf(HomeKind.App, HomeKind.Folder, HomeKind.Pins, HomeKind.Intention, HomeKind.Shelf)) {
                 add(Triple(Icons.Outlined.Palette, "Colour") { colouring = c })
             }
-            if (!s.lockLayout) add(Triple(Icons.Outlined.Delete, "Remove") { arrangement.remove(c.id); editor.selected = null })
+            if (!s.lockLayout) add(Triple(Icons.Outlined.Delete, if (c.kind == HomeKind.Widget && c.stack.isNotEmpty()) "Remove stack" else "Remove") { arrangement.remove(c.id); editor.selected = null })
         }
     }
 
     // Remembered: a static local given a new value re-runs everything below it, and this one was new every time.
     val peek = remember(haptics) { { a: AppEntry -> haptics?.tick(); peeking = a.key } }
     CompositionLocalProvider(LocalHomeEditing provides editor.editing, LocalInkAt provides inkAt, LocalShelfPeek provides peek) {
-        Box(modifier.fillMaxSize()) {
+        Box(modifier.fillMaxSize().onGloballyPositioned { outer = it }) {
         // Everything but the page is dimmed, so the page reads as a card and its edges are obvious.
         val dimState = animateFloatAsState(if (editor.editing) .62f else 0f, motion.settle(), label = "dim")
         // Tapping the dimmed area around the page finishes arranging.
@@ -1231,14 +1293,16 @@ fun HomePages(
                 // Home's grid is placed left to right in every language, so dragging right always moves an item right.
                 CompositionLocalProvider(LocalContentDirection provides LocalLayoutDirection.current, LocalLayoutDirection provides LayoutDirection.Ltr) {
                 BoxWithConstraints(
-                    Modifier.fillMaxSize().onGloballyPositioned { frame = it.boundsInRoot(); screen = it.findRootCoordinates().size }
+                    Modifier.fillMaxSize().onGloballyPositioned { frame = local(it); screen = it.findRootCoordinates().size }
                         .graphicsLayer { val z = zoomAt(); scaleX = z; scaleY = z; translationY = shiftY * zoomT.value; transformOrigin = TransformOrigin(.5f, 0f) }
-                        .onGloballyPositioned { pageRect = it.boundsInRoot() },
+                        .onGloballyPositioned { pageRect = local(it) },
                 ) {
                     pageWidth = constraints.maxWidth.toFloat()
                     val measured = androidx.compose.ui.unit.IntSize(constraints.maxWidth, constraints.maxHeight)
                     SideEffect { editor.pageSize = measured }
-                    HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = pages > 1 && editor.dragged == null && editor.resizing == null, beyondViewportPageCount = if (editor.dragged != null) pages else 1) { page ->
+                    // Nearby pages stay composed, so their widgets aren't rebuilt (a binder call and a layout each) every
+                    // time a swipe brings them back; all of them while something is carried between pages.
+                    HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = pages > 1 && editor.dragged == null && editor.resizing == null, beyondViewportPageCount = if (editor.dragged != null) pages else (pages - 1).coerceIn(1, 4)) { page ->
                         Box(
                             Modifier.fillMaxSize().then(
                                 if (editor.editing) Modifier.pointerInput(Unit) { detectTapGestures { editor.selected = null } } else Modifier,
@@ -1339,11 +1403,12 @@ fun HomePages(
             Box(Modifier.fillMaxSize()) {
                 // Only as tall as the toolbar needs, so the bottom of the page isn't dimmed as if disabled.
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(150.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .62f)))))
-                Row(
+                Column(
                     Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)
-                        .onGloballyPositioned { topBarBottom = it.boundsInRoot().bottom },
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                        .onGloballyPositioned { topBarBottom = local(it).bottom },
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     // The chips wrap onto a second line rather than run off a narrow screen; Done is measured first, so
                     // it always has its room.
                     androidx.compose.foundation.layout.FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1359,16 +1424,22 @@ fun HomePages(
                             scope.launch { delay(120); pager.animateScrollToPage(added, animationSpec = motion.settle()) }
                         }
                         if (pages > 1) PageChip(Icons.Outlined.Delete, "Delete page") { deleting = pager.currentPage }
+                        // The grid as you see it: app spaces across by down, the same numbers Settings shows.
+                        PageChip(Icons.Outlined.GridView, "Grid ${s.homeColumns / 2} × ${s.homeRows / 2}", gridOpen) { gridOpen = !gridOpen }
                     }
                     Spacer(Modifier.size(8.dp))
                     Button({ haptics?.confirm(); editor.close() }) { Text("Done") }
+                }
+                AnimatedVisibility(gridOpen && !s.lockLayout, enter = fadeIn(motion.effects()) + androidx.compose.animation.expandVertically(), exit = fadeOut(motion.effects()) + androidx.compose.animation.shrinkVertically()) {
+                    GridSteppers(s.homeColumns / 2, s.homeRows / 2) { c, r -> arrangement.setGrid(cols = c * 2, rows = r * 2) }
+                }
                 }
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp).padding(bottom = 12.dp)) {
                     // Undo sits in the top bar while arranging, where it covers nothing.
                     // Always one line tall, so the page's fit doesn't jump as the hint changes.
                     Text(
                         when { s.lockLayout -> "Layout is locked"; editor.selected != null -> "Drag handles to resize, or drag to move"; else -> "Tap to change, hold to move" },
-                        Modifier.fillMaxWidth().padding(bottom = 4.dp).onGloballyPositioned { toolbarTop = it.boundsInRoot().top },
+                        Modifier.fillMaxWidth().padding(bottom = 4.dp).onGloballyPositioned { toolbarTop = local(it).top },
                         color = Color.White.copy(alpha = .85f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                     Row(Modifier.fillMaxWidth()) {
@@ -1431,8 +1502,13 @@ fun HomePages(
             if (live == null) styling = null
             // A style that needs more room grows the item into it, when there's room around it.
             else WidgetStyleSheet(live, s, ink, { styling = null }) { n ->
-                val (minX, minY) = builtInMinimum(n, s.homeColumns, s.homeRows)
-                if (!arrangement.restyle(n, minX, minY)) SystemActions.toast(context, "Make some room around it to show all of this style")
+                // Only a new design can need more room, so only that grows the item, and says so if it can't. Colours
+                // and corners just change: each tap and each step of a colour drag queued the same message again.
+                if (n.style == live.style) arrangement.replace(n)
+                else {
+                    val (minX, minY) = builtInMinimum(n, s.homeColumns, s.homeRows)
+                    if (!arrangement.restyle(n, minX, minY)) SystemActions.toast(context, "Make some room around it to show all of this style")
+                }
             }
         }
         renaming?.let { c -> RenameDialog(c.title, { renaming = null }) { t -> arrangement.rename(c.id, t); renaming = null } }
@@ -1612,7 +1688,7 @@ private fun ItemColorSheet(cell: HomeCell, onDismiss: () -> Unit, onChange: (Hom
 
 @Composable
 private fun PickRow(label: String, on: Boolean, onPick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onPick).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).selectable(on, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onPick).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.material3.RadioButton(on, null, Modifier.padding(12.dp))
         Text(label, style = MaterialTheme.typography.bodyLarge)
     }

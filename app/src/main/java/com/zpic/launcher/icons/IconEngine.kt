@@ -38,7 +38,9 @@ class IconEngine(private val context: Context) {
      * Sized in bytes, not entries: 600 icons at the largest size were over 150 MB, enough to run a launcher on
      * a small phone out of memory. An eighth of the app's heap, in KiB, as Android's own caching guide suggests.
      */
-    private val cache = object : LruCache<String, ImageBitmap>((Runtime.getRuntime().maxMemory() / 1024 / 8).toInt()) {
+    // At least 48 MB: an eighth of a small phone's heap held fewer icons than a few hundred apps have, so scrolling the
+    // app pages redrew nearly every one. The pixels live outside the Java heap since Android 8.
+    private val cache = object : LruCache<String, ImageBitmap>(maxOf(Runtime.getRuntime().maxMemory() / 1024 / 8, 48L * 1024).toInt()) {
         override fun sizeOf(key: String, value: ImageBitmap) = (value.asAndroidBitmap().allocationByteCount / 1024).coerceAtLeast(1)
     }
     private val packs = HashMap<String, Map<String, String>>()
@@ -81,14 +83,39 @@ class IconEngine(private val context: Context) {
             .sortedBy { it.label }
     }
 
-    suspend fun load(app: AppEntry, label: String, style: IconStyle, pack: String?, px: Int, c: IconColors, override: IconOverride = IconOverride.Auto): ImageBitmap =
+    suspend fun load(
+        app: AppEntry, label: String, style: IconStyle, pack: String?, px: Int, c: IconColors, override: IconOverride = IconOverride.Auto,
+        tintPictures: Boolean = true,
+    ): ImageBitmap =
         withContext(Dispatchers.Default) {
-            // The install path is in the key, so an updated app gets its new icon rather than the cached old one.
-            val id = "${app.key}|${app.installPath}|$label|$style|$pack|$px|${c.hashCode()}|$override|${if (override == IconOverride.Custom) customFile(app.key).lastModified() else 0}"
-            cache.get(id) ?: render(app, label, style, pack, px, c, override).asImageBitmap().also { cache.put(id, it) }
+            val id = keyOf(app, label, style, pack, px, c, override, tintPictures, if (override == IconOverride.Custom) customFile(app.key).lastModified() else 0L)
+            cache.get(id) ?: render(app, label, style, pack, px, c, override, tintPictures).asImageBitmap().also { cache.put(id, it) }
         }
 
-    private fun render(app: AppEntry, label: String, style: IconStyle, pack: String?, s: Int, c: IconColors, override: IconOverride): Bitmap {
+    /**
+     * The icon if it's already drawn, for the first frame: waiting for the background to hand it over left every icon
+     * scrolled into view blank for a moment. Custom pictures aren't looked up here, as their key reads a file.
+     */
+    fun peek(app: AppEntry, label: String, style: IconStyle, pack: String?, px: Int, c: IconColors, override: IconOverride, tintPictures: Boolean): ImageBitmap? =
+        if (override == IconOverride.Custom) null else cache.get(keyOf(app, label, style, pack, px, c, override, tintPictures, 0L))
+
+    /**
+     * The install path is in the key, so an updated app gets its new icon rather than the cached old one. Only the
+     * colours the style draws with are: home and the app pages differ in the others, and each kept its own copy.
+     */
+    private fun keyOf(app: AppEntry, label: String, style: IconStyle, pack: String?, px: Int, c: IconColors, override: IconOverride, tintPictures: Boolean, custom: Long): String {
+        val colours = when (if (override == IconOverride.Glyph && (style == IconStyle.System || style == IconStyle.Monogram)) IconStyle.Tonal else style) {
+            IconStyle.Tonal, IconStyle.Monogram -> "${c.tonalBg},${c.tonalFg}"
+            IconStyle.Surface -> "${c.surfaceBg},${c.surfaceFg}"
+            IconStyle.Ghost -> "${c.ghostFg},${c.tonalBg},${c.tonalFg}"
+            IconStyle.TwoTone -> "${c.duoBg},${c.duoA},${c.duoB}"
+            IconStyle.System -> "${c.surfaceBg},${c.tonalBg},${c.tonalFg}"
+        }
+        val own = when (override) { IconOverride.Original -> ",${c.surfaceBg}"; IconOverride.Monogram -> ",${c.tonalBg},${c.tonalFg}"; else -> "" }
+        return "${app.key}|${app.installPath}|$label|$style|$pack|$px|$colours$own|$override|$tintPictures|$custom"
+    }
+
+    private fun render(app: AppEntry, label: String, style: IconStyle, pack: String?, s: Int, c: IconColors, override: IconOverride, tintPictures: Boolean): Bitmap {
         if (override == IconOverride.Monogram) return monogram(label, s, c, c.tonalBg, c.tonalFg)
         if (override == IconOverride.Custom) customFile(app.key).takeIf { it.exists() }?.let { f ->
             android.graphics.BitmapFactory.decodeFile(f.path)?.let { return it.scale(s, s) }
@@ -96,8 +123,11 @@ class IconEngine(private val context: Context) {
         val icon = app.info.getIcon(0)
         if (override == IconOverride.Original) return full(icon, s, c)
         if (override == IconOverride.Auto) pack?.let { packDrawable(it, app) }?.let { d -> return drawPlain(d, s) }
+        // "Logo in theme colour" for this app: its logo, always, even under a style that wouldn't draw one or where it
+        // looks like a picture. It's how a misjudged icon is put right.
+        if (override == IconOverride.Glyph) return themed(icon, label, if (style == IconStyle.System || style == IconStyle.Monogram) IconStyle.Tonal else style, s, c, tintPictures, forceLogo = true)
         if (style == IconStyle.Monogram) return monogram(label, s, c, c.tonalBg, c.tonalFg)
-        return if (style == IconStyle.System) full(icon, s, c) else themed(icon, label, style, s, c)
+        return if (style == IconStyle.System) full(icon, s, c) else themed(icon, label, style, s, c, tintPictures)
     }
 
     /** Full-bleed square; the UI clips it to the chosen shape, which is what makes shapes morphable. */
@@ -114,7 +144,9 @@ class IconEngine(private val context: Context) {
         return out
     }
 
-    private fun themed(icon: Drawable, label: String, style: IconStyle, s: Int, c: IconColors): Bitmap {
+    private fun pixels(b: Bitmap): IntArray = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+
+    private fun themed(icon: Drawable, label: String, style: IconStyle, s: Int, c: IconColors, tintPictures: Boolean, forceLogo: Boolean = false): Bitmap {
         val (bg, fg) = when (style) {
             IconStyle.Surface -> c.surfaceBg to c.surfaceFg
             IconStyle.Ghost -> Color.TRANSPARENT to c.ghostFg
@@ -126,13 +158,27 @@ class IconEngine(private val context: Context) {
         canvas.drawColor(bg)
         // Two-tone paints the glyph on its own layer, so the gradient touches only the logo.
         val layer = if (style == IconStyle.TwoTone) canvas.saveLayer(null, null) else -1
-        val mono = if (Build.VERSION.SDK_INT >= 33) (icon as? AdaptiveIconDrawable)?.monochrome else null
-        if (mono != null) {
-            val m = mono.mutate()
+        // The app's own one-colour icon, when it's a real shape. Some apps ship their full-colour picture as it,
+        // which painted in one colour is a blank plate (Rapido, Classroom): that one is passed over.
+        val mono = (if (Build.VERSION.SDK_INT >= 33) (icon as? AdaptiveIconDrawable)?.monochrome else null)?.let { d ->
+            val m = d.mutate()
             m.colorFilter = BlendModeColorFilter(fg, BlendMode.SRC_IN)
-            drawLayer(canvas, m, s)
+            val drawn = createBitmap(s, s).also { drawLayer(Canvas(it), m, s) }
             m.colorFilter = null
-        } else {
+            drawn.takeUnless { val px = pixels(it); for (i in px.indices) px[i] = px[i] ushr 24; Glyph.isBlank(px, s) }
+        }
+        if (mono != null) canvas.drawBitmap(mono, 0f, 0f, null)
+        else {
+            // A picture (game art, a photo) has no one shape to draw in a single ink: it's shown as itself instead,
+            // in the theme's colours or its own, rather than as a blob traced out of it.
+            val adaptive = icon is AdaptiveIconDrawable
+            val look = if (adaptive) full(icon, s, c) else drawPlain(icon, s)
+            if (!forceLogo && Glyph.isPicture(pixels(look), s)) {
+                val shown = if (adaptive) look else full(icon, s, c)
+                val art = if (tintPictures) duotone(shown, style, c) else shown
+                // Ghost icons aren't clipped to a shape, so a picture brings its own round edge.
+                return if (style == IconStyle.Ghost) rounded(art) else art
+            }
             val glyph = derivedGlyph(icon, s, fg)
             if (glyph != null) canvas.drawBitmap(glyph, 0f, 0f, null)
             else return monogram(label, s, c, bg, fg)
@@ -145,6 +191,47 @@ class IconEngine(private val context: Context) {
             canvas.drawRect(0f, 0f, s.toFloat(), s.toFloat(), paint)
             canvas.restoreToCount(layer)
         }
+        return out
+    }
+
+    /**
+     * A picture in two of the theme's colours: its shadows in the darker, its highlights in the lighter, its contrast
+     * stretched so the detail reads. It keeps every shape of the original and still sits with the other icons.
+     */
+    private fun duotone(src: Bitmap, style: IconStyle, c: IconColors): Bitmap {
+        val (one, two) = when (style) {
+            IconStyle.Surface -> c.surfaceBg to c.surfaceFg
+            IconStyle.TwoTone -> c.duoBg to c.duoA
+            IconStyle.Ghost -> androidx.core.graphics.ColorUtils.setAlphaComponent(c.ghostFg, 110) to c.ghostFg
+            else -> c.tonalBg to c.tonalFg
+        }
+        val oneDark = androidx.core.graphics.ColorUtils.calculateLuminance(one or (255 shl 24)) <= androidx.core.graphics.ColorUtils.calculateLuminance(two or (255 shl 24))
+        val dark = if (oneDark) one else two; val light = if (oneDark) two else one
+        val s = src.width
+        val px = pixels(src)
+        fun luma(p: Int) = (Color.red(p) * 299 + Color.green(p) * 587 + Color.blue(p) * 114) / 1000
+        val hist = IntArray(256); var n = 0
+        for (p in px) if ((p ushr 24) > 128) { hist[luma(p)]++; n++ }
+        fun at(q: Float): Int { var acc = 0; for (i in 0..255) { acc += hist[i]; if (acc >= n * q) return i }; return 255 }
+        val lo = at(.03f); val hi = maxOf(at(.97f), lo + 1)
+        val out = IntArray(px.size) { i ->
+            val p = px[i]
+            val t = ((luma(p) - lo).toFloat() / (hi - lo)).coerceIn(0f, 1f)
+            val mixed = androidx.core.graphics.ColorUtils.blendARGB(dark, light, t)
+            Color.argb((p ushr 24) * Color.alpha(mixed) / 255, Color.red(mixed), Color.green(mixed), Color.blue(mixed))
+        }
+        return createBitmap(s, s).also { it.setPixels(out, 0, s, 0, 0, s, s) }
+    }
+
+    /** Cut to a circle a little inside its square, for icons drawn without a shape of their own. */
+    private fun rounded(src: Bitmap): Bitmap {
+        val s = src.width
+        val out = createBitmap(s, s)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        canvas.drawCircle(s / 2f, s / 2f, s * .44f, paint)
+        paint.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
+        canvas.drawBitmap(src, 0f, 0f, paint)
         return out
     }
 
@@ -224,6 +311,17 @@ class IconEngine(private val context: Context) {
     }
 
     // Icon packs name their drawables in their appfilter, so they can only be found by name.
+    @android.annotation.SuppressLint("DiscouragedApi")
+    /** Whether the icon pack has its own icon for this app. Read in the background: the pack's list is a file to parse. */
+    suspend fun packCovers(pack: String, app: AppEntry): Boolean = withContext(Dispatchers.Default) {
+        packDrawable(pack, app) != null
+    }.also { covered["$pack|${app.key}|${app.installPath}"] = it }
+
+    /** What [packCovers] last found, without waiting; null if it hasn't been asked yet. */
+    fun peekCovers(pack: String, app: AppEntry): Boolean? = covered["$pack|${app.key}|${app.installPath}"]
+    private val covered = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    // Icon packs name their icons in a list of their own, so they can only be found by name.
     @android.annotation.SuppressLint("DiscouragedApi")
     private fun packDrawable(pack: String, app: AppEntry): Drawable? = runCatching {
         val map = synchronized(packs) { packs.getOrPut(pack) { readAppFilter(pack) } }

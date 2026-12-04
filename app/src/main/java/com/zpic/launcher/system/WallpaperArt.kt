@@ -1,5 +1,6 @@
 package com.zpic.launcher.system
 
+import androidx.core.graphics.get
 import androidx.core.graphics.withClip
 import androidx.core.graphics.withRotation
 import android.graphics.Bitmap
@@ -306,7 +307,15 @@ object WallpaperArt {
         val need = measureWallpaper(out).inkFor(clockZone, 0f)?.protect ?: return
         if (need < .12f) return
         val a = (.3f + need * .5f).coerceAtMost(.78f)
-        val base = art.t(.07f)
+        // A design with no colour in it (the black and white dot patterns) fades into its own black or white: its
+        // theme tone would have washed the top of a black screen navy.
+        var colourful = false
+        for (y in 0 until 16) for (x in 0 until 16) {
+            val hsl = FloatArray(3)
+            ColorUtils.colorToHSL(out[(x * out.width / 16).coerceAtMost(out.width - 1), (y * out.height / 16).coerceAtMost(out.height - 1)], hsl)
+            if (hsl[1] > .12f && hsl[2] in .08f..0.92f) { colourful = true; break }
+        }
+        val base = if (colourful) art.t(.07f) else if (art.spec.light) Color.rgb(238, 237, 232) else Color.BLACK
         fun tone(f: Float) = ColorUtils.setAlphaComponent(base, (255 * a * f).toInt())
         art.clear()
         art.p.shader = LinearGradient(

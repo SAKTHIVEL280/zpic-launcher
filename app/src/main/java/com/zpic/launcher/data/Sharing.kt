@@ -25,7 +25,9 @@ private val placedByHand = setOf(HomeKind.App, HomeKind.Folder, HomeKind.Widget,
 /** A layout others can import: the look and arrangement, nothing personal and no widgets bound to this phone. */
 fun shareable(s: Settings): Settings =
     JsonObject(s.json().filterKeys { it !in personalKeys }).settings()
-        .copy(sharedLayout = true, grid = s.grid?.filter { it.kind != HomeKind.Widget })
+        // Only the items that travel: apps, folders and widgets are dropped on import anyway, and left in the file they
+        // listed the apps on this home and the folders' names.
+        .copy(sharedLayout = true, grid = s.grid?.filter { it.kind !in placedByHand })
 
 /**
  * Applies a shared layout over someone's own setup: their look, my everything else. On home, their clock and
