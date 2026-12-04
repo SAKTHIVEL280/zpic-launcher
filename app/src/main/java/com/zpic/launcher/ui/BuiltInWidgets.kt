@@ -145,7 +145,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -223,14 +228,31 @@ private fun Color.luminanceSimple() = .2126f * red + .7152f * green + .0722f * b
 fun Modifier.lookSurface(look: WidgetLook, shape: Shape, scheme: ColorScheme, paint: WidgetPaint = WidgetPaint()): Modifier {
     // Corners of your own replace the design's.
     val s = paint.radius?.let { RoundedCornerShape(it) } ?: shape
-    return if (paint.bg != null) clip(s).background(paint.bg) else lookSurfaceOf(look, s, scheme)
+    return if (paint.bg != null) clip(s).background(paint.bg).border(1.dp, Hairline, s) else lookSurfaceOf(look, s, scheme)
 }
 
+/** A barely-there edge that defines a card against any wallpaper without drawing a line around it. */
+private val Hairline = Brush.verticalGradient(listOf(Color.White.copy(alpha = .14f), Color.White.copy(alpha = .03f)))
+
 private fun Modifier.lookSurfaceOf(look: WidgetLook, shape: Shape, scheme: ColorScheme): Modifier = when (look) {
-    WidgetLook.Glass -> clip(shape).background(Color.Black.copy(alpha = .28f)).border(1.dp, Color.White.copy(alpha = .16f), shape)
+    // Smoked glass: dark enough for white text on any wallpaper, a soft sheen from above, and an edge lit at the top
+    // and fading down, the way light catches real glass.
+    WidgetLook.Glass -> clip(shape).background(Color.Black.copy(alpha = .3f))
+        .background(Brush.verticalGradient(0f to Color.White.copy(alpha = .09f), .55f to Color.Transparent))
+        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .26f), Color.White.copy(alpha = .05f))), shape)
     WidgetLook.Solid -> clip(shape).background(scheme.surfaceContainerHigh)
+        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = .04f), Color.Transparent)))
+        .border(1.dp, scheme.outlineVariant.copy(alpha = .4f), shape)
     WidgetLook.Clear -> this
-    WidgetLook.Accent -> clip(shape).background(scheme.primaryContainer)
+    WidgetLook.Accent -> clip(shape)
+        .background(Brush.linearGradient(listOf(scheme.primaryContainer, androidx.compose.ui.graphics.lerp(scheme.primaryContainer, scheme.tertiaryContainer, .38f))))
+        .border(1.dp, Hairline, shape)
+}
+
+/** "72%" with a smaller percent sign, as a premium dial sets it: the number is what matters. */
+private fun percent(text: String): AnnotatedString = buildAnnotatedString {
+    if (text.endsWith('%')) { append(text.dropLast(1)); withStyle(SpanStyle(fontSize = .58.em, fontWeight = FontWeight.Normal)) { append("%") } }
+    else append(text)
 }
 
 /** How far a widget's entrance has got, 0 to 1; read it only in draw and layer blocks. */
@@ -498,8 +520,8 @@ private fun Titles(ui: MusicUi, colors: LookColors, modifier: Modifier = Modifie
         label = "track",
     ) { (title, subtitle) ->
         Column(horizontalAlignment = if (align == TextAlign.Center) Alignment.CenterHorizontally else Alignment.Start) {
-            Text(title, Modifier.basicMarquee(iterations = 3, repeatDelayMillis = 2400), color = colors.content, fontSize = (16 * scale).sp, fontWeight = FontWeight.Medium, maxLines = 1, textAlign = align)
-            Text(subtitle, color = colors.muted, fontSize = (13 * scale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align)
+            Text(title, Modifier.basicMarquee(iterations = 3, repeatDelayMillis = 2400), color = colors.content, fontSize = (16 * scale).sp, lineHeight = (20 * scale).sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.1).sp, maxLines = 1, textAlign = align)
+            Text(subtitle, color = colors.muted, fontSize = (13 * scale).sp, lineHeight = (17 * scale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align)
         }
     }
 }
@@ -524,12 +546,20 @@ private fun Disc(ui: MusicUi, onClick: () -> Unit, enabled: Boolean, modifier: M
     Box(modifier.aspectRatio(1f).clip(CircleShape).tap(enabled, onClick), Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val r = size.minDimension / 2f
-            drawCircle(Color.Black.copy(alpha = .55f), r)
-            // Grooves, then a fixed sheen: the light stays put while the record turns under it.
+            drawCircle(Brush.radialGradient(listOf(Color(0xFF26272C), Color(0xFF111215)), center, r), r)
+            // Grooves, then the light: two soft wedges across from each other, fixed while the record turns under them,
+            // as a lamp catches a real record.
             var g = .5f
-            while (g < .97f) { drawCircle(Color.White.copy(alpha = .06f), r * g, style = Stroke(1.dp.toPx())); g += .055f }
-            drawCircle(Brush.linearGradient(listOf(Color.White.copy(alpha = .16f), Color.Transparent, Color.Transparent, Color.White.copy(alpha = .08f)), Offset.Zero, Offset(size.width, size.height)), r)
-            drawCircle(Color.White.copy(alpha = .22f), r, style = Stroke(1.dp.toPx()))
+            while (g < .97f) { drawCircle(Color.White.copy(alpha = .045f), r * g, style = Stroke(.8.dp.toPx())); g += .045f }
+            drawCircle(
+                Brush.sweepGradient(
+                    0f to Color.Transparent, .1f to Color.White.copy(alpha = .13f), .2f to Color.Transparent,
+                    .5f to Color.Transparent, .6f to Color.White.copy(alpha = .1f), .7f to Color.Transparent, 1f to Color.Transparent,
+                    center = center,
+                ),
+                r,
+            )
+            drawCircle(Color.White.copy(alpha = .14f), r - .5.dp.toPx(), style = Stroke(1.dp.toPx()))
         }
         Box(Modifier.fillMaxSize(.42f).graphicsLayer { rotationZ = turn.floatValue }.clip(CircleShape).background(scheme.primary), Alignment.Center) {
             if (ui.art != null) Image(ui.art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -557,10 +587,14 @@ private fun DiscPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, col
                 Controls(ui, actions, colors, enabled, size = min(44.dp, mh * .34f), skips = mw >= 260.dp)
             }
         } else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
-            val disc = min(mw, mh - 96.dp).coerceAtLeast(48.dp)
-            Disc(ui, actions.open, enabled, Modifier.size(disc))
+            // Titles and controls first; the record takes what height is left, and steps aside when that's too little
+            // to read as a record. Forcing it in squashed the play button into a pill.
+            val titles = 38.dp
+            val controls = min(40.dp, (mh - titles - 8.dp).coerceAtLeast(28.dp))
+            val disc = min(mw, mh - titles - controls - 16.dp)
+            if (disc >= 44.dp) Disc(ui, actions.open, enabled, Modifier.size(disc))
             Titles(ui, colors, align = TextAlign.Center)
-            Controls(ui, actions, colors, enabled, size = 40.dp)
+            Controls(ui, actions, colors, enabled, size = controls, skips = mw >= 150.dp)
         }
     }
 }
@@ -578,6 +612,7 @@ private fun CardPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, col
     BoxWithConstraints(Modifier.fillMaxSize().then(if (look != WidgetLook.Clear) Modifier.clip(shape) else Modifier).tap(enabled, actions.open)) {
         // Narrow cards keep the title and just the play button; skip buttons need room to be worth it.
         val roomy = maxWidth >= 240.dp
+        val narrow = maxWidth < 200.dp
         if (art != null) {
             Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .45f to Color.Black.copy(alpha = .1f), 1f to Color.Black.copy(alpha = .72f))))
@@ -587,14 +622,15 @@ private fun CardPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, col
             Icon(Icons.Outlined.MusicNote, null, Modifier.align(Alignment.Center).fillMaxSize(.42f), tint = Color.White.copy(alpha = .22f))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .5f to Color.Transparent, 1f to Color.Black.copy(alpha = .55f))))
         }
-        // A narrow card puts the controls above the titles, so the title keeps the full width to itself.
-        if (maxWidth < 200.dp) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // A narrow card puts the controls above the titles, so the title keeps the full width to itself; when it's
+        // short as well there's no room for both above each other, so the play button sits beside the titles.
+        if (maxWidth < 200.dp && maxHeight >= 140.dp) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Controls(ui, actions, c, enabled, Modifier.align(Alignment.End), size = 40.dp, skips = false)
             Titles(ui, c, modifier = Modifier.fillMaxWidth())
         }
-        else Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        else Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(if (narrow) 12.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Titles(ui, c, modifier = Modifier.weight(1f).padding(end = 12.dp))
-            Controls(ui, actions, c, enabled, size = 44.dp, skips = roomy)
+            Controls(ui, actions, c, enabled, size = if (narrow) 40.dp else 44.dp, skips = roomy)
         }
     }
 }
@@ -604,10 +640,11 @@ private fun BarPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, colo
     val scheme = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val mw = maxWidth; val mh = maxHeight
-        // The controls keep a bar's proportions, but the card fills the cell, leaving no empty band around it.
+        // The controls keep a bar's proportions. The card fills a cell of about a bar's height, leaving no empty band
+        // around it, but stays a bar in a taller one instead of becoming a big card with a strip of controls in it.
         val h = min(maxHeight, 72.dp)
         Row(
-            Modifier.fillMaxSize().lookSurface(look, RoundedCornerShape(h / 2), scheme, LocalWidgetPaint.current).padding(horizontal = h * .14f),
+            Modifier.fillMaxWidth().height(min(mh, h * 1.6f)).lookSurface(look, RoundedCornerShape(h / 2), scheme, LocalWidgetPaint.current).padding(horizontal = h * .14f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(h * .7f).clip(CircleShape).background(scheme.primary).tap(enabled, actions.open), Alignment.Center) {
@@ -716,8 +753,10 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
     val ring = cell.batteryStyle() == BatteryStyle.Ring
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     val square = min(maxWidth, maxHeight)
+    // A small panel gets a smaller margin, in proportion, so what's in it isn't shrunk to make room for the edge.
+    val inset = if (slim) 0.dp else min(14.dp, square * .1f)
     BoxWithConstraints(
-        (if (ring) Modifier.size(square) else Modifier.fillMaxSize()).then(if (slim) Modifier else Modifier.lookSurface(look, RoundedCornerShape(28.dp), scheme, LocalWidgetPaint.current)).padding(if (slim) 0.dp else 14.dp),
+        (if (ring) Modifier.size(square) else Modifier.fillMaxSize()).then(if (slim) Modifier else Modifier.lookSurface(look, RoundedCornerShape(28.dp), scheme, LocalWidgetPaint.current)).padding(inset),
         contentAlignment = Alignment.Center,
     ) {
         val mw = maxWidth; val mh = maxHeight
@@ -727,26 +766,27 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
             BatteryStyle.Ring -> Box(Modifier.size(side), Alignment.Center) {
                 Canvas(Modifier.fillMaxSize()) {
                     val w = size.minDimension * .09f
-                    val inset = w / 2
-                    drawArc(colors.content.copy(alpha = .18f), 0f, 360f, false, Offset(inset, inset), Size(size.width - w, size.height - w), style = Stroke(w))
+                    // Room for the charging glow, which is wider than the ring: otherwise the panel's edge cut it off.
+                    val inset = w * 1.1f
+                    drawArc(colors.content.copy(alpha = .18f), 0f, 360f, false, Offset(inset, inset), Size(size.width - inset * 2, size.height - inset * 2), style = Stroke(w))
                     // While charging, a soft glow breathes under the filled arc.
-                    if (charging) drawArc(bar.copy(alpha = pulse * .5f), -90f, 360f * swept(), false, Offset(inset, inset), Size(size.width - w, size.height - w), style = Stroke(w * 2.2f, cap = StrokeCap.Round))
-                    drawArc(bar, -90f, 360f * swept(), false, Offset(inset, inset), Size(size.width - w, size.height - w), style = Stroke(w, cap = StrokeCap.Round))
+                    if (charging) drawArc(bar.copy(alpha = pulse * .5f), -90f, 360f * swept(), false, Offset(inset, inset), Size(size.width - inset * 2, size.height - inset * 2), style = Stroke(w * 2.2f, cap = StrokeCap.Round))
+                    drawArc(bar, -90f, 360f * swept(), false, Offset(inset, inset), Size(size.width - inset * 2, size.height - inset * 2), style = Stroke(w, cap = StrokeCap.Round))
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     if (charging) Icon(Icons.Outlined.Bolt, "Charging", Modifier.size(side * .14f).graphicsLayer { val k = .9f + pulse * .3f; scaleX = k; scaleY = k }, tint = colors.content)
-                    Text(pct, color = colors.content, fontSize = with(density) { (side * .2f).toSp() }, fontWeight = FontWeight.Medium)
+                    Text(percent(pct), color = colors.content, fontSize = with(density) { (side * .22f).toSp() }, fontWeight = FontWeight.Medium, letterSpacing = (-.5).sp, maxLines = 1)
                 }
             }
-            // The card fills its whole cell, so no empty band is left above or below it.
-            BatteryStyle.Bar -> Column(Modifier.fillMaxSize().lookSurface(look, RoundedCornerShape(24.dp), scheme, LocalWidgetPaint.current).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
+            // A bar's card, however tall its cell: a big card with a thin bar in the middle read as a mistake.
+            BatteryStyle.Bar -> Column(Modifier.fillMaxWidth().height(min(mh, 128.dp)).lookSurface(look, RoundedCornerShape(28.dp), scheme, LocalWidgetPaint.current).padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (charging) "Charging" else "Battery", Modifier.weight(1f), color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (charging) "Charging" else "Battery", Modifier.weight(1f), color = colors.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium, letterSpacing = .2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (charging) Icon(Icons.Outlined.Bolt, null, Modifier.size(18.dp), tint = colors.content)
-                    Text(pct, color = colors.content, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                    Text(percent(pct), color = colors.content, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.3).sp)
                 }
                 // Drawn rather than laid out, so the fill can move every frame without re-measuring anything.
-                Canvas(Modifier.fillMaxWidth().height(14.dp)) {
+                Canvas(Modifier.fillMaxWidth().height(10.dp)) {
                     val r = CornerRadius(size.height / 2)
                     drawRoundRect(colors.content.copy(alpha = .18f), cornerRadius = r)
                     val w = (size.width * swept()).coerceAtLeast(if (fill.value > 0f && swept() > 0f) size.height else 0f)
@@ -754,11 +794,15 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
                     drawRoundRect(bar, size = Size(w, size.height), cornerRadius = r)
                 }
             }
-            BatteryStyle.Number -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(pct, color = bar, fontSize = with(density) { (side * .38f).toSp() }, fontWeight = FontWeight.Light, maxLines = 1)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (charging) Icon(Icons.Outlined.Bolt, null, Modifier.size(16.dp), tint = colors.muted)
-                    Text(if (charging) "Charging" else "Battery", color = colors.muted, fontSize = 13.sp)
+            // Laid out once at a set size and scaled as a whole to fit: the number and its label stay one line each
+            // and in proportion, where sizing the number alone left the label to wrap in a narrow cell.
+            BatteryStyle.Number -> FitBox(Modifier.fillMaxSize(), maxScale = 4f, alignX = .5f) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(percent(pct), color = bar, fontSize = 46.sp, lineHeight = 50.sp, fontWeight = FontWeight.Light, letterSpacing = (-1.5).sp, maxLines = 1, softWrap = false)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (charging) Icon(Icons.Outlined.Bolt, null, Modifier.size(15.dp), tint = colors.muted)
+                        Text(if (charging) "Charging" else "Battery", color = colors.muted, fontSize = 13.sp, maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }
@@ -782,27 +826,29 @@ fun DateWidget(cell: HomeCell, ink: Color, preview: Boolean = false) {
     val enabled = !preview && !LocalHomeEditing.current
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val date = today.time
-    BoxWithConstraints(Modifier.fillMaxSize().lookSurface(look, RoundedCornerShape(28.dp), scheme, LocalWidgetPaint.current).padding(16.dp)) {
+    // A month needs every bit of width for its seven columns, so its margin is smaller.
+    val inset = if (cell.dateStyle() == DateStyle.Month) 12.dp else 16.dp
+    BoxWithConstraints(Modifier.fillMaxSize().lookSurface(look, RoundedCornerShape(28.dp), scheme, LocalWidgetPaint.current).padding(inset)) {
         val mw = maxWidth; val mh = maxHeight
         val density = LocalDensity.current
         when (cell.dateStyle()) {
             DateStyle.Big -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                Text(SimpleDateFormat("EEEE", locale).format(date), color = scheme.primary.takeIf { look == WidgetLook.Solid && LocalWidgetPaint.current == WidgetPaint() } ?: colors.muted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(SimpleDateFormat("EEEE", locale).format(date).uppercase(locale), color = scheme.primary.takeIf { look == WidgetLook.Solid && LocalWidgetPaint.current == WidgetPaint() } ?: colors.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp, maxLines = 1)
                 // At midnight the new day number slides up into place.
                 AnimatedContent(
                     today.get(Calendar.DAY_OF_MONTH),
                     transitionSpec = { (slideInVertically(tween(520, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(520))) togetherWith (slideOutVertically(tween(360)) { -it } + fadeOut(tween(300))) },
                     label = "day",
                 ) { d ->
-                    Text("$d", color = colors.content, fontWeight = FontWeight.Light, maxLines = 1, fontSize = with(density) { min(mh * .5f, mw * .5f).toSp() })
+                    Text("$d", color = colors.content, fontWeight = FontWeight.Light, letterSpacing = (-2).sp, maxLines = 1, fontSize = with(density) { min(mh * .5f, mw * .5f).toSp() })
                 }
-                Text(SimpleDateFormat("MMMM yyyy", locale).format(date), color = colors.muted, fontSize = 14.sp)
+                Text(SimpleDateFormat("MMMM yyyy", locale).format(date), color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             DateStyle.Agenda -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                Text(SimpleDateFormat("EEE, MMM d", locale).format(date), color = colors.content, fontSize = min(22f, mw.value * .13f).sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(SimpleDateFormat("EEE, MMM d", locale).format(date), color = colors.content, fontSize = min(22f, mw.value * .13f).sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.2).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(width = 3.dp, height = 32.dp).clip(CircleShape).background(colors.content.copy(alpha = .6f)))
+                    Box(Modifier.size(width = 3.dp, height = 32.dp).clip(CircleShape).background(scheme.primary.takeIf { look == WidgetLook.Solid && LocalWidgetPaint.current == WidgetPaint() } ?: colors.content.copy(alpha = .6f)))
                     // A new next event cross-fades in rather than jumping.
                     AnimatedContent(when { !granted -> "Tap to show your events"; event != null -> event!!; else -> "Nothing else today" }, transitionSpec = { fadeIn(tween(400)) togetherWith fadeOut(tween(250)) }, label = "event") { line ->
                         Text(
@@ -833,7 +879,7 @@ private fun MonthGrid(today: Calendar, colors: LookColors, scheme: ColorScheme, 
     // Sized so every week fits: the month name, the weekday names and each week take a line of about twice the type.
     val byHeight = (height.value - 8f) / ((rows + 2.2f) * 2f)
     // Two digits and today's circle must fit in a seventh of the width as well.
-    val byWidth = if (width != Dp.Unspecified) width.value / 7f / 2.1f else byHeight
+    val byWidth = if (width != Dp.Unspecified) width.value / 7f / 1.8f else byHeight
     val font = minOf(byHeight, byWidth).coerceIn(6f, 15f).sp
     // Two-letter day names only where a column has room for them; otherwise one, so they never run together.
     val letters = if (width != Dp.Unspecified && width.value / 7f < font.value * 2.3f) 1 else 2
@@ -850,7 +896,7 @@ private fun MonthGrid(today: Calendar, colors: LookColors, scheme: ColorScheme, 
                             val on = n == day
                             // On the entrance the days ripple in from the top left, and today's circle pops last.
                             Box(
-                                Modifier.size(font.value.dp * 2f).graphicsLayer {
+                                Modifier.size(font.value.dp * 1.75f).graphicsLayer {
                                     val t = FastOutSlowInEasing.transform(((intro() * 1.5f - (r + c) / 14f) / .5f).coerceIn(0f, 1f))
                                     alpha = t; val k = if (on) .4f + .6f * t else .8f + .2f * t; scaleX = k; scaleY = k
                                 }.clip(CircleShape).background(if (on) colors.content else Color.Transparent),
@@ -900,7 +946,11 @@ fun WidgetStyleSheet(cell: HomeCell, s: Settings, ink: Color, onDismiss: () -> U
                                 .border(BorderStroke(if (on) 3.dp else 0.dp, if (on) scheme.primary else Color.Transparent), RoundedCornerShape(22.dp))
                                 .clickable { onChange(cell.copy(style = name)) }.padding(8.dp),
                         ) {
-                            BuiltInWidget(cell.copy(style = name), DpSize(152.dp, 104.dp), Color.White, s, preview = true)
+                            // Drawn at the size of a real widget on home and scaled down whole: drawn at the preview's own small
+                            // size, a bar player crushed its title to two letters.
+                            FitBox(Modifier.fillMaxSize(), maxScale = 1f, alignX = .5f) {
+                                Box(Modifier.size(240.dp, 164.dp)) { BuiltInWidget(cell.copy(style = name), DpSize(240.dp, 164.dp), Color.White, s, preview = true) }
+                            }
                             Box(Modifier.matchParentSizeCompat().clickable { onChange(cell.copy(style = name)) })
                         }
                         Text(label, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge, color = if (on) scheme.primary else scheme.onSurface)

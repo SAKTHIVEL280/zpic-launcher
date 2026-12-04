@@ -569,7 +569,7 @@ class MainActivity : ComponentActivity() {
     private fun placeWidget() {
         val w = pendingWidget ?: return
         pendingWidget = null
-        val spec = AppWidgetManager.getInstance(this).getAppWidgetInfo(w.id)?.spec()
+        val spec = AppWidgetManager.getInstance(this).getAppWidgetInfo(w.id)?.spec(this)
         val s = app.settings.settings.value
         // The real page size, measured by the home screen, so the widget gets the cells it actually needs.
         val page = homeEditor.pageSize

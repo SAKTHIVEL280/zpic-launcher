@@ -62,6 +62,9 @@ private fun Preview(p: AppWidgetProviderInfo, onPick: () -> Unit) {
                 factory = { c ->
                     AppWidgetHostView(c).apply {
                         setAppWidget(-1, p)
+                        // A preview is the widget's own content at its own size: the host's margin, added by
+                        // setAppWidget, would squeeze it into 16 dp less and cut off its edges.
+                        setPadding(0, 0, 0, 0)
                         updateAppWidget(RemoteViews(p.provider.packageName, p.previewLayout))
                     }
                 },

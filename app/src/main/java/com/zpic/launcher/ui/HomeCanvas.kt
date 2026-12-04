@@ -319,8 +319,12 @@ private fun WidgetCell(cell: HomeCell, box: DpSize) {
     val pager = rememberPagerState { ids.size }
     Box(Modifier.fillMaxSize()) {
         HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !LocalHomeEditing.current) { OneWidget(ids[it], box) }
-        Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            repeat(ids.size) { i -> Spacer(Modifier.size(5.dp).clip(CircleShape).background(Color.White.copy(alpha = if (pager.currentPage == i) .9f else .4f))) }
+        // On a small dark pill, so the dots read on a light widget as well as a dark one.
+        Row(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).clip(CircleShape).background(Color.Black.copy(alpha = .28f)).padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            repeat(ids.size) { i -> Spacer(Modifier.size(5.dp).clip(CircleShape).background(Color.White.copy(alpha = if (pager.currentPage == i) .95f else .45f))) }
         }
     }
 }
@@ -346,23 +350,37 @@ private fun OneWidget(id: Int, box: DpSize) {
         }
         return
     }
+    val smallest = remember(info) { info.spec(context).smallestContent() }
     AndroidView(
         factory = { c ->
-            app.widgetHost.createView(c.applicationContext, id, info).apply {
-                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            // The widget sits in a frame the size of its cell. When the cell is smaller than the widget can draw at,
+            // the widget is laid out at a size it fits and scaled down into the cell, as Android's own launcher does:
+            // squeezing it instead cut off its edges and rounded corners, and crushed its text.
+            FrameLayout(c).apply {
+                val widget = app.widgetHost.createView(c.applicationContext, id, info)
+                widget.pivotX = 0f; widget.pivotY = 0f
+                addView(widget, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                 liveWidgets[id] = java.lang.ref.WeakReference(this)
             }
         },
-        update = { view ->
-            // The widget host's own padding is left alone: widgets made before Android 12 count on that margin, and
-            // without it they sit flush against their neighbours. Newer widgets get none and draw their own edges.
+        update = { frame ->
+            val view = frame.getChildAt(0) as AppWidgetHostView
+            val d = frame.resources.displayMetrics.density
+            // The host's margin stays: widgets made before Android 12 count on it to keep off their neighbours.
+            val needW = smallest.first + view.paddingLeft + view.paddingRight
+            val needH = smallest.second + view.paddingTop + view.paddingBottom
+            val (k, w, h) = widgetFit(box.width.value * d, box.height.value * d, needW.toFloat(), needH.toFloat())
             // Each size sent wakes the widget's app to lay itself out again, so only a real change is sent.
-            if (view.getTag(R.id.widget_size) != box) {
-                view.setTag(R.id.widget_size, box)
-                // Android 12+ widgets pick their layout from this exact size. The old min/max form makes many of
-                // them choose a smaller layout and leave empty space inside their cell.
-                if (Build.VERSION.SDK_INT >= 31) view.updateAppWidgetSize(Bundle(), listOf(SizeF(box.width.value, box.height.value)))
-                else { val w = box.width.value.toInt(); val h = box.height.value.toInt(); @Suppress("DEPRECATION") view.updateAppWidgetSize(Bundle(), w, h, w, h) }
+            val key = Triple(box, w, h)
+            if (view.getTag(R.id.widget_size) != key) {
+                view.setTag(R.id.widget_size, key)
+                view.layoutParams = FrameLayout.LayoutParams(w, h)
+                view.scaleX = k; view.scaleY = k
+                // The size the widget really has to draw in, in dp (Android takes the margin off itself). Android 12+
+                // widgets pick their layout from this exact size; the old min/max form makes many choose a smaller one.
+                val wd = w / d; val hd = h / d
+                if (Build.VERSION.SDK_INT >= 31) view.updateAppWidgetSize(Bundle(), listOf(SizeF(wd, hd)))
+                else { @Suppress("DEPRECATION") view.updateAppWidgetSize(Bundle(), wd.toInt(), hd.toInt(), wd.toInt(), hd.toInt()) }
             }
         },
         // No clip or frame of our own: widgets draw their own shape and background, exactly as their app designed them.
@@ -561,7 +579,7 @@ internal fun builtInMinimum(cell: HomeCell, cols: Int, rows: Int): Pair<Int, Int
 
 /** How a selected item may be resized: Android widgets by what they declare, the rest by what they can draw at. */
 private fun limitsFor(sel: HomeCell, editor: HomeEditor, context: Context, cwPx: Float, chPx: Float, cols: Int, rows: Int): SpanLimits {
-    if (sel.kind == HomeKind.Widget) return widgetLimits(AppWidgetManager.getInstance(context).getAppWidgetInfo(sel.widgetId)?.spec(), cwPx, chPx, cols, rows, sel)
+    if (sel.kind == HomeKind.Widget) return widgetLimits(AppWidgetManager.getInstance(context).getAppWidgetInfo(sel.widgetId)?.spec(context), cwPx, chPx, cols, rows, sel)
     val (minX, minY) = builtInMinimum(sel, cols, rows)
     // Content that scales to fit its frame resizes in its own shape on a corner; anything that lays itself out is free.
     return SpanLimits(minX = minX, minY = minY, aspect = if (sel.kind.scalesToFit) editor.aspect(sel.id, cwPx, chPx) else 0f)
@@ -1152,7 +1170,7 @@ fun HomePages(
                 val cw = pageWidth / s.homeColumns
                 val ch = editor.pageSize.height.toFloat().coerceAtLeast(1f) / s.homeRows
                 val canWiden = c.kind != HomeKind.Widget ||
-                    widgetLimits(AppWidgetManager.getInstance(context).getAppWidgetInfo(c.widgetId)?.spec(), cw, ch, s.homeColumns, s.homeRows, c).let { it.canX && it.maxX >= s.homeColumns }
+                    widgetLimits(AppWidgetManager.getInstance(context).getAppWidgetInfo(c.widgetId)?.spec(context), cw, ch, s.homeColumns, s.homeRows, c).let { it.canX && it.maxX >= s.homeColumns }
                 if (c.kind.scalesToFit) {
                     // Trims the empty space beside or under a clock, leaving the frame the shape of what's in it.
                     val (minX, minY) = builtInMinimum(c, s.homeColumns, s.homeRows)
