@@ -1,5 +1,6 @@
 package com.zpic.launcher.ui
 
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.fillMaxHeight
 import com.zpic.launcher.data.isFree
@@ -524,7 +525,9 @@ private fun CellContent(
         HomeKind.Pins -> PinnedApps(apps, s, dots, ink, colors, box, onLaunch)
         HomeKind.Widget -> WidgetCell(cell, box)
         HomeKind.App -> apps.firstOrNull { it.key == cell.app }?.let { a ->
-            SingleApp(a, s, s.dots && a.dotKey in dots, ink, colors, icon, onLaunch, s.appDouble[a.key]?.let { k -> apps.firstOrNull { it.key == k } })
+            // Its own icon colour: the background of tonal, surface and two-tone icons, the symbol of glyph-only ones.
+            val own = remember(colors, cell.bg) { cell.bg?.let { b -> appIconColors(colors, b) } ?: colors }
+            SingleApp(a, s, s.dots && a.dotKey in dots, ink, own, icon, onLaunch, s.appDouble[a.key]?.let { k -> apps.firstOrNull { it.key == k } })
         }
         HomeKind.Media, HomeKind.Battery, HomeKind.Calendar -> BuiltInWidget(cell, box, ink, s, resumeTick = resumeTick)
         HomeKind.Folder -> FolderTile(cell, apps, s, ink, colors, icon) { onFolder(cell) }
@@ -1534,6 +1537,13 @@ private fun QuickSheet(kind: HomeKind, apps: List<AppEntry>, s: Settings, onMore
     }
 }
 
+/** Icon colours for one app: [bg] as the icon's background, with a symbol that reads on it; glyph-only icons take [bg] itself. */
+internal fun appIconColors(base: IconColors, bg: Int): IconColors {
+    val c = Color(bg)
+    val on = (if (c.luminance() > .5f) androidx.compose.ui.graphics.lerp(c, Color.Black, .78f) else androidx.compose.ui.graphics.lerp(c, Color.White, .85f)).toArgb()
+    return base.copy(tonalBg = bg, tonalFg = on, surfaceBg = bg, surfaceFg = on, ghostFg = bg, duoBg = bg, duoA = on, duoB = androidx.compose.ui.graphics.lerp(Color(on), c, .4f).toArgb())
+}
+
 /** One home item's own colours: its text, and for a folder its tile. Each can go back to automatic. */
 @Composable
 private fun ItemColorSheet(cell: HomeCell, onDismiss: () -> Unit, onChange: (HomeCell) -> Unit) {
@@ -1555,13 +1565,15 @@ private fun ItemColorSheet(cell: HomeCell, onDismiss: () -> Unit, onChange: (Hom
             }
             if (cell.kind != HomeKind.Shelf) row(if (cell.kind == HomeKind.App || cell.kind == HomeKind.Folder) "Label" else "Text", cell.tint, "tint")
             if (cell.kind == HomeKind.Folder) row("Tile", cell.bg, "bg")
+            if (cell.kind == HomeKind.App) row("Icon", cell.bg, "bg")
+            if (cell.kind == HomeKind.App) Text("Full colour icons keep their own colours; every other icon style takes this one.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             if (cell.kind == HomeKind.Shelf) row("Background", cell.bg, "bg")
             Text("All of home's text can change colour at once under Settings, Look and feel, Your colours.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
     }
     when (picking) {
         "tint" -> ColorPickerSheet("${if (cell.kind == HomeKind.App || cell.kind == HomeKind.Folder) "Label" else "Text"} colour", cell.tint, { picking = null }, live = { c -> onChange(cell.copy(tint = c)) }) { c -> picking = null; onChange(cell.copy(tint = c)) }
-        "bg" -> ColorPickerSheet(if (cell.kind == HomeKind.Shelf) "Shelf colour" else "Tile colour", cell.bg, { picking = null }, withAlpha = true, live = { c -> onChange(cell.copy(bg = c)) }) { c -> picking = null; onChange(cell.copy(bg = c)) }
+        "bg" -> ColorPickerSheet(when (cell.kind) { HomeKind.Shelf -> "Shelf colour"; HomeKind.App -> "Icon colour"; else -> "Tile colour" }, cell.bg, { picking = null }, withAlpha = true, live = { c -> onChange(cell.copy(bg = c)) }) { c -> picking = null; onChange(cell.copy(bg = c)) }
     }
 }
 

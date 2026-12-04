@@ -1,0 +1,1 @@
+Beta. Separate colours for the dark theme. Saved colour sets you can switch between in a tap. Each app's own icon colour. Corner radius for Zpic's widgets, and one tap to give every widget the same look. Builds on beta 3's colour picker for the clock, text, icons, dock, app pages, widgets and every item on home.

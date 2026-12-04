@@ -201,7 +201,7 @@ fun HomeCell.currentLook() = lookOf(defaultLook())
 data class LookColors(val content: Color, val muted: Color, val onContent: Color)
 
 /** A widget's own text and background colours, when it has them; read where each widget draws itself. */
-data class WidgetPaint(val tint: Color? = null, val bg: Color? = null)
+data class WidgetPaint(val tint: Color? = null, val bg: Color? = null, val radius: androidx.compose.ui.unit.Dp? = null)
 internal val LocalWidgetPaint = staticCompositionLocalOf { WidgetPaint() }
 
 fun lookColors(look: WidgetLook, ink: Color, scheme: ColorScheme, paint: WidgetPaint = WidgetPaint()): LookColors =
@@ -220,8 +220,11 @@ private fun lookColorsOf(look: WidgetLook, ink: Color, scheme: ColorScheme): Loo
 private fun Color.luminanceSimple() = .2126f * red + .7152f * green + .0722f * blue
 
 /** Translucent is a smoky glass that keeps white text readable on any wallpaper, light or dark. */
-fun Modifier.lookSurface(look: WidgetLook, shape: Shape, scheme: ColorScheme, paint: WidgetPaint = WidgetPaint()): Modifier =
-    if (paint.bg != null) clip(shape).background(paint.bg) else lookSurfaceOf(look, shape, scheme)
+fun Modifier.lookSurface(look: WidgetLook, shape: Shape, scheme: ColorScheme, paint: WidgetPaint = WidgetPaint()): Modifier {
+    // Corners of your own replace the design's.
+    val s = paint.radius?.let { RoundedCornerShape(it) } ?: shape
+    return if (paint.bg != null) clip(s).background(paint.bg) else lookSurfaceOf(look, s, scheme)
+}
 
 private fun Modifier.lookSurfaceOf(look: WidgetLook, shape: Shape, scheme: ColorScheme): Modifier = when (look) {
     WidgetLook.Glass -> clip(shape).background(Color.Black.copy(alpha = .28f)).border(1.dp, Color.White.copy(alpha = .16f), shape)
@@ -245,7 +248,7 @@ fun BuiltInWidget(cell: HomeCell, box: DpSize, ink: Color, s: Settings, preview:
         if (resumeTick > 0 && !preview && level != com.zpic.launcher.data.MotionLevel.Reduced) { intro.snapTo(0f); intro.animateTo(1f, tween(800, easing = LinearOutSlowInEasing)) }
     }
     val at = remember { { intro.value } }
-    val paint = remember(cell.tint, cell.bg) { WidgetPaint(cell.tint?.let { Color(it) }, cell.bg?.let { Color(it) }) }
+    val paint = remember(cell.tint, cell.bg, cell.radius) { WidgetPaint(cell.tint?.let { Color(it) }, cell.bg?.let { Color(it) }, cell.radius?.dp) }
     CompositionLocalProvider(LocalWidgetIntro provides at, LocalWidgetPaint provides paint) {
         Box(Modifier.graphicsLayer {
             val t = FastOutSlowInEasing.transform(intro.value)
@@ -565,7 +568,7 @@ private fun DiscPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, col
 @Composable
 private fun CardPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, colors: LookColors, enabled: Boolean) {
     val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(28.dp)
+    val shape = RoundedCornerShape(LocalWidgetPaint.current.radius ?: 28.dp)
     val art = ui.art
     // Over album art the text is always white on a shade; without art the chosen background applies.
     val paint = LocalWidgetPaint.current
@@ -906,6 +909,12 @@ fun WidgetStyleSheet(cell: HomeCell, s: Settings, ink: Color, onDismiss: () -> U
             }
             var pickingTint by remember { mutableStateOf(false) }
             var pickingBg by remember { mutableStateOf(false) }
+            Text("Corners", Modifier.padding(start = 24.dp, top = 20.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = scheme.primary)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf<Pair<Int?, String>>(null to "Design's own", 0 to "Square", 10 to "Slight", 20 to "Rounded", 32 to "Very round").forEach { (r, name) ->
+                    FilterChip(cell.radius == r, { onChange(cell.copy(radius = r)) }, label = { Text(name, maxLines = 1) })
+                }
+            }
             Text("Background", Modifier.padding(start = 24.dp, top = 20.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = scheme.primary)
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val look = cell.currentLook()
@@ -919,6 +928,12 @@ fun WidgetStyleSheet(cell: HomeCell, s: Settings, ink: Color, onDismiss: () -> U
                 FilterChip(cell.tint == null, { onChange(cell.copy(tint = null)) }, label = { Text("Automatic", maxLines = 1) })
                 ColorChip("My colour", cell.tint) { pickingTint = true }
             }
+            // The same background, text colour and corners on every Zpic widget, in one tap.
+            val home = (LocalContext.current.applicationContext as ZpicApp).home
+            TextButton({
+                home.updateAll { c -> if (c.kind.isBuiltInWidget && c.id != cell.id) c.copy(look = cell.look, tint = cell.tint, bg = cell.bg, radius = cell.radius) else c }
+                SystemActions.toast(context, "Applied to all your Zpic widgets")
+            }, Modifier.padding(start = 12.dp, top = 8.dp)) { Text("Use this look on all Zpic widgets") }
             if (pickingTint) ColorPickerSheet("Text colour", cell.tint, { pickingTint = false }, autoLabel = "Automatic", live = { c -> onChange(cell.copy(tint = c)) }) { c -> pickingTint = false; onChange(cell.copy(tint = c)) }
             if (pickingBg) ColorPickerSheet("Background colour", cell.bg, { pickingBg = false }, autoLabel = null, withAlpha = true, live = { c -> onChange(cell.copy(bg = c)) }) { c -> pickingBg = false; onChange(cell.copy(bg = c)) }
             if (cell.kind == HomeKind.Media) {

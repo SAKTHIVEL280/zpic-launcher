@@ -8,7 +8,8 @@ import org.junit.Test
 
 class SettingsSearchTest {
     @Test fun otherNamesFindTheSetting() {
-        assertEquals("Theme", searchSettings("dark").first().title)
+        // Dark mode, and the dark theme's own colours, both answer "dark".
+        assertTrue(searchSettings("dark").take(2).any { it.title == "Theme" })
         assertTrue(searchSettings("vibration").any { it.title == "Haptics" })
         assertTrue(searchSettings("font").any { it.title == "Typeface" })
     }

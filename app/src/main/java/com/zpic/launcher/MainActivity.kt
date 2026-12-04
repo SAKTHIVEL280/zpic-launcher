@@ -1,5 +1,6 @@
 package com.zpic.launcher
 
+import com.zpic.launcher.data.forTheme
 import kotlin.math.roundToInt
 import android.app.ActivityOptions
 import android.appwidget.AppWidgetManager
@@ -102,7 +103,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val settings by app.settings.settings.collectAsState()
-            ZpicTheme(settings) { Root(settings) }
+            // In the dark theme, its own colours when it has them. Writes always go to the stored settings.
+            ZpicTheme(settings) { Root(settings.forTheme(isNightTheme(settings))) }
         }
     }
 

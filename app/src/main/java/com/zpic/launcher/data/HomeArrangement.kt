@@ -73,6 +73,9 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
         return grown
     }
 
+    /** Changes every item at once, such as giving all Zpic widgets the same colours. */
+    fun updateAll(change: (HomeCell) -> HomeCell) = edit { g, _ -> g.map(change) }
+
     fun rename(id: String, title: String) = edit { g, _ -> g.map { if (it.id == id) it.copy(title = title) else it } }
 
     /** Whether the item can stretch across the whole page width where it is. */

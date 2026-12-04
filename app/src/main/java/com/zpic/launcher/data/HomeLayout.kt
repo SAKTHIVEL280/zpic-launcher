@@ -26,6 +26,8 @@ data class HomeCell(
     /** For Zpic's widgets: a text colour and a background colour of your own, as ARGB. Null keeps the look's. */
     val tint: Int? = null,
     val bg: Int? = null,
+    /** For Zpic's widgets: their corner radius in dp. Null keeps each design's own. */
+    val radius: Int? = null,
 ) {
     val resizable get() = kind != HomeKind.App && kind != HomeKind.Folder
 }

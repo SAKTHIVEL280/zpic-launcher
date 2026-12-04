@@ -1,5 +1,10 @@
 package com.zpic.launcher.ui.settings
 
+import com.zpic.launcher.data.withColours
+import com.zpic.launcher.data.withColour
+import com.zpic.launcher.data.colours
+import com.zpic.launcher.data.colourOf
+import com.zpic.launcher.data.ColourSlot
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.net.toUri
@@ -748,33 +753,75 @@ private fun Look(s: Settings, up: Up) {
     }
     // Every colour on home can be your own; each starts automatic, chosen to suit the wallpaper and theme.
     Group("Your colours") {
-        ColorRow("Text on the wallpaper", s.homeTextColor, autoText = "Automatic: white or dark to suit the wallpaper") { c -> up { it.copy(homeTextColor = c) } }
-        Toggle("Text shadow", "A soft shadow under light text, for busy wallpapers", s.homeShadow) { v -> up { it.copy(homeShadow = v) } }
-        ColorRow("Clock colour", if (s.clockTint == ClockTint.Custom) s.clockColor else null, autoText = "Wallpaper or theme colour, as set on the Clock page", inUse = s.clockColor) { c ->
-            up { if (c == null) it.copy(clockTint = if (it.clockTint == ClockTint.Custom) ClockTint.Wallpaper else it.clockTint) else it.copy(clockTint = ClockTint.Custom, clockColor = c) }
+        // With separate dark-theme colours, the rows below edit whichever theme is chosen here.
+        var editingDark by rememberSaveable { mutableStateOf(false) }
+        val dark = s.darkColours != null && editingDark
+        val shown = if (dark) s.withColours(s.darkColours.orEmpty()) else s
+        fun set(slot: ColourSlot, c: Int?) = up {
+            if (dark) it.copy(darkColours = it.withColours(it.darkColours.orEmpty()).withColour(slot, c).colours()) else it.withColour(slot, c)
         }
-        ColorRow("Date and info lines", s.dateColor, autoText = "Same as the text on the wallpaper") { c -> up { it.copy(dateColor = c) } }
-        ColorRow("Icon background", s.iconBgColor, autoText = "From your theme", hint = "Tonal, surface, two-tone and monogram icons. Full colour icons keep their own") { c -> up { it.copy(iconBgColor = c) } }
-        ColorRow("Icon symbol", s.iconFgColor, autoText = "From your theme", hint = "Every icon style except full colour") { c -> up { it.copy(iconFgColor = c) } }
-        if (s.showDock && s.dockStyle != DockStyle.Plain) ColorRow("Dock background", s.dockColor, autoText = "From your theme", withAlpha = true) { c -> up { it.copy(dockColor = c) } }
-        ColorRow("App pages background", s.drawerColor, autoText = "From your theme", hint = "Text on it adjusts to stay readable") { c -> up { it.copy(drawerColor = c) } }
-        val anyColour = s.homeTextColor != null || s.clockTint == ClockTint.Custom || s.dateColor != null || s.iconBgColor != null || s.iconFgColor != null ||
-            s.dockColor != null || s.drawerColor != null || com.zpic.launcher.data.gridOf(s).any { it.tint != null || it.bg != null }
+        Toggle("Separate colours in dark theme", if (s.darkColours == null) "Dark theme uses the same colours" else "Light and dark themes each keep their own", s.darkColours != null) { on ->
+            up { it.copy(darkColours = if (on) it.colours() else null) }
+            editingDark = on
+        }
+        if (s.darkColours != null) Choice("Editing colours for", listOf(false, true), editingDark, { if (it) "Dark theme" else "Light theme" }, onPick = { editingDark = it })
+        ColorRow("Text on the wallpaper", shown.homeTextColor, autoText = "Automatic: white or dark to suit the wallpaper") { c -> set(ColourSlot.HomeText, c) }
+        Toggle("Text shadow", "A soft shadow under light text, for busy wallpapers", s.homeShadow) { v -> up { it.copy(homeShadow = v) } }
+        ColorRow("Clock colour", shown.colourOf(ColourSlot.Clock), autoText = "Wallpaper or theme colour, as set on the Clock page", inUse = s.clockColor) { c -> set(ColourSlot.Clock, c) }
+        ColorRow("Date and info lines", shown.dateColor, autoText = "Same as the text on the wallpaper") { c -> set(ColourSlot.Date, c) }
+        ColorRow("Icon background", shown.iconBgColor, autoText = "From your theme", hint = "Tonal, surface, two-tone and monogram icons. Full colour icons keep their own") { c -> set(ColourSlot.IconBg, c) }
+        ColorRow("Icon symbol", shown.iconFgColor, autoText = "From your theme", hint = "Every icon style except full colour") { c -> set(ColourSlot.IconFg, c) }
+        if (s.showDock && s.dockStyle != DockStyle.Plain) ColorRow("Dock background", shown.dockColor, autoText = "From your theme", withAlpha = true) { c -> set(ColourSlot.Dock, c) }
+        ColorRow("App pages background", shown.drawerColor, autoText = "From your theme", hint = "Text on it adjusts to stay readable") { c -> set(ColourSlot.Drawer, c) }
+        val anyColour = s.colours().isNotEmpty() || s.darkColours != null || com.zpic.launcher.data.gridOf(s).any { it.tint != null || it.bg != null }
         if (anyColour) {
             var resetting by remember { mutableStateOf(false) }
-            Note("Start fresh", "Every colour above, and every item's own colour on home, back to automatic.") {
+            Note("Start fresh", "Every colour above, in both themes, and every item's own colour on home, back to automatic.") {
                 FilledTonalButton({ resetting = true }) { Text("Reset all colours") }
             }
             if (resetting) Confirm("Reset all colours?", "The clock, text, icons, dock, app pages and every item on home go back to their automatic colours.", "Reset", { resetting = false }) {
                 resetting = false
-                up {
-                    it.copy(
-                        homeTextColor = null, dateColor = null, iconBgColor = null, iconFgColor = null, dockColor = null, drawerColor = null,
-                        clockTint = if (it.clockTint == ClockTint.Custom) ClockTint.Wallpaper else it.clockTint,
-                        grid = it.grid?.map { c -> c.copy(tint = null, bg = null) },
-                    )
+                up { it.withColours(emptyMap()).copy(darkColours = null, grid = it.grid?.map { c -> c.copy(tint = null, bg = null) }) }
+            }
+        }
+    }
+    // Colour sets: today's colours kept under a name, to swap between moods or seasons in one tap.
+    Group("Saved colour sets") {
+        var naming by remember { mutableStateOf(false) }
+        Note("Save your colours", if (s.colours().isEmpty()) "Pick a colour or two above, then keep them here as a set." else "Keeps the ${s.colours().size} colours above as a set you can come back to.") {
+            FilledTonalButton({ naming = true }, enabled = s.colours().isNotEmpty()) { Text("Save as a set") }
+        }
+        s.colourSets.forEach { set ->
+            RowSurface(key = "set-${set.name}") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(set.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
+                            set.colours.values.take(6).forEach { c -> Box(Modifier.size(24.dp).clip(CircleShape).background(Color(c)).border(1.5.dp, MaterialTheme.colorScheme.surfaceBright, CircleShape)) }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton({ up { it.withColours(set.colours) } }) { Text("Use") }
+                        TextButton({ up { it.copy(colourSets = it.colourSets.filter { x -> x.name != set.name }) } }) { Text("Delete") }
+                    }
                 }
             }
+        }
+        if (naming) {
+            var name by remember { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { naming = false },
+                title = { Text("Name this colour set") },
+                text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, placeholder = { Text("Sunset, Work, Night…") }) },
+                confirmButton = {
+                    TextButton({
+                        val n = name.trim().ifEmpty { "Set ${s.colourSets.size + 1}" }
+                        up { it.copy(colourSets = it.colourSets.filter { x -> x.name != n } + com.zpic.launcher.data.ColourSet(n, it.colours())) }
+                        naming = false
+                    }) { Text("Save") }
+                },
+                dismissButton = { TextButton({ naming = false }) { Text("Cancel") } },
+            )
         }
     }
     Group("Type") { Choice("Typeface", FontChoice.entries, s.font, onPick = { v -> up { it.copy(font = v) } }) }

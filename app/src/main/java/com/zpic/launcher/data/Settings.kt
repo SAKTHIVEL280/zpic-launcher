@@ -53,6 +53,10 @@ annotation class Personal
 @Serializable
 data class RecentUse(val key: String, val at: Long)
 
+/** A named set of colours, saved to come back to: the colours by [ColourSlot] name. */
+@Serializable
+data class ColourSet(val name: String, val colours: Map<String, Int> = emptyMap())
+
 @Serializable
 data class GestureBinding(val action: Gesture = Gesture.None, val app: String? = null)
 
@@ -158,6 +162,9 @@ data class Settings(
     val iconFgColor: Int? = null,
     /** Colours used lately in the picker, newest first. */
     @Personal val recentColors: List<Int> = emptyList(),
+    /** Colours for the dark theme, by [ColourSlot] name, when they differ from the light theme's; null when they don't. */
+    val darkColours: Map<String, Int>? = null,
+    val colourSets: List<ColourSet> = emptyList(),
     val iconPack: String? = null,
 
     val wallpaperDim: Float = 0.15f,
@@ -262,3 +269,41 @@ fun restored(mine: Settings, saved: Settings): Settings {
         },
     )
 }
+
+/** Each colour a person can set for the whole home screen, so a saved set or the dark theme can hold any of them. */
+enum class ColourSlot(val label: String) {
+    HomeText("Text on the wallpaper"), Clock("Clock colour"), Date("Date and info lines"),
+    IconBg("Icon background"), IconFg("Icon symbol"), Dock("Dock background"), Drawer("App pages background"),
+}
+
+/** The colour set in a slot, or null for automatic. */
+fun Settings.colourOf(slot: ColourSlot): Int? = when (slot) {
+    ColourSlot.HomeText -> homeTextColor
+    ColourSlot.Clock -> clockColor.takeIf { clockTint == ClockTint.Custom }
+    ColourSlot.Date -> dateColor
+    ColourSlot.IconBg -> iconBgColor
+    ColourSlot.IconFg -> iconFgColor
+    ColourSlot.Dock -> dockColor
+    ColourSlot.Drawer -> drawerColor
+}
+
+/** The settings with one slot's colour set, or made automatic by null. */
+fun Settings.withColour(slot: ColourSlot, c: Int?): Settings = when (slot) {
+    ColourSlot.HomeText -> copy(homeTextColor = c)
+    ColourSlot.Clock -> if (c == null) copy(clockTint = if (clockTint == ClockTint.Custom) ClockTint.Wallpaper else clockTint) else copy(clockTint = ClockTint.Custom, clockColor = c)
+    ColourSlot.Date -> copy(dateColor = c)
+    ColourSlot.IconBg -> copy(iconBgColor = c)
+    ColourSlot.IconFg -> copy(iconFgColor = c)
+    ColourSlot.Dock -> copy(dockColor = c)
+    ColourSlot.Drawer -> copy(drawerColor = c)
+}
+
+/** Every slot's colour that isn't automatic. */
+fun Settings.colours(): Map<String, Int> = ColourSlot.entries.mapNotNull { slot -> colourOf(slot)?.let { slot.name to it } }.toMap()
+
+/** All slots set from [colours]: a slot missing from it goes back to automatic. */
+fun Settings.withColours(colours: Map<String, Int>): Settings =
+    ColourSlot.entries.fold(this) { s, slot -> s.withColour(slot, colours[slot.name]) }
+
+/** The settings as the theme shows them: in the dark theme, its own colours when it has them. */
+fun Settings.forTheme(dark: Boolean): Settings = darkColours?.takeIf { dark }?.let { withColours(it) } ?: this

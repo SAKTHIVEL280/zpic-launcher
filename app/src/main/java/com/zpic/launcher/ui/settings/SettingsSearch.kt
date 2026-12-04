@@ -27,6 +27,8 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Icon symbol", "Look and feel", "icon colour color glyph"),
     SettingEntry("Dock background", "Look and feel", "dock colour color"),
     SettingEntry("App pages background", "Look and feel", "drawer colour color background"),
+    SettingEntry("Separate colours in dark theme", "Look and feel", "dark mode night light theme colours colors"),
+    SettingEntry("Save your colours", "Look and feel", "colour set theme preset save colours colors"),
     SettingEntry("Reset all colours", "Look and feel", "colors colours reset default automatic", shownWhen = "you've picked a colour", row = "Start fresh"),
     SettingEntry("Dock colour", "Home screen", "dock background colour color", shownWhen = "the dock has a background"),
     SettingEntry("Background colour", "Icons", "icon colour color background tonal", shownWhen = "Style isn't full colour"),
