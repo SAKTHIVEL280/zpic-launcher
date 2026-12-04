@@ -291,7 +291,7 @@ fun CustomPages(
                                 verticalArrangement = Arrangement.Center,
                             ) {
                                 Box {
-                                    AppIcon(a, s, iconDp, colors, pressed = pressed)
+                                    AppIcon(a, s, iconDp, colors, pressed = pressed, named = !labels)
                                     if (s.dots && a.dotKey in dots) Spacer(Modifier.align(Alignment.TopEnd).size(10.dp).clip(CircleShape).background(scheme.primary))
                                 }
                                 if (labels) Text(a.label(s), Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = scheme.onSurface)

@@ -138,10 +138,31 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
         else checkIfDue()
     }
 
+    /** The installer's last confirmation screen, kept so it can be opened again if it was left without an answer. */
+    private var lastConfirm: Intent? = null
+
     /** The installer's confirmation screen was shown; it answers through [UpdateReceiver]. */
     fun confirmShown() {
         val s = _state.value
-        if (s is UpdateState.Installing) _state.value = s.copy(confirm = null)
+        if (s is UpdateState.Installing) { lastConfirm = s.confirm ?: lastConfirm; _state.value = s.copy(confirm = null) }
+    }
+
+    /**
+     * Opens Android's confirmation again. Left with Home rather than answered, it never reports back, and the update
+     * would wait for good.
+     */
+    fun reopenConfirm() {
+        val s = _state.value as? UpdateState.Installing ?: return
+        lastConfirm?.let { _state.value = s.copy(confirm = it) }
+    }
+
+    /** Gives up an install that was never confirmed: its session is abandoned and the update is on offer again. */
+    fun giveUp() {
+        val s = _state.value as? UpdateState.Installing ?: return
+        val installer = context.packageManager.packageInstaller
+        installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
+        lastConfirm = null
+        _state.value = UpdateState.Available(s.update)
     }
 
     /** What Android's installer said. */

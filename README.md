@@ -82,7 +82,7 @@ Zpic updates itself from GitHub releases (Settings > Updates), and Android only 
 2. For local release builds, put `storeFile`, `storePassword`, `keyAlias` and `keyPassword` in `keystore.properties` (gitignored).
 3. For GitHub releases, add the repository secrets `ZPIC_KEYSTORE_BASE64` (the output of `base64 -w0 zpic-release.jks`), `ZPIC_KEYSTORE_PASSWORD`, `ZPIC_KEY_ALIAS` and `ZPIC_KEY_PASSWORD`.
 
-Without a key, release builds use the debug key, and the release notes say the APK needs a fresh install. Change `applicationId` before the first release if you want a different one, because it can't change afterwards. Store text, icon and privacy policy are in `store/`.
+Without a key, local release builds use the debug key. The GitHub release won't publish without one, and checks that the APK carries Zpic's certificate (its SHA-256 is in `release.yml`; a fork signing with its own key changes it there). Change `applicationId` before the first release if you want a different one, because it can't change afterwards. Store text, icon and privacy policy are in `store/`.
 
 ## Guides
 

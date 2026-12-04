@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -76,6 +77,7 @@ import com.zpic.launcher.ui.widgetStartSpan
 import com.zpic.launcher.ui.spec
 import com.zpic.launcher.ui.HomePages
 import com.zpic.launcher.ui.WidgetSheet
+import com.zpic.launcher.ui.addZpicWidget
 import com.zpic.launcher.ui.LocalMotion
 import com.zpic.launcher.ui.PauseOverlay
 import com.zpic.launcher.ui.ZpicTheme
@@ -258,7 +260,8 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(resume) { if (leaving.value != 1f) { leaving.snapTo(.95f); leaving.animateTo(1f, motion.spatial()) } }
         DisposableEffect(Unit) {
             app.widgetHost.onLongPress = { id ->
-                app.home.items.firstOrNull { it.widgetId == id || id in it.stack }?.let { cell ->
+                // A locked layout keeps Android widgets where they are, as it does Zpic's own items.
+                if (!app.settings.settings.value.lockLayout) app.home.items.firstOrNull { it.widgetId == id || id in it.stack }?.let { cell ->
                     haptics.longPress()
                     // Picked up as well as selected, so the same touch can carry it, with no zoom until it's put down.
                     editor.holdZoom = true
@@ -272,7 +275,7 @@ class MainActivity : ComponentActivity() {
                 val s = app.settings.settings.value
                 val cw = editor.pageSize.width.toFloat() / s.homeColumns; val ch = editor.pageSize.height.toFloat() / s.homeRows
                 // Moved less than a cell: it was just a hold, so it stays put and selected.
-                if (ok && d != null && cw > 0f && ch > 0f && editor.dragOffset.getDistance() > minOf(cw, ch) / 2) {
+                if (ok && d != null && !s.lockLayout && cw > 0f && ch > 0f && editor.dragOffset.getDistance() > minOf(cw, ch) / 2) {
                     app.home.move(d.copy(page = editor.dragPage, col = ((d.col * cw + editor.dragOffset.x) / cw).roundToInt(), row = ((d.row * ch + editor.dragOffset.y) / ch).roundToInt()))
                     haptics.confirm()
                 }
@@ -292,11 +295,20 @@ class MainActivity : ComponentActivity() {
         // screen on every frame of the swipe. These change only when the answer does.
         val drawerUp by remember { derivedStateOf { drawer.value > .5f } }
         val drawerShown by remember { derivedStateOf { drawer.isShown } }
-        LaunchedEffect(light, drawerUp, settings.themeMode, settings.pureBlack) {
+        LaunchedEffect(light, drawerUp, settings.themeMode, settings.pureBlack, settings.drawerColor, settings.drawerOpacity) {
             val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
-            val lightBars = if (drawerUp) !isNightTheme(settings) else light
+            // Over the app pages the icons follow the pages' colour: a colour of your own, when it's solid enough to
+            // be what's behind them, or else the theme.
+            val sheet = settings.drawerColor?.takeIf { settings.drawerOpacity >= .5f }?.let { Color(it).luminance() > .5f }
+            val lightBars = if (drawerUp) sheet ?: !isNightTheme(settings) else light
             controller.isAppearanceLightStatusBars = lightBars
             controller.isAppearanceLightNavigationBars = lightBars
+        }
+        // Android 10 reports the keyboard's height only to a window that resizes for it. Home mustn't (its pages would
+        // jump), but the app pages' search sits at the bottom and has to rise above the keyboard, so while they're up
+        // the window resizes. Later versions report it either way.
+        if (android.os.Build.VERSION.SDK_INT < 30) LaunchedEffect(drawerShown) {
+            window.setSoftInputMode(if (drawerShown) android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE else android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         }
         LaunchedEffect(settings.hideStatusBar) {
             val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
@@ -492,7 +504,14 @@ class MainActivity : ComponentActivity() {
             },
         )
         if (widgetPage >= 0) WidgetSheet(
+            settings, remember(settings) { com.zpic.launcher.ui.zpicWidgets(settings, app.home.items) },
             onDismiss = { widgetPage = -1 },
+            onZpic = { w ->
+                val page = widgetPage
+                widgetPage = -1
+                // Shown and selected where it landed, as an app's widget is, so it's never out of sight.
+                app.home.addZpicWidget(w, page, settings)?.let { homeEditor.open(it) } ?: SystemActions.toast(this, "No room for this widget")
+            },
         ) { provider ->
             val page = widgetPage
             widgetPage = -1

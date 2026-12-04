@@ -98,6 +98,29 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
     fun holds(key: String): Boolean = items.any { it.app == key || key in it.apps }
 
     /** Takes apps that are gone for good off home, out of folders, the dock and the pinned list. */
+    /** Every app key home refers to: its apps, the apps in its folders, the dock and the pinned list. */
+    fun usedAppKeys(): Set<String> = now.let { s ->
+        gridOf(s).flatMap { c -> listOfNotNull(c.app) + c.apps }.toSet() + s.dock + s.favorites
+    }
+
+    /** Applies [appKeyChanges]: each key to its new one, or removed where it maps to null. */
+    fun rekeyApps(changes: Map<String, String?>) {
+        if (changes.isEmpty()) return
+        val drop = changes.filterValues { it == null }.keys
+        if (drop.isNotEmpty()) forgetApps { it in drop }
+        val moved = changes.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
+        if (moved.isEmpty()) return
+        store.update { s ->
+            bySize.clear()
+            val g = gridOf(s).map { c -> c.copy(app = c.app?.let { moved[it] ?: it }, apps = c.apps.map { moved[it] ?: it }) }
+            s.copy(
+                grid = if (s.grid == null) null else g,
+                dock = s.dock.map { moved[it] ?: it }, favorites = s.favorites.map { moved[it] ?: it },
+                renamed = s.renamed.mapKeys { (k, _) -> moved[k] ?: k },
+            )
+        }
+    }
+
     fun forgetApps(gone: (String) -> Boolean) = store.update { s ->
         bySize.clear()
         var g = gridOf(s).filter { !(it.kind == HomeKind.App && it.app != null && gone(it.app)) }

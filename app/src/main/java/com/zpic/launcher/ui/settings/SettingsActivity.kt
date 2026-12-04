@@ -7,6 +7,7 @@ import com.zpic.launcher.data.colourOf
 import com.zpic.launcher.data.ColourSlot
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
 import androidx.core.net.toUri
 import android.Manifest
 import android.app.Activity
@@ -81,6 +82,7 @@ import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Feedback
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -96,6 +98,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import com.zpic.launcher.data.Updates
+import com.zpic.launcher.data.Feedback
 import com.zpic.launcher.system.UpdateState
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -224,7 +227,17 @@ class SettingsActivity : ComponentActivity() {
             val app = application as ZpicApp
             val settings by app.settings.settings.collectAsState()
             ZpicTheme(settings) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainer) {
+                // Zpic's theme can differ from the phone's (dark here, light there, or pure black), so the bar icons and
+                // the window behind the page follow Zpic's: going by the phone's left dark icons on black.
+                val page = MaterialTheme.colorScheme.surfaceContainer
+                LaunchedEffect(page) {
+                    val light = page.luminance() > .5f
+                    androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = light
+                    }
+                    window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(page.toArgb()))
+                }
+                Surface(Modifier.fillMaxSize(), color = page) {
                     SettingsRoot(settings, direct) { finish() }
                 }
             }
@@ -256,6 +269,7 @@ private val pages = listOf(
     Page("Backup", "Save, restore or share your setup", Icons.Outlined.Backup),
     Page("Updates", "New versions of Zpic, beta versions", Icons.Outlined.SystemUpdate),
     Page("Permissions", "What each one is for, allow them all at once", Icons.Outlined.VerifiedUser),
+    Page("Help and feedback", "Report a bug, request a feature", Icons.Outlined.Feedback),
 )
 
 @Composable
@@ -319,6 +333,7 @@ private fun SettingsRoot(settings: Settings, direct: String?, finish: () -> Unit
                     "Backup" -> BackupPage()
                     "Updates" -> UpdatesPage(settings, update)
                     "Permissions" -> Group { Permissions(update) }
+                    "Help and feedback" -> FeedbackPage()
                 } }
             }
         }
@@ -740,8 +755,8 @@ private fun Permissions(up: Up) {
 /** Asks for the permission when switched on, and stays off if it's refused. */
 @Composable
 private fun PermissionToggle(title: String, hint: String, permission: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onChange(it) }
-    Toggle(title, hint, checked) { v -> if (v) ask.launch(permission) else onChange(false) }
+    val ask = com.zpic.launcher.ui.rememberPermissionAsk(permission) { onChange(it) }
+    Toggle(title, hint, checked) { v -> if (v) ask() else onChange(false) }
 }
 
 @Composable
@@ -1598,6 +1613,11 @@ private fun UpdatesPage(s: Settings, up: Up) {
                 UpdateState.Idle, is UpdateState.UpToDate -> FilledTonalButton({ haptics?.tick(); updater.check() }) { Text(if (st is UpdateState.Idle) "Check for updates" else "Check again") }
                 is UpdateState.Downloading -> TextButton({ updater.cancel() }) { Text("Cancel") }
                 is UpdateState.Failed -> FilledTonalButton({ haptics?.tick(); st.update?.let(updater::install) ?: updater.check() }) { Text("Try again") }
+                // Android's screen may have been left without an answer: it can be brought back, or the update put off.
+                is UpdateState.Installing -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton({ haptics?.tick(); updater.reopenConfirm() }) { Text("Confirm update") }
+                    TextButton({ haptics?.tick(); updater.giveUp() }) { Text("Not now") }
+                }
                 else -> {}
             }
         }
@@ -1677,6 +1697,42 @@ private fun UpdatesPage(s: Settings, up: Up) {
                 "Nothing about you or your phone is sent. Each download is checked against the file GitHub published before Android installs it.",
         ) {
             TextButton({ open(Updates.RELEASES_PAGE) }, contentPadding = PaddingValues(0.dp)) { Text("All releases") }
+        }
+    }
+}
+
+/** Bug reports and feature requests: a ready-made GitHub issue, opened in the browser. Free, and Zpic sends nothing. */
+@Composable
+private fun FeedbackPage() {
+    val context = LocalContext.current
+    val haptics = LocalHaptics.current
+    val device = remember {
+        val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
+        Feedback.Device(version, android.os.Build.VERSION.RELEASE, android.os.Build.VERSION.SDK_INT, android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }, android.os.Build.MODEL)
+    }
+    fun go(url: String) { haptics?.tick(); SystemActions.start(context, Intent(Intent.ACTION_VIEW, url.toUri())) }
+    Group("Tell us") {
+        Note("Report a bug", "Something doesn't work or looks wrong. Opens a report on Zpic's GitHub with your Zpic version and phone model already filled in.") {
+            Button({ go(Feedback.url(Feedback.Kind.Bug, device)) }) { Text("Report a bug") }
+        }
+        Note("Request a feature", "An idea that would make Zpic better for you.") {
+            FilledTonalButton({ go(Feedback.url(Feedback.Kind.Feature, device)) }) { Text("Request a feature") }
+        }
+        Note("See what others asked for", "A thumbs-up on a bug or an idea you care about helps the most wanted get done first.") {
+            TextButton({ go(Feedback.ISSUES_PAGE) }, contentPadding = PaddingValues(0.dp)) { Text("Open bugs and ideas") }
+        }
+    }
+    Group("Free, and private") {
+        Note(
+            "Zpic sends nothing",
+            "Posting needs a free GitHub account. You see every word before you post it; Zpic fills in only its version and your phone model (${device.summary}).",
+        ) {
+            TextButton({
+                haptics?.tick()
+                context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Zpic details", device.text))
+                // Android 13 and later say so themselves.
+                if (android.os.Build.VERSION.SDK_INT < 33) SystemActions.toast(context, "Copied")
+            }, contentPadding = PaddingValues(0.dp)) { Text("Copy these details") }
         }
     }
 }

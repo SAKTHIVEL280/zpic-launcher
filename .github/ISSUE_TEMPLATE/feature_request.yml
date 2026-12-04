@@ -1,0 +1,28 @@
+name: Request a feature
+description: An idea that would make Zpic better for you.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Before you post, a quick search of the open issues shows whether someone asked already; a thumbs-up there counts too.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Zpic to do?
+      placeholder: Let me pick a different font for the clock.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would it help you with?
+      description: The problem behind the idea helps find the best way to solve it.
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Zpic version
+      description: Filled in for you when you ask from Zpic (Settings > Help and feedback).
+    validations:
+      required: false

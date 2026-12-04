@@ -62,6 +62,21 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
     /** Told when an app is uninstalled for good (not updated or paused): its package and the profile's serial number. */
     var onUninstalled: ((pkg: String, serial: Long) -> Unit)? = null
 
+    /** Told each new list of apps, on a background thread. */
+    var onListed: ((List<AppEntry>) -> Unit)? = null
+
+    /**
+     * True only when the app behind [key] is gone for good: its profile was deleted, or the package isn't installed
+     * there. An app in a locked or paused profile, or one that's only disabled, isn't gone: it comes back.
+     */
+    fun isGone(key: String): Boolean {
+        val serial = key.substringAfterLast('#', "").toLongOrNull() ?: return false
+        val user = users.getUserForSerialNumber(serial) ?: return true
+        if (!users.isUserUnlocked(user) || users.isQuietModeEnabled(user)) return false
+        return runCatching { launcher.getApplicationInfo(key.substringBefore('/'), 0, user); false }
+            .getOrElse { it is android.content.pm.PackageManager.NameNotFoundException }
+    }
+
     init {
         launcher.registerCallback(object : LauncherApps.Callback() {
             override fun onPackageRemoved(p: String?, u: UserHandle?) {
@@ -150,7 +165,7 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
             ensureActive()
             loadedFor = context.resources.configuration.locales[0]
             // Unchanged, it isn't published: a new list redraws home and the app pages for nothing.
-            if (list.map(AppEntry::signature) != state.value.map(AppEntry::signature)) state.value = list
+            if (list.map(AppEntry::signature) != state.value.map(AppEntry::signature)) { state.value = list; onListed?.invoke(list) }
         }
     }
 }

@@ -52,6 +52,7 @@ import com.zpic.launcher.data.AppEntry
 import com.zpic.launcher.data.AppVisibility
 import com.zpic.launcher.data.Surface
 import com.zpic.launcher.data.shownOn
+import com.zpic.launcher.data.HomeArrangement
 import com.zpic.launcher.data.HomeCell
 import com.zpic.launcher.data.HomeKind
 import com.zpic.launcher.data.Settings
@@ -101,18 +102,43 @@ private fun ElementRow(icon: ImageVector, title: String, hint: String, added: Bo
     }
 }
 
+/** One of Zpic's own widgets as a picker offers it: what it is and the size it starts at. */
+data class ZpicWidget(
+    val icon: ImageVector, val title: String, val hint: String, val kind: HomeKind, val spanX: Int, val spanY: Int,
+    val style: String? = null,
+    /** There's only one of it, and it's on home already. */
+    val onHome: Boolean = false,
+)
+
+/** Zpic's widgets, sized for this grid. Both the Add sheet and the Widgets picker offer them, so they always agree. */
+fun zpicWidgets(s: Settings, items: List<HomeCell>): List<ZpicWidget> {
+    // They start compact, in app spaces: a widget shouldn't take a whole slab of the page before you ask.
+    val ax = appSpanX(s.homeColumns); val ay = appSpanY(s.homeRows)
+    val wide = (s.homeColumns * 3 / 5).coerceAtLeast(2)
+    fun placed(k: HomeKind) = items.any { it.kind == k }
+    return listOf(
+        ZpicWidget(Icons.Outlined.Schedule, "Clock", "Time and date, in your chosen style", HomeKind.Clock, wide, s.homeRows / 3, onHome = placed(HomeKind.Clock)),
+        // A slim bar by default: the record and album-art cards are a tap away under Style, and grow to fit.
+        ZpicWidget(Icons.Outlined.MusicNote, "Music bar", "A slim row: what's playing and play or pause. Restyle it as a disc, album art or minimal", HomeKind.Media, (ax * 4).coerceAtMost(s.homeColumns), ay, MusicStyle.Bar.name),
+        ZpicWidget(Icons.Outlined.Album, "Music disc", "A square record that turns while music plays", HomeKind.Media, (ax * 2).coerceAtMost(s.homeColumns), (ay * 2).coerceAtMost(s.homeRows), MusicStyle.Disc.name),
+        ZpicWidget(Icons.Outlined.BatteryStd, "Battery", "Ring, bar or a big number", HomeKind.Battery, ax, ay, BatteryStyle.Ring.name),
+        ZpicWidget(Icons.Outlined.CalendarMonth, "Date", "Big date, your next event or the month", HomeKind.Calendar, (ax * 2).coerceAtMost(s.homeColumns), (ay * 2).coerceAtMost(s.homeRows)),
+        ZpicWidget(Icons.AutoMirrored.Outlined.ViewList, "Pinned list", "Your pinned apps as a tidy list", HomeKind.Pins, wide, s.homeRows / 3, onHome = placed(HomeKind.Pins)),
+        ZpicWidget(Icons.Outlined.Notifications, "Notification shelf", "Apps with something waiting", HomeKind.Shelf, ax, ay * 2, onHome = placed(HomeKind.Shelf)),
+        ZpicWidget(Icons.AutoMirrored.Outlined.Subject, "Today's intention", "The line you set in Settings", HomeKind.Intention, s.homeColumns, ay, onHome = placed(HomeKind.Intention)),
+    )
+}
+
+/** Puts [w] on [page], or the nearest page with room, never smaller than it can draw at: the new item's id, or null. */
+fun HomeArrangement.addZpicWidget(w: ZpicWidget, page: Int, s: Settings): String? =
+    addElement(w.kind, w.spanX, w.spanY, page, builtInMinimum(HomeCell("?", w.kind, col = 0, row = 0, style = w.style.orEmpty()), s.homeColumns, s.homeRows), w.style)
+
 /** Everything that can go on a home page, including whatever was removed earlier. [onAdded] gets the new items' ids. */
 @Composable
 fun AddToHomeSheet(apps: List<AppEntry>, s: Settings, items: List<HomeCell>, page: Int, onDismiss: () -> Unit, onDock: () -> Unit, onAdded: (List<String>) -> Unit) {
     val home = (LocalContext.current.applicationContext as ZpicApp).home
     var tab by remember { mutableIntStateOf(0) }
     val picked = remember { mutableStateListOf<String>() }
-    // On the page being looked at if at all possible; Home arrangement picks the size that fits there.
-    fun element(kind: HomeKind, spanX: Int, spanY: Int, style: String? = null) = onAdded(listOfNotNull(
-        home.addElement(kind, spanX, spanY, page, builtInMinimum(HomeCell("?", kind, col = 0, row = 0, style = style.orEmpty()), s.homeColumns, s.homeRows), style),
-    ))
-    // Zpic's widgets start compact, in app spaces: a widget shouldn't take a whole slab of the page before you ask.
-    val ax = appSpanX(s.homeColumns); val ay = appSpanY(s.homeRows)
     // Apps already on home, on their own or in a folder, aren't offered again: adding them did nothing.
     val offered = remember(apps, items) { apps.filter { a -> items.none { it.app == a.key || a.key in it.apps } } }
     ModalBottomSheet(onDismiss, sheetState = rememberFullSheetState()) {
@@ -136,21 +162,10 @@ fun AddToHomeSheet(apps: List<AppEntry>, s: Settings, items: List<HomeCell>, pag
                         Text("Group in folder", maxLines = 1)
                     }
                 }
-            } else Column(Modifier.padding(top = 8.dp)) {
-                ElementRow(Icons.Outlined.Schedule, "Clock", "Time and date, in your chosen style", items.any { it.kind == HomeKind.Clock }) { element(HomeKind.Clock, (s.homeColumns * 3 / 5).coerceAtLeast(2), s.homeRows / 3) }
-                ElementRow(Icons.AutoMirrored.Outlined.ViewList, "Pinned list", "Your pinned apps as a tidy list", items.any { it.kind == HomeKind.Pins }) { element(HomeKind.Pins, (s.homeColumns * 3 / 5).coerceAtLeast(2), s.homeRows / 3) }
-                ElementRow(Icons.AutoMirrored.Outlined.Subject, "Today's intention", "The line you set in Settings", items.any { it.kind == HomeKind.Intention }) { element(HomeKind.Intention, s.homeColumns, appSpanY(s.homeRows)) }
-                ElementRow(Icons.Outlined.Notifications, "Notification shelf", "Apps with something waiting", items.any { it.kind == HomeKind.Shelf }) { element(HomeKind.Shelf, appSpanX(s.homeColumns), appSpanY(s.homeRows) * 2) }
-                // A slim bar by default: the record and album-art cards are a tap away under Style, and grow to fit.
-                ElementRow(Icons.Outlined.MusicNote, "Music bar", "A slim row: what's playing and play or pause. Restyle it as a disc, album art or minimal", false) {
-                    element(HomeKind.Media, (ax * 4).coerceAtMost(s.homeColumns), ay, style = MusicStyle.Bar.name)
-                }
-                ElementRow(Icons.Outlined.Album, "Music disc", "A square record that turns while music plays", false) {
-                    element(HomeKind.Media, (ax * 2).coerceAtMost(s.homeColumns), (ay * 2).coerceAtMost(s.homeRows), style = MusicStyle.Disc.name)
-                }
-                ElementRow(Icons.Outlined.BatteryStd, "Battery", "Ring, bar or a big number", false) { element(HomeKind.Battery, ax, ay, style = BatteryStyle.Ring.name) }
-                ElementRow(Icons.Outlined.CalendarMonth, "Date", "Big date, your next event or the month", false) { element(HomeKind.Calendar, (ax * 2).coerceAtMost(s.homeColumns), (ay * 2).coerceAtMost(s.homeRows)) }
-                ElementRow(Icons.Outlined.ViewWeek, "Dock", "A row of apps on every page", s.showDock && s.dock.isNotEmpty(), onDock, onDock)
+            } else LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {
+                // On the page being looked at if at all possible; Home arrangement picks the size that fits there.
+                items(zpicWidgets(s, items), key = { it.title }) { w -> ElementRow(w.icon, w.title, w.hint, w.onHome) { onAdded(listOfNotNull(home.addZpicWidget(w, page, s))) } }
+                item { ElementRow(Icons.Outlined.ViewWeek, "Dock", "A row of apps on every page", s.showDock && s.dock.isNotEmpty(), onDock, onDock) }
             }
         }
     }

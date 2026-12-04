@@ -80,6 +80,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -431,8 +432,8 @@ private fun NotificationShelf(waiting: List<Pair<AppEntry, WaitingApp>>, s: Sett
             // Padding leaves room for the badge, so it sits on the corner instead of being clipped by the pill.
             Box(Modifier.padding(3.dp)) {
                 AppIcon(
-                    app, s, 40, colors,
-                    Modifier.onGloballyPositioned { coords[0] = it }.clickable(remember { MutableInteractionSource() }, null, enabled = !editing) {
+                    app, s, 40, colors, named = true,
+                    modifier = Modifier.onGloballyPositioned { coords[0] = it }.clickable(remember { MutableInteractionSource() }, null, enabled = !editing) {
                         if (s.shelfTap == ShelfTap.Peek) peek(app) else onLaunch(app, coords[0]?.toRect())
                     },
                 )
@@ -453,7 +454,9 @@ internal fun NotificationPeek(app: AppEntry, w: WaitingApp, s: Settings, colors:
     BackHandler(onBack = onClose)
     val notes = if (s.shelfNewestFirst) w.notes else w.notes.reversed()
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .4f)).pointerInput(Unit) { detectTapGestures { onClose() } }.padding(24.dp),
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .4f)).pointerInput(Unit) { detectTapGestures { onClose() } }
+            // A swipe here is meant for this card: it mustn't reach home and open the app pages, or pull the shade, under it.
+            .pointerInput(Unit) { detectDragGestures { change, _ -> change.consume() } }.padding(24.dp),
         Alignment.Center,
     ) {
         Surface(
@@ -481,7 +484,7 @@ internal fun NotificationPeek(app: AppEntry, w: WaitingApp, s: Settings, colors:
                                 }
                                 if (n.text.isNotBlank()) Text(n.text, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
                             }
-                            IconButton({ DotsService.dismiss(n.key) }, Modifier.size(36.dp)) { Icon(Icons.Outlined.Close, "Clear", Modifier.size(18.dp), tint = scheme.onSurfaceVariant) }
+                            IconButton({ DotsService.dismiss(n.key) }) { Icon(Icons.Outlined.Close, "Clear", Modifier.size(18.dp), tint = scheme.onSurfaceVariant) }
                         }
                     }
                 }
@@ -686,10 +689,17 @@ private fun ResizeFrame(
 @Composable
 private fun ContextPill(actions: List<Triple<ImageVector, String, () -> Unit>>) {
     val haptics = LocalHaptics.current
-    // Scrolls sideways when the actions don't fit, so the last one (Remove) is never squeezed out.
+    // Labels when they fit; icons alone (still named for TalkBack) when they don't, so no label is ever cut off at the
+    // edge, as "Remove" was beside a folder on a narrow page. Scrolling sideways stays as the last resort.
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints {
+    val labelled = remember(actions.map { it.second }, density) {
+        with(density) { actions.sumOf { (_, label, _) -> measurer.measure(label, androidx.compose.ui.text.TextStyle(fontSize = 13.sp)).size.width.toDp().value.toDouble() + 12 + 12 + 18 + 6 }.dp } + 12.dp + 16.dp
+    }
+    val compact = actions.size >= 4 || (constraints.hasBoundedWidth && labelled > maxWidth)
     Surface(Modifier.padding(horizontal = 8.dp), shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest, shadowElevation = 8.dp) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            val compact = actions.size >= 4
             actions.forEach { (icon, label, run) ->
                 Row(
                     Modifier.clip(CircleShape).clickable(onClickLabel = label) { haptics?.tick(); run() }.padding(horizontal = if (compact) 11.dp else 12.dp, vertical = 10.dp),
@@ -703,6 +713,7 @@ private fun ContextPill(actions: List<Triple<ImageVector, String, () -> Unit>>) 
                 }
             }
         }
+    }
     }
 }
 
@@ -993,7 +1004,9 @@ internal fun FolderPopup(
     BackHandler(onBack = onClose)
     val inside = remember(cell.apps, apps) { cell.apps.mapNotNull { k -> apps.firstOrNull { it.key == k } } }
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .4f)).pointerInput(Unit) { detectTapGestures { onClose() } }.padding(24.dp),
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .4f)).pointerInput(Unit) { detectTapGestures { onClose() } }
+            // A swipe here is meant for this card: it mustn't reach home and open the app pages, or pull the shade, under it.
+            .pointerInput(Unit) { detectDragGestures { change, _ -> change.consume() } }.padding(24.dp),
         Alignment.Center,
     ) {
         Surface(
@@ -1009,9 +1022,11 @@ internal fun FolderPopup(
                     Row(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                         row.forEach { a ->
                             Column(
-                                Modifier.weight(1f).pointerInput(a.key) {
-                                    detectTapGestures(onTap = { onLaunch(a, null); onClose() }, onLongPress = if (editable) { _ -> haptics?.longPress(); onRemove(a.key) } else null)
-                                },
+                                Modifier.weight(1f).combinedClickable(
+                                    remember { MutableInteractionSource() }, null,
+                                    onLongClickLabel = if (editable) "Remove from folder" else null,
+                                    onLongClick = if (editable) { { haptics?.longPress(); onRemove(a.key) } } else null,
+                                ) { onLaunch(a, null); onClose() },
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 AppIcon(a, s, 52, colors)
@@ -1655,8 +1670,8 @@ private fun Dock(
             val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
             Box(
                 Modifier.onGloballyPositioned { coords[0] = it }
-                    .then(if (editing) Modifier else Modifier.pointerInput(a.key) { detectTapGestures(onTap = { launch(a, coords[0]?.toRect()) }, onLongPress = { menu(a) }) }),
-            ) { AppIcon(a, s, size, colors) }
+                    .then(if (editing) Modifier else Modifier.combinedClickable(remember { MutableInteractionSource() }, null, onLongClick = { menu(a) }) { launch(a, coords[0]?.toRect()) }),
+            ) { AppIcon(a, s, size, colors, named = true) }
         }
         // Icons shrink a little so the whole dock fits on screen; it scrolls only when they'd get too small to tap.
         BoxWithConstraints(Modifier.fillMaxWidth()) {

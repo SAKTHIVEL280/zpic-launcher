@@ -440,7 +440,7 @@ internal fun GridCell(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box {
-            AppIcon(app, settings, settings.iconSize, colors, pressed = pressed || active == true)
+            AppIcon(app, settings, settings.iconSize, colors, pressed = pressed || active == true, named = !settings.showLabels)
             if (dot) Spacer(Modifier.align(Alignment.TopEnd).size(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
         }
         if (settings.showLabels) Text(

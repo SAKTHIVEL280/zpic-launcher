@@ -15,8 +15,8 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-      # The release key, from the repository's secrets (see README, "Signing"). Without it the APK is signed with a
-      # throwaway key, and the release notes say so, because the app's updater can't install it over another copy.
+      # The release key, from the repository's secrets (see README, "Signing"). Every release must carry it: the app's
+      # updater can only install an APK signed with the same key as the copy already on the phone.
       - name: Signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.ZPIC_KEYSTORE_BASE64 }}
@@ -25,13 +25,20 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/zpic.jks"
             echo "ZPIC_KEYSTORE=$RUNNER_TEMP/zpic.jks" >> "$GITHUB_ENV"
           else
-            echo "::warning::No ZPIC_KEYSTORE_BASE64 secret: this release is signed with a throwaway key."
+            echo "::error::No ZPIC_KEYSTORE_BASE64 secret. Add the signing secrets (README, Signing) and push the tag again."
+            exit 1
           fi
       - run: ./gradlew :app:testDebugUnitTest :app:assembleRelease
         env:
           ZPIC_KEYSTORE_PASSWORD: ${{ secrets.ZPIC_KEYSTORE_PASSWORD }}
           ZPIC_KEY_ALIAS: ${{ secrets.ZPIC_KEY_ALIAS }}
           ZPIC_KEY_PASSWORD: ${{ secrets.ZPIC_KEY_PASSWORD }}
+      # The certificate Zpic has always been signed with since 1.8.0-beta.6. Anything else can't update a user's copy.
+      - name: Check the signature
+        run: |
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          "$apksigner" verify --print-certs app/build/outputs/apk/release/*.apk | tee certs.txt
+          grep -q "SHA-256 digest: 00f315eb83c9664bccb8f8a50be2281a613cf63af4d7065113158af5ff1def34" certs.txt || { echo "::error::The APK isn't signed with Zpic's release key."; exit 1; }
       - name: Name the APK and notes
         id: meta
         run: |
@@ -40,7 +47,6 @@ jobs:
           cp app/build/outputs/apk/release/*.apk "zpic-launcher-$version.apk"
           {
             if [[ "$version" == *-* ]]; then echo "**Beta: needs testing, not a stable release.**"; echo; fi
-            if [ -z "${ZPIC_KEYSTORE:-}" ]; then echo "_Signed with a temporary key: to install it over another copy of Zpic, save your setup, uninstall, install this, then restore._"; echo; fi
             cat "fastlane/metadata/android/en-US/changelogs/$code.txt"
           } > notes.md
           echo "version=$version" >> "$GITHUB_OUTPUT"

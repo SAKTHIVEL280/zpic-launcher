@@ -67,8 +67,6 @@ import android.os.Looper
 import android.provider.Settings as AndroidSettings
 import android.service.media.MediaBrowserService
 import android.view.KeyEvent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -124,6 +122,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -680,14 +679,18 @@ private fun MinimalPlayer(ui: MusicUi, actions: MusicActions, look: WidgetLook, 
 @Composable
 private fun MusicAppPicker(current: String?, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val context = LocalContext.current
-    val apps = remember { MusicControl.musicApps(context) }
+    // Two searches of every installed app and a name for each: read in the background, so the tap that opens this
+    // doesn't stall. Null while it loads.
+    val apps by produceState<List<String>?>(null) { value = withContext(Dispatchers.IO) { MusicControl.musicApps(context) } }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Play music with") },
         text = {
-            if (apps.isEmpty()) Text("No music apps found. Install one, then try again.")
+            val list = apps
+            if (list == null) Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { CircularProgressIndicator() }
+            else if (list.isEmpty()) Text("No music apps found. Install one, then try again.")
             else LazyColumn {
-                items(apps, key = { it }) { pkg ->
+                items(list, key = { it }) { pkg ->
                     val icon = remember(pkg) { runCatching { context.packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap() }.getOrNull() }
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { onPick(pkg) }
@@ -821,7 +824,7 @@ fun DateWidget(cell: HomeCell, ink: Color, preview: Boolean = false) {
     val today by produceState(Calendar.getInstance()) { while (true) { value = Calendar.getInstance(); delay(60_000) } }
     var asked by remember { mutableIntStateOf(0) }
     val event by produceState<String?>(null, today.get(Calendar.MINUTE), asked) { value = withContext(Dispatchers.IO) { nextEvent(context) } }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { asked++ }
+    val ask = rememberPermissionAsk(Manifest.permission.READ_CALENDAR) { asked++ }
     val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED
     val enabled = !preview && !LocalHomeEditing.current
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
@@ -852,7 +855,7 @@ fun DateWidget(cell: HomeCell, ink: Color, preview: Boolean = false) {
                     // A new next event cross-fades in rather than jumping.
                     AnimatedContent(when { !granted -> "Tap to show your events"; event != null -> event!!; else -> "Nothing else today" }, transitionSpec = { fadeIn(tween(400)) togetherWith fadeOut(tween(250)) }, label = "event") { line ->
                         Text(
-                            line, Modifier.padding(start = 10.dp).then(if (!granted) Modifier.tap(enabled) { ask.launch(Manifest.permission.READ_CALENDAR) } else Modifier),
+                            line, Modifier.padding(start = 10.dp).then(if (!granted) Modifier.tap(enabled) { ask() } else Modifier),
                             color = colors.muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
                     }

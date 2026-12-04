@@ -132,7 +132,7 @@ private fun PinnedRow(
             .clickable(source, null, enabled = !LocalHomeEditing.current) { onLaunch(app, coords[0]?.toRect()) },
         horizontalArrangement = horizontal, verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon > 0) AppIcon(app, settings, icon, colors, pressed = pressed)
+        if (icon > 0) AppIcon(app, settings, icon, colors, pressed = pressed, named = textSp <= 0f)
         if (textSp > 0f) Text(
             app.label(settings), Modifier.padding(start = if (icon > 0) 12.dp else 0.dp),
             style = inkStyle(ink).copy(fontSize = textSp.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -154,7 +154,7 @@ fun SingleApp(app: AppEntry, settings: Settings, dot: Boolean, ink: Color, color
         verticalArrangement = Arrangement.Center,
     ) {
         Box {
-            AppIcon(app, settings, icon, colors, pressed = pressed)
+            AppIcon(app, settings, icon, colors, pressed = pressed, named = !settings.homeLabels)
             if (dot) Spacer(Modifier.align(Alignment.TopEnd).size(9.dp).clip(CircleShape).background(ink))
         }
         if (settings.homeLabels) Text(app.label(settings), Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp), style = inkStyle(ink).copy(fontSize = settings.homeLabelSize.sp, textAlign = TextAlign.Center), maxLines = 1, overflow = TextOverflow.Ellipsis)

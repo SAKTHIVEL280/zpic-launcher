@@ -1,0 +1,43 @@
+name: Report a bug
+description: Something in Zpic doesn't work or looks wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for helping make Zpic better. A screenshot or screen recording helps a lot; drag it into any box below.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      placeholder: The music widget shows the wrong song after I skip a track.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it happen?
+      placeholder: |
+        1. Add the music bar to home
+        2. Play a song in any app and skip it
+    validations:
+      required: false
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect instead?
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Zpic version
+      description: Filled in for you when you report from Zpic (Settings > Help and feedback).
+    validations:
+      required: false
+  - type: input
+    id: device
+    attributes:
+      label: Phone and Android version
+      description: Filled in for you when you report from Zpic.
+    validations:
+      required: false

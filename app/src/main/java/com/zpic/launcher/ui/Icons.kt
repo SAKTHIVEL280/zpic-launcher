@@ -13,6 +13,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
@@ -105,6 +107,8 @@ fun AppIcon(
     colors: IconColors,
     modifier: Modifier = Modifier,
     pressed: Boolean = false,
+    /** Shown with no name beside it: then the icon says whose it is, to TalkBack and the like. */
+    named: Boolean = false,
 ) {
     val engine = (LocalContext.current.applicationContext as ZpicApp).icons
     val label = app.label(settings)
@@ -119,7 +123,7 @@ fun AppIcon(
     val morphShape = morphFor(settings.iconShape)
     val clip = override == IconOverride.Custom ||
         (settings.iconStyle != IconStyle.Ghost || override == IconOverride.Original || override == IconOverride.Monogram) && settings.iconPack == null
-    Box(modifier.size(sizeDp.dp).graphicsLayer {
+    Box(modifier.then(if (named) Modifier.semantics { contentDescription = label } else Modifier).size(sizeDp.dp).graphicsLayer {
         scaleX = scale
         scaleY = scale
         if (clip) {

@@ -285,6 +285,29 @@ fun removePage(items: List<HomeCell>, page: Int, cols: Int, rows: Int): List<Hom
 }
 
 /** A folder down to one app turns back into that app; an empty one goes. */
+/**
+ * What to do about the app keys home uses ([used]) that aren't [installed]: point one at its app's new launcher entry
+ * when the app has exactly one (it switched icons or renamed its activity), drop one that's [gone] for good (uninstalled,
+ * or its profile deleted), and leave the rest alone, like an app in a paused work profile, which comes back. A key maps
+ * to its new key, or to null to drop it; keys left out stay as they are.
+ */
+fun appKeyChanges(used: Collection<String>, installed: Collection<String>, gone: (String) -> Boolean): Map<String, String?> {
+    fun app(k: String) = k.substringBefore('/') + "#" + k.substringAfterLast('#')
+    val have = installed.toHashSet()
+    val byApp = installed.groupBy(::app)
+    val out = HashMap<String, String?>()
+    for (k in used.toSet()) {
+        if (k in have) continue
+        val same = byApp[app(k)].orEmpty()
+        when {
+            // Already on home under its new key: the old one is a duplicate now.
+            same.size == 1 -> out[k] = same[0].takeIf { it !in used }
+            same.isEmpty() && gone(k) -> out[k] = null
+        }
+    }
+    return out
+}
+
 fun withoutFromFolder(items: List<HomeCell>, folderId: String, key: String): List<HomeCell> = items.mapNotNull { c ->
     if (c.id != folderId) return@mapNotNull c
     val left = c.apps - key

@@ -130,6 +130,8 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Check for updates", "Updates", "version about new update upgrade install download latest", row = "Version"),
     SettingEntry("Check automatically", "Updates", "updates daily auto automatic"),
     SettingEntry("Beta versions", "Updates", "updates test early prerelease channel"),
+    SettingEntry("Report a bug", "Help and feedback", "bug problem broken crash issue feedback help support contact"),
+    SettingEntry("Request a feature", "Help and feedback", "feature idea suggestion request wish feedback"),
     SettingEntry("Save or restore your setup", "Backup", "backup import export file", row = "Includes all customization, pinned and hidden apps"),
     // Permissions
     SettingEntry("Notification access", "Permissions", "permission notifications listener"),
