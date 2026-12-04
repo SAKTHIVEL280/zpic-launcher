@@ -25,6 +25,8 @@ enum class ClockMotion(val title: String) { Roll("Roll"), Flip("Flip"), Fade("Fa
 enum class ClockTint { Wallpaper, Ink, Primary, Secondary, Tertiary, Custom }
 /** How home shows which page it's on. */
 enum class PageDots { Dots, Line, Hidden }
+/** What coming back from an app opened on the app pages shows. */
+enum class PagesReturnMode { Timed, Always, Never }
 enum class HourFormat { System, H12, H24 }
 enum class DateStyle { Short, Long, Numeric }
 enum class HomeAlign { Start, Center, End }
@@ -147,6 +149,13 @@ data class Settings(
     @Personal val groupAppOrder: Map<String, List<String>> = emptyMap(),
     val drawerTextSize: Int = 24,
     val drawerOpacity: Float = 0.94f,
+    /** Seconds after opening an app from the app pages within which coming back finds them still open; 0 is off. */
+    val backToPagesSeconds: Int = 10,
+    val pagesReturnMode: PagesReturnMode = PagesReturnMode.Timed,
+    /** Looks for a new Zpic on GitHub once a day. */
+    @Personal val autoUpdateCheck: Boolean = true,
+    /** Offers test versions too; null follows what's installed (a beta keeps getting betas). */
+    @Personal val betaUpdates: Boolean? = null,
     /** The app pages' background colour; null uses the theme's. */
     val drawerColor: Int? = null,
     val autoKeyboard: Boolean = false,
@@ -250,7 +259,7 @@ fun Settings.sane(): Settings = copy(
     homePages = homePages.coerceIn(1, 64), homeMain = homeMain.coerceAtLeast(0),
     columns = columns.coerceIn(3, 6), customRows = customRows.coerceIn(4, 8), iconSize = iconSize.coerceIn(40, 72),
     drawerTextSize = drawerTextSize.coerceIn(16, 34), drawerOpacity = drawerOpacity.coerceIn(.5f, 1f),
-    wallpaperDim = wallpaperDim.coerceIn(0f, .7f), homeLabelSize = homeLabelSize.coerceIn(9, 18), pauseSeconds = pauseSeconds.coerceIn(3, 20), openNudge = openNudge.coerceIn(0, 30),
+    wallpaperDim = wallpaperDim.coerceIn(0f, .7f), homeLabelSize = homeLabelSize.coerceIn(9, 18), backToPagesSeconds = backToPagesSeconds.coerceIn(3, 60), pauseSeconds = pauseSeconds.coerceIn(3, 20), openNudge = openNudge.coerceIn(0, 30),
 )
 
 /**

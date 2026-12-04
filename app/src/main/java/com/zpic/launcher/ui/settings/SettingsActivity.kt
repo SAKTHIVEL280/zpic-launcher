@@ -80,6 +80,7 @@ import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -93,6 +94,9 @@ import androidx.compose.material.icons.outlined.Swipe
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import com.zpic.launcher.data.Updates
+import com.zpic.launcher.system.UpdateState
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -231,6 +235,7 @@ class SettingsActivity : ComponentActivity() {
         super.onResume()
         // A wallpaper set from another app may have changed the colours shown here.
         (application as ZpicApp).wallpaperState.refresh()
+        (application as ZpicApp).updater.resumed()
     }
 }
 
@@ -248,7 +253,8 @@ private val pages = listOf(
     Page("Gestures", "Swipes and double-tap", Icons.Outlined.Swipe),
     Page("Notifications", "Notification shelf and dots", Icons.Outlined.Notifications),
     Page("Focus", "Pauses, focus modes, hidden apps", Icons.Outlined.SelfImprovement),
-    Page("Backup", "Save, restore or share your setup, updates", Icons.Outlined.Backup),
+    Page("Backup", "Save, restore or share your setup", Icons.Outlined.Backup),
+    Page("Updates", "New versions of Zpic, beta versions", Icons.Outlined.SystemUpdate),
     Page("Permissions", "What each one is for, allow them all at once", Icons.Outlined.VerifiedUser),
 )
 
@@ -311,6 +317,7 @@ private fun SettingsRoot(settings: Settings, direct: String?, finish: () -> Unit
                     "Notifications" -> NotificationsPage(settings, update)
                     "Focus" -> FocusPage(settings, update)
                     "Backup" -> BackupPage()
+                    "Updates" -> UpdatesPage(settings, update)
                     "Permissions" -> Group { Permissions(update) }
                 } }
             }
@@ -423,6 +430,21 @@ private fun Index(query: String, onQuery: (String) -> Unit, go: (page: String, r
                     Text("Make Zpic your home screen", style = MaterialTheme.typography.titleLarge, color = colors.onPrimaryContainer)
                     Text("Press home to come back to it. App shortcuts also need this.", style = MaterialTheme.typography.bodyMedium, color = colors.onPrimaryContainer)
                     Button({ SystemActions.requestDefaultHome(context as Activity) }) { Text("Set as default") }
+                }
+            }
+        }
+    }
+    val updateState by (context.applicationContext as ZpicApp).updater.state.collectAsState()
+    (updateState as? UpdateState.Available)?.let { found ->
+        Group {
+            Box(Modifier.fillMaxWidth().background(colors.tertiaryContainer).clickable { haptics?.tick(); go("Updates", null) }.padding(20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.SystemUpdate, null, Modifier.size(28.dp), tint = colors.onTertiaryContainer)
+                    Column(Modifier.padding(start = 16.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Update available", style = MaterialTheme.typography.titleMedium, color = colors.onTertiaryContainer)
+                        Text("Zpic ${found.update.version} is ready to install", style = MaterialTheme.typography.bodyMedium, color = colors.onTertiaryContainer)
+                    }
+                    Icon(Icons.Outlined.ChevronRight, null, tint = colors.onTertiaryContainer)
                 }
             }
         }
@@ -1112,6 +1134,29 @@ private fun AppsPage(s: Settings, up: Up) {
         ColorRow("Background colour", s.drawerColor, autoText = "From your theme", hint = "Text on it adjusts to stay readable") { c -> up { it.copy(drawerColor = c) } }
         Range("Background opacity", s.drawerOpacity, .5f..1f, format = { "${(it * 100).toInt()}%" }) { v -> up { it.copy(drawerOpacity = v) } }
     }
+    // Its own group: it's about what happens after opening an app, not how the pages look.
+    Group("After opening an app") {
+        // Short names, so all three fit side by side; the line under the title says what each does.
+        Choice(
+            "Back to the app pages", com.zpic.launcher.data.PagesReturnMode.entries, s.pagesReturnMode,
+            {
+                when (it) {
+                    com.zpic.launcher.data.PagesReturnMode.Timed -> "If quick"
+                    com.zpic.launcher.data.PagesReturnMode.Always -> "Always"
+                    com.zpic.launcher.data.PagesReturnMode.Never -> "Never"
+                }
+            },
+            hint = when (s.pagesReturnMode) {
+                com.zpic.launcher.data.PagesReturnMode.Timed -> "Come back within ${s.backToPagesSeconds} seconds of opening an app from the app pages and they're still there. Later, it's home"
+                com.zpic.launcher.data.PagesReturnMode.Always -> "Coming back from an app opened on the app pages always finds them still there"
+                com.zpic.launcher.data.PagesReturnMode.Never -> "Coming back from any app shows the home screen"
+            },
+            onPick = { v -> up { it.copy(pagesReturnMode = v) } },
+        )
+        if (s.pagesReturnMode == com.zpic.launcher.data.PagesReturnMode.Timed) {
+            Range("Within", s.backToPagesSeconds.toFloat(), 3f..60f, format = { "${it.roundToInt()} seconds" }) { v -> up { it.copy(backToPagesSeconds = v.roundToInt()) } }
+        }
+    }
     Group("Recent") {
         Toggle("Show recent apps", "On their own card, with how long ago", s.suggestions) { v -> up { it.copy(suggestions = v) } }
         if (s.suggestions) {
@@ -1498,6 +1543,163 @@ private fun NotificationsPage(s: Settings, up: Up) {
     }
 }
 
+/** "3 minutes ago": when the last check for updates ran. */
+private fun ago(at: Long, now: Long = System.currentTimeMillis()): String {
+    val minutes = ((now - at).coerceAtLeast(0) / 60_000).toInt()
+    return when {
+        minutes < 1 -> "just now"
+        minutes < 60 -> "$minutes minute${if (minutes == 1) "" else "s"} ago"
+        minutes < 24 * 60 -> (minutes / 60).let { "$it hour${if (it == 1) "" else "s"} ago" }
+        else -> (minutes / (24 * 60)).let { "$it day${if (it == 1) "" else "s"} ago" }
+    }
+}
+
+@Composable
+private fun UpdatesPage(s: Settings, up: Up) {
+    val context = LocalContext.current
+    val app = context.applicationContext as ZpicApp
+    val updater = app.updater
+    val state by updater.state.collectAsState()
+    val colors = MaterialTheme.colorScheme
+    val haptics = LocalHaptics.current
+    // Android's "Update Zpic?" screen opens from here, on screen, where Android allows it to.
+    LaunchedEffect(state) {
+        val confirm = (state as? UpdateState.Installing)?.confirm ?: return@LaunchedEffect
+        updater.confirmShown()
+        if (!SystemActions.start(context, confirm)) SystemActions.toast(context, "Couldn't open Android's installer")
+    }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            val ok = runCatching { context.contentResolver.openOutputStream(uri)!!.use { it.write(app.settings.export().toByteArray()) } }.isSuccess
+            SystemActions.toast(context, if (ok) "Setup saved" else "Couldn't save")
+        }
+    }
+    fun open(url: String) = SystemActions.start(context, Intent(Intent.ACTION_VIEW, url.toUri()))
+    val current = updater.installed
+
+    Group {
+        val (hint, busy) = when (val st = state) {
+            UpdateState.Idle -> "Not checked yet" to null
+            UpdateState.Checking -> "Checking GitHub for a new version" to -1f
+            is UpdateState.UpToDate -> "You have the latest version. Checked ${ago(st.at)}." to null
+            is UpdateState.Available -> "A new version is ready below." to null
+            is UpdateState.Downloading -> "Downloading ${st.update.version}: ${(st.progress * 100).roundToInt()}%" to st.progress
+            is UpdateState.NeedsPermission -> "Downloaded ${st.update.version}. One more step." to null
+            is UpdateState.Installing -> "Installing ${st.update.version}. Android will ask you to confirm." to -1f
+            is UpdateState.SignedDifferently -> "${st.update.version} needs a fresh install." to null
+            is UpdateState.Failed -> st.message to null
+        }
+        Note("Version $current", hint, key = "Version") {
+            if (busy != null) {
+                if (busy < 0) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else LinearProgressIndicator({ busy }, Modifier.fillMaxWidth())
+            }
+            when (val st = state) {
+                UpdateState.Idle, is UpdateState.UpToDate -> FilledTonalButton({ haptics?.tick(); updater.check() }) { Text(if (st is UpdateState.Idle) "Check for updates" else "Check again") }
+                is UpdateState.Downloading -> TextButton({ updater.cancel() }) { Text("Cancel") }
+                is UpdateState.Failed -> FilledTonalButton({ haptics?.tick(); st.update?.let(updater::install) ?: updater.check() }) { Text("Try again") }
+                else -> {}
+            }
+        }
+        val shown = when (val st = state) {
+            is UpdateState.Available -> st.update
+            is UpdateState.Downloading -> st.update
+            is UpdateState.NeedsPermission -> st.update
+            is UpdateState.Installing -> st.update
+            is UpdateState.SignedDifferently -> st.update
+            is UpdateState.Failed -> st.update
+            else -> null
+        }
+        if (shown != null) {
+            RowSurface(key = "New version") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Zpic ${shown.version}", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
+                            Text(
+                                listOfNotNull(if (shown.beta) null else "Stable", if (shown.size > 0) "%.1f MB download".format(shown.size / 1_048_576f) else null).joinToString(" · "),
+                                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                            )
+                        }
+                        if (shown.beta) Text(
+                            "Beta", Modifier.clip(CircleShape).background(colors.tertiaryContainer).padding(horizontal = 10.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelMedium, color = colors.onTertiaryContainer,
+                        )
+                    }
+                    ReleaseNotes(shown.notes)
+                    when (val st = state) {
+                        is UpdateState.Available -> {
+                            st.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Button({ haptics?.tick(); updater.install(st.update) }) { Text("Update now") }
+                                TextButton({ open(st.update.page) }) { Text("Release page") }
+                            }
+                        }
+                        is UpdateState.NeedsPermission -> {
+                            Text(
+                                "Allow Zpic to install apps. Android asks this once; Zpic uses it only to install its own updates, and you confirm each one.",
+                                style = MaterialTheme.typography.bodyMedium, color = colors.onSurface,
+                            )
+                            Button({
+                                SystemActions.start(context, Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri()))
+                            }) { Text("Allow") }
+                        }
+                        is UpdateState.SignedDifferently -> {
+                            Text(
+                                "Android only installs an update signed with the same key as the app it replaces, and this version's key is different. " +
+                                    "To move to it: save your setup, uninstall Zpic, install ${st.update.version} from the release page, then restore your setup. " +
+                                    "Widgets need adding again.",
+                                style = MaterialTheme.typography.bodyMedium, color = colors.onSurface,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilledTonalButton({ save.launch("zpic-setup.json") }) { Text("Save setup") }
+                                FilledTonalButton({ open(st.update.page) }) { Text("Release page") }
+                            }
+                        }
+                        else -> {}
+                    }
+                }
+            }
+        }
+    }
+    Group("Options") {
+        Toggle("Check automatically", "Once a day, Zpic asks GitHub whether there's a new version.", s.autoUpdateCheck) { v -> up { it.copy(autoUpdateCheck = v) } }
+        Toggle("Beta versions", "New features sooner. They're less tested, so expect the odd rough edge.", updater.betas(s)) { v ->
+            up { it.copy(betaUpdates = v) }
+            // What's on offer changes with it.
+            updater.check()
+        }
+    }
+    Group("Privacy") {
+        Note(
+            "Straight from Zpic's GitHub",
+            "Zpic goes online only for this: to read the list of releases at github.com/${Updates.REPO} and, when you choose, to download one. " +
+                "Nothing about you or your phone is sent. Each download is checked against the file GitHub published before Android installs it.",
+        ) {
+            TextButton({ open(Updates.RELEASES_PAGE) }, contentPadding = PaddingValues(0.dp)) { Text("All releases") }
+        }
+    }
+}
+
+/** A release's notes, shortened until asked for in full. Markdown marks are dropped; the words are kept. */
+@Composable
+private fun ReleaseNotes(markdown: String) {
+    val lines = remember(markdown) {
+        markdown.lines().map { it.trim() }.filter { it.isNotEmpty() }.map { line ->
+            line.replace(Regex("""\*\*|__|`"""), "").replace(Regex("""^#+\s*"""), "").replace(Regex("""^[-*]\s+"""), "• ")
+        }
+    }
+    if (lines.isEmpty()) return
+    var all by remember(markdown) { mutableStateOf(false) }
+    val shown = if (all) lines else lines.take(6)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        shown.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface) }
+        if (lines.size > shown.size || all && lines.size > 6) {
+            TextButton({ all = !all }, contentPadding = PaddingValues(0.dp)) { Text(if (all) "Show less" else "Show all ${lines.size} lines") }
+        }
+    }
+}
+
 @Composable
 private fun BackupPage() {
     val context = LocalContext.current
@@ -1525,14 +1727,6 @@ private fun BackupPage() {
                 val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
                 SystemActions.start(context, Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share layout"))
             }) { Text("Share layout") }
-        }
-    }
-    Group("Updates") {
-        val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
-        Note("Version $version", "Zpic has no internet access, so updates open in your browser.", key = "Version") {
-            // A beta looks for the next beta too, which "latest" (stable only) would skip.
-            val releases = if (version?.contains('-') == true) "releases" else "releases/latest"
-            FilledTonalButton({ SystemActions.start(context, Intent(Intent.ACTION_VIEW, "https://github.com/SAKTHIVEL280/zpic-launcher/$releases".toUri())) }) { Text("Check for updates") }
         }
     }
     Group("Your setup, in one file") {

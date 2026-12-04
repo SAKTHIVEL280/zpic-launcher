@@ -1,0 +1,182 @@
+[
+ {
+  "tag_name": "v1.8.0-beta.4",
+  "name": "Zpic Launcher 1.8.0-beta.4",
+  "body": "**Beta: needs testing, not a stable release.**\n\nBeta. Separate colours for the dark theme. Saved colour sets you can switch between in a tap. Each app's own icon colour. Corner radius for Zpic's widgets, and one tap to give every widget the same look. Builds on beta 3's colour picker for the clock, ",
+  "draft": false,
+  "prerelease": true,
+  "html_url": "https://github.com/SAKTHIVEL280/zpic-launcher/releases/tag/v1.8.0-beta.4",
+  "published_at": "2026-12-04T03:54:31Z",
+  "immutable": false,
+  "assets": [
+   {
+    "name": "zpic-launcher-1.8.0-beta.4.apk",
+    "browser_download_url": "https://github.com/SAKTHIVEL280/zpic-launcher/releases/download/v1.8.0-beta.4/zpic-launcher-1.8.0-beta.4.apk",
+    "size": 3915498,
+    "digest": "sha256:0e10bb016e6b918b1084a1b11539698a9e7ead9ab4727a95d4429dfc938ba74e",
+    "content_type": "application/vnd.android.package-archive",
+    "state": "uploaded"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.8.0-beta.3",
+  "name": "Zpic Launcher 1.8.0-beta.3",
+  "body": "**Beta: needs testing, not a stable release.**\n\nBeta. Your own colour for anything: the clock in every style, home text, date lines, icons, dock, app pages, each widget's text and background, and each app, folder, pinned list, intention and shelf. A new picker with live preview, recent and wallpaper",
+  "draft": false,
+  "prerelease": true,
+  "html_url": "https://github.com/SAKTHIVEL280/zpic-launcher/releases/tag/v1.8.0-beta.3",
+  "published_at": "2026-12-03T20:56:56Z",
+  "immutable": false,
+  "assets": [
+   {
+    "name": "zpic-launcher-1.8.0-beta.3.apk",
+    "browser_download_url": "https://github.com/SAKTHIVEL280/zpic-launcher/releases/download/v1.8.0-beta.3/zpic-launcher-1.8.0-beta.3.apk",
+    "size": 3899118,
+    "digest": "sha256:621b316c2adb4b2e53991997dfaf704cdac78e49c9d3caa800abe851ed418ff8",
+    "content_type": "application/vnd.android.package-archive",
+    "state": "uploaded"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.8.0-beta.2",
+  "name": "Zpic Launcher 1.8.0-beta.2",
+  "body": "**Beta: needs testing, not a stable release.**\n\nBeta. Search in Settings. Smart groups: arrange apps by dragging, in place. Home: hold any item to move it, corners keep working when blocked, a hint line, page numbers, delete and reset ask first, undo names what it brings back, quick sheets for the c",
+  "draft": false,
+  "prerelease": true,
+  "html_url": "https://github.com/SAKTHIVEL280/zpic-launcher/releases/tag/v1.8.0-beta.2",
+  "published_at": "2026-12-03T19:53:05Z",
+  "immutable": false,
+  "assets": [
+   {
+    "name": "zpic-launcher-1.8.0-beta.2.apk",
+    "browser_download_url": "https://github.com/SAKTHIVEL280/zpic-launcher/releases/download/v1.8.0-beta.2/zpic-launcher-1.8.0-beta.2.apk",
+    "size": 3817198,
+    "digest": "sha256:2628fe29e9da0282ce544c125a853b37a8d3094fd98c1e251290d8e9cab06c54",
+    "content_type": "application/vnd.android.package-archive",
+    "state": "uploaded"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.8.0-beta.1",
+  "name": "Zpic Launcher 1.8.0-beta.1",
+  "body": "**Beta: needs testing, not a stable release.**\n\nBeta. Smart groups: make your own, sort each one, a scroll bar, exact columns. Home: resize anything from its edges or corners, clocks reflow and keep their shape, Fit trims empty space. Swipe up at any angle to open apps; swiping custom pages no longe",
+  "draft": false,
+  "prerelease": true,
+  "html_url": "https://github.com/SAKTHIVEL280/zpic-launcher/releases/tag/v1.8.0-beta.1",
+  "published_at": "2026-12-03T15:45:39Z",
+  "immutable": false,
+  "assets": [
+   {
+    "name": "zpic-launcher-1.8.0-beta.1.apk",
+    "browser_download_url": "https://github.com/SAKTHIVEL280/zpic-launcher/releases/download/v1.8.0-beta.1/zpic-launcher-1.8.0-beta.1.apk",
+    "size": 3735274,
+    "digest": "sha256:6e1bcf6e3e459131bbcb655b169f64e3143259a8c91d1a8c0756cada078d345f",
+    "content_type": "application/vnd.android.package-archive",
+    "state": "uploaded"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.7.1",
+  "name": "Zpic Launcher 1.7.1",
+  "body": "## All permissions in one place\n\n- Setup has a new **Permissions** step. Every permission shows what it's needed for, most important first. For example, notification access is for:\n  1. the notification shelf,\n  2. notification dots,\n  3. the music widget.\n- **Allow all** asks for calendar and conta",
+  "draft": false,
+  "prerelease": false,
+  "html_url": "https://github.com/SAKTHIVEL280/zpic-launcher/releases/tag/v1.7.1",
+  "published_at": "2026-11-21T16:39:32Z",
+  "immutable": false,
+  "assets": [
+   {
+    "name": "zpic-launcher-1.7.1.apk",
+    "browser_download_url": "https://github.com/SAKTHIVEL280/zpic-launcher/releases/download/v1.7.1/zpic-launcher-1.7.1.apk",
+    "size": 3522249,
+    "digest": "sha256:a95fc842f147e84e9af9a1fb0b7c47a20edb38a6d18aed77c7c68a9755d2c790",
+    "content_type": "application/vnd.android.package-archive",
+    "state": "uploaded"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.7.0",
+  "name": "Zpic Launcher 1.7.0",
+  "body": "## Zpic widgets\n\nAdd them from **Add \u2192 Zpic widgets**, then long-press, select one and tap **Style**.\n\n- **Music player**: four styles.\n  - **Disc**: a translucent vinyl that spins while music plays.\n  - **Album art**\n  - **Bar**: a slim strip.\n  - **Minimal**: text and controls straight on the wall",
+  "draft": false,
+  "prerelease": false,
+  "html_url": "https://github.com/SAKTHIVEL280/zpic-launcher/releases/tag/v1.7.0",
+  "published_at": "2026-11-21T16:30:58Z",
+  "immutable": false,
+  "assets": [
+   {
+    "name": "zpic-launcher-1.7.0.apk",
+    "browser_download_url": "https://github.com/SAKTHIVEL280/zpic-launcher/releases/download/v1.7.0/zpic-launcher-1.7.0.apk",
+    "size": 3505865,
+    "digest": "sha256:a8dd9d07c374504dc3ac1f821400dd00725b895c972fce4503587c35a1423a41",
+    "content_type": "application/vnd.android.package-archive",
+    "state": "uploaded"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.6.0",
+  "name": "Zpic Launcher 1.6.0",
+  "body": "**Install:** download `zpic-launcher-1.6.0.apk`, open it, then open Zpic and tap Set as default. Requires Android 10 or later.\n\n**New**\n- Redesigned home screen arranging: side handles that resize one side at a time, a live size readout, and a larger arrange view\n- Widgets start at the size they ask",
+  "draft": false,
+  "prerelease": false,
+  "html_url": "https://github.com/SAKTHIVEL280/zpic-launcher/releases/tag/v1.6.0",
+  "published_at": "2026-11-21T11:29:16Z",
+  "immutable": false,
+  "assets": [
+   {
+    "name": "zpic-launcher-1.6.0.apk",
+    "browser_download_url": "https://github.com/SAKTHIVEL280/zpic-launcher/releases/download/v1.6.0/zpic-launcher-1.6.0.apk",
+    "size": 3423945,
+    "digest": "sha256:d38e55a1a2760bb0527c8f009ac20d2756a2cde1a35e0401c9c1eaed35a028bd",
+    "content_type": "application/vnd.android.package-archive",
+    "state": "uploaded"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.5.0",
+  "name": "Zpic Launcher 1.5.0",
+  "body": "**Install:** download `zpic-launcher-1.5.0.apk`, open it, then open Zpic and tap Set as default. Requires Android 10 or later.\n\n**New**\n- Widget stacks: drop one widget on another and swipe between them\n- Focus modes that hide apps by hand or on a schedule\n- Search for contacts, app shortcuts and ph",
+  "draft": false,
+  "prerelease": false,
+  "html_url": "https://github.com/SAKTHIVEL280/zpic-launcher/releases/tag/v1.5.0",
+  "published_at": "2026-11-06T17:40:20Z",
+  "immutable": false,
+  "assets": [
+   {
+    "name": "zpic-launcher-1.5.0.apk",
+    "browser_download_url": "https://github.com/SAKTHIVEL280/zpic-launcher/releases/download/v1.5.0/zpic-launcher-1.5.0.apk",
+    "size": 3375849,
+    "digest": "sha256:45e6da1e26b78bcdb969f6345663c8f7f34d75cdeef9b4d8acacf9f52f6c3165",
+    "content_type": "application/vnd.android.package-archive",
+    "state": "uploaded"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.4.0",
+  "name": "Zpic Launcher 1.4.0",
+  "body": "**Install:** download `zpic-launcher-1.4.0.apk`, open it, then open Zpic and tap Set as default. Requires Android 10 or later.\n\n**What's new**\n- The home grid is twice as fine, with up to 16 columns and 20 rows\n- Existing layouts convert automatically\n- Calmer default motion\n\nThis build is signed wi",
+  "draft": false,
+  "prerelease": false,
+  "html_url": "https://github.com/SAKTHIVEL280/zpic-launcher/releases/tag/v1.4.0",
+  "published_at": "2026-11-06T17:16:29Z",
+  "immutable": false,
+  "assets": [
+   {
+    "name": "zpic-launcher-1.4.0.apk",
+    "browser_download_url": "https://github.com/SAKTHIVEL280/zpic-launcher/releases/download/v1.4.0/zpic-launcher-1.4.0.apk",
+    "size": 3326645,
+    "digest": "sha256:6eb6f981c500b10e64e0eb897b845d6cd9faf22ca3b07675e42f4781f8c86f6e",
+    "content_type": "application/vnd.android.package-archive",
+    "state": "uploaded"
+   }
+  ]
+ }
+]

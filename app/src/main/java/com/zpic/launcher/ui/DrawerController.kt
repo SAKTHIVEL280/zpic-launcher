@@ -46,7 +46,11 @@ class DrawerController(private val scope: CoroutineScope) {
 
     fun open() = animateTo(1f, 0f)
     fun close() = animateTo(0f, 0f)
-    fun snapClosed() { dragged = null; scope.launch { progress.snapTo(0f) } }
+    /**
+     * Closed at once, in this very call when nothing is moving the sheet: so a return to home can close it before
+     * the first frame is drawn, with no glimpse of it on the way.
+     */
+    fun snapClosed() { dragged = null; scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { progress.snapTo(0f) } }
 
     private fun animateTo(target: Float, velocity: Float) {
         dragged = null

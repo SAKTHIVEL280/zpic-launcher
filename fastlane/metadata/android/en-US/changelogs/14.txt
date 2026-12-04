@@ -1,0 +1,1 @@
+Beta. Updates inside Zpic: Settings > Updates checks GitHub, downloads the new version, checks it is the published file, and hands it to Android to install. Optional daily check and beta versions. Opened an app from the app pages by mistake? Come back and the app pages are still there: choose always, within a few seconds, or never.

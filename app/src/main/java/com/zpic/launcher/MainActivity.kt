@@ -1,5 +1,6 @@
 package com.zpic.launcher
 
+import androidx.compose.runtime.SideEffect
 import com.zpic.launcher.data.forTheme
 import kotlin.math.roundToInt
 import android.app.ActivityOptions
@@ -95,6 +96,22 @@ class MainActivity : ComponentActivity() {
     private val stops = MutableStateFlow(0)
     private val launched = MutableStateFlow(0)
 
+    /** Coming back quickly from an app opened on the app pages finds them still open (see [PagesReturn]). */
+    private val pagesReturn = com.zpic.launcher.data.PagesReturn()
+    /** Home went to the background with the app pages kept open for a quick return. */
+    private var keepPages = false
+    /** Between going to the background and the next resume. */
+    private var away = false
+    /**
+     * This return keeps the app pages. Android delivers the Home press that brought home back after starting it and
+     * before resuming it, so a Home press while this is set is part of the return; once resumed, Home goes home.
+     */
+    private var returning = false
+    /** The app pages, so a return that comes too late can close them before the first frame is drawn. */
+    private var drawerRef: com.zpic.launcher.ui.DrawerController? = null
+    /** Asks the screen to close the app pages after a return that came too late to keep them. */
+    private val closePages = MutableStateFlow(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -111,16 +128,39 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         runCatching { app.widgetHost.startListening() }
+        // Decided once per return: a second start before the resume finds nothing kept and changes nothing.
+        if (away && keepPages) {
+            val s = app.settings.settings.value
+            val window = when (s.pagesReturnMode) {
+                com.zpic.launcher.data.PagesReturnMode.Timed -> s.backToPagesSeconds * 1_000L
+                com.zpic.launcher.data.PagesReturnMode.Always -> Long.MAX_VALUE / 4
+                com.zpic.launcher.data.PagesReturnMode.Never -> 0L
+            }
+            returning = pagesReturn.back(android.os.SystemClock.elapsedRealtime(), window)
+            // Kept open for a quick return that didn't come in time: closed right now, before anything is drawn,
+            // then home is tidied as after any other trip away.
+            if (!returning) { drawerRef?.snapClosed(); closePages.value++ }
+            keepPages = false
+        }
     }
 
     override fun onStop() {
         super.onStop()
         runCatching { app.widgetHost.stopListening() }
-        stops.value++
+        // "Home screen" chosen: leaving always resets, as it used to, so nothing is kept to close later.
+        val leaving = pagesReturn.leaving(android.os.SystemClock.elapsedRealtime())
+        keepPages = leaving && app.settings.settings.value.pagesReturnMode != com.zpic.launcher.data.PagesReturnMode.Never
+        away = true
+        // Decided and done now, not when the screen next draws: by then the return may already have happened.
+        if (!keepPages) { drawerRef?.snapClosed(); stops.value++ }
     }
 
     override fun onResume() {
         super.onResume()
+        away = false
+        returning = false
+        // Once a day at most, and only if allowed: the answer waits in Settings.
+        app.updater.checkIfDue()
         // A widget still pending with no screen open for it will never be answered: free its binding.
         if (!awaiting) abandonWidget()
         resumeTick.value++
@@ -131,7 +171,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == Intent.ACTION_MAIN) homePresses.value++
+        // Pressing Home inside an app opened from the app pages, soon after, brings the app pages back rather than
+        // resetting to home: that press is how most people leave an app. Home pressed on home still goes home.
+        if (intent.action == Intent.ACTION_MAIN && !(away && returning)) homePresses.value++
     }
 
     private fun syncLockWallpaper() {
@@ -140,13 +182,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun launch(entry: AppEntry, bounds: Rect?) {
+    private fun launch(entry: AppEntry, bounds: Rect?, fromPages: Boolean = false) {
         val view = window.decorView
         val options = launchOptions(view, bounds)
         runCatching {
             app.apps.launcher.startMainActivity(entry.component, entry.user, bounds, options.toBundle())
             // Only once the app is really on its way: a failed launch must not leave the home screen eased back.
             launched.value++
+            pagesReturn.opened(fromPages, android.os.SystemClock.elapsedRealtime())
             app.settings.update { LaunchGate.record(it, entry.key, LaunchGate.day(), System.currentTimeMillis()) }
         }.onFailure { SystemActions.toast(this, "Couldn't open ${entry.systemLabel}") }
     }
@@ -199,6 +242,7 @@ class MainActivity : ComponentActivity() {
         val haptics = LocalHaptics.current ?: return
         val scope = rememberCoroutineScope()
         val drawer = remember { DrawerController(scope) }
+        SideEffect { drawerRef = drawer }
         drawer.spring = motion.spatial()
         var menu by remember { mutableStateOf<AppEntry?>(null) }
         // A lock gesture used before screen lock is allowed: asked about once, right where it happened.
@@ -261,12 +305,15 @@ class MainActivity : ComponentActivity() {
             else controller.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
         }
         LaunchedEffect(home) { if (home > 0) { menu = null; editor.close(); pending = null; widgetPage = -1; drawer.close() } }
+        // Any trip away resets, except leaving for an app opened on the app pages (kept open for a quick return).
         LaunchedEffect(stopCount) { if (stopCount > 0) { pending = null; drawer.snapClosed() } }
+        val lateReturn by closePages.collectAsState()
+        LaunchedEffect(lateReturn) { if (lateReturn > 0) { menu = null; drawer.snapClosed() } }
 
         val open: (AppEntry, Rect?) -> Unit = { entry, bounds ->
             haptics.confirm()
             when (LaunchGate.decide(settings, entry.key, LaunchGate.day())) {
-                Gate.Open -> launch(entry, bounds)
+                Gate.Open -> launch(entry, bounds, fromPages = drawer.isShown)
                 is Gate.Pause -> pending = entry to bounds
             }
         }
@@ -422,7 +469,7 @@ class MainActivity : ComponentActivity() {
             pending?.let { (entry, bounds) ->
                 PauseOverlay(
                     entry.label(settings), settings.pauseSeconds, LaunchGate.opensToday(settings, entry.key, LaunchGate.day()),
-                    onOpen = { pending = null; launch(entry, bounds) },
+                    onOpen = { pending = null; launch(entry, bounds, fromPages = drawer.isShown) },
                     onCancel = { pending = null },
                 )
             }

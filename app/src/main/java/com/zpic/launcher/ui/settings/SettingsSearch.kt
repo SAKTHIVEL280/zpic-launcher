@@ -34,6 +34,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Background colour", "Icons", "icon colour color background tonal", shownWhen = "Style isn't full colour"),
     SettingEntry("Symbol colour", "Icons", "icon colour color glyph symbol", shownWhen = "Style isn't full colour"),
     SettingEntry("Background colour", "App pages", "drawer background colour color"),
+    SettingEntry("Back to the app pages", "App pages", "return come back reopen drawer app pages home seconds mistake accidental"),
     SettingEntry("Typeface", "Look and feel", "font text type"),
     SettingEntry("Motion", "Look and feel", "animations reduce motion expressive"),
     SettingEntry("Animation speed", "Look and feel", "animations faster slower"),
@@ -126,7 +127,9 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Hidden apps", "Focus", "hide app gone list search", row = "Gone from the list and search"),
     // Backup
     SettingEntry("Share layout", "Backup", "send look someone export", row = "Send your look to someone"),
-    SettingEntry("Check for updates", "Backup", "version about beta", row = "Version"),
+    SettingEntry("Check for updates", "Updates", "version about new update upgrade install download latest", row = "Version"),
+    SettingEntry("Check automatically", "Updates", "updates daily auto automatic"),
+    SettingEntry("Beta versions", "Updates", "updates test early prerelease channel"),
     SettingEntry("Save or restore your setup", "Backup", "backup import export file", row = "Includes all customization, pinned and hidden apps"),
     // Permissions
     SettingEntry("Notification access", "Permissions", "permission notifications listener"),

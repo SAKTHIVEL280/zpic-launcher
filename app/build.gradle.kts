@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose)
@@ -12,17 +14,32 @@ android {
         applicationId = "com.zpic.launcher"
         minSdk = 29
         targetSdk = 37
-        versionCode = 13
-        versionName = "1.8.0-beta.4"
+        versionCode = 14
+        versionName = "1.8.0-beta.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    // The key every published Zpic is signed with, so each update installs over the last one. It comes from
+    // keystore.properties here or ZPIC_KEYSTORE* variables in CI, and is never committed. Without one, release
+    // builds fall back to the debug key: fine for trying a build, but such an APK can't update a published one.
+    val keyProps = Properties().apply {
+        rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+    }
+    fun key(name: String, env: String): String? = keyProps.getProperty(name) ?: System.getenv(env)?.takeIf { it.isNotBlank() }
+    val storePath = key("storeFile", "ZPIC_KEYSTORE")
+    signingConfigs {
+        if (storePath != null) create("zpic") {
+            storeFile = rootProject.file(storePath)
+            storePassword = key("storePassword", "ZPIC_KEYSTORE_PASSWORD")
+            keyAlias = key("keyAlias", "ZPIC_KEY_ALIAS")
+            keyPassword = key("keyPassword", "ZPIC_KEY_PASSWORD")
+        }
     }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Debug-signed so the release APK installs directly; swap in your own key before publishing.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("zpic") ?: signingConfigs.getByName("debug")
         }
     }
     buildFeatures { compose = true }
