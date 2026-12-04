@@ -151,12 +151,11 @@ fun GroupsPage(
     androidx.activity.compose.BackHandler(arranging != null) { stopArranging() }
     androidx.compose.runtime.SideEffect { arrangingGroup = arranging != null }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { arrangingGroup = false } }
-    // The group opens and scrolls into view, so what you're arranging is all there.
+    // The group opens where it is, under your finger: the list doesn't jump it to the top. Everything else dims, and
+    // the list still scrolls if its apps run past the bottom of the screen.
     androidx.compose.runtime.LaunchedEffect(arranging) {
         val id = arranging ?: return@LaunchedEffect
         closedGroups[id] = false
-        val i = groups.indexOfFirst { it.id == id }
-        if (i >= 0) state.animateScrollToItem(1 + i)
     }
     var choosing by remember { mutableStateOf<GroupView?>(null) }
     val direction = LocalLayoutDirection.current
