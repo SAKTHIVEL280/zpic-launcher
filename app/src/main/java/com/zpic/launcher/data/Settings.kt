@@ -37,7 +37,10 @@ enum class FavStyle { Text, IconText, Icons }
 enum class DrawerMode { Text, Icons, Custom, Groups }
 enum class RailSide { End, Start, Off }
 enum class IconStyle { System, Tonal, Surface, TwoTone, Ghost, Monogram }
-enum class AppAnim { Scale, Rise, Reveal, System }
+/** How home pages move past each other when swiped. */
+enum class PageEffect(val title: String) { Slide("Slide"), Depth("Depth"), Fade("Fade"), Stack("Stack"), Carousel("Carousel") }
+/** How the app pages come up over home. */
+enum class DrawerEffect(val title: String) { Rise("Rise"), Fade("Fade"), Slide("Slide") }
 enum class GlyphInk { Theme, White }
 enum class IconOverride { Auto, Glyph, Monogram, Original, Custom }
 enum class IconShape { Circle, Squircle, Square, Cookie, Clover, Sunny, Arch }
@@ -73,8 +76,27 @@ data class Settings(
     val font: FontChoice = FontChoice.System,
     val motion: MotionLevel = MotionLevel.Expressive,
     val animSpeed: Float = 1f,
-    val animBounce: Float = .3f,
-    val appAnim: AppAnim = AppAnim.Scale,
+    val animBounce: Float = .5f,
+    /** Liquid motion: swipes that pull a drop from the edge, a sheet edge that flows, backgrounds that drift, jelly presses. */
+    val motionFluid: Boolean = true,
+    /** Home follows the finger on a swipe left, right or down, and springs back. */
+    val motionGestures: Boolean = true,
+    /** While swiping on home, a small label says what letting go will do. */
+    val gestureHints: Boolean = true,
+    /** How far a swipe must travel to count, as a share of the usual distance. */
+    val gestureReach: Float = 1f,
+    /** Icons and widgets sink a little under the finger. */
+    val motionPress: Boolean = true,
+    /** How far they sink, as the scale at full press. */
+    val pressDepth: Float = .92f,
+    /** Zpic's widgets move on their own: a record turns, a ring fills, a charging wave rolls. */
+    val motionWidgets: Boolean = true,
+    /** Home's items settle in each time home comes back. */
+    val motionEntrance: Boolean = true,
+    /** Home eases back as an app opens and settles in again on return. */
+    val motionReturn: Boolean = true,
+    val pageEffect: PageEffect = PageEffect.Slide,
+    val drawerEffect: DrawerEffect = DrawerEffect.Rise,
     val haptics: Boolean = true,
     val hapticStrength: Float = 0.7f,
 
@@ -273,6 +295,7 @@ fun Settings.sane(): Settings = copy(
     homePages = homePages.coerceIn(1, 64), homeMain = homeMain.coerceAtLeast(0),
     columns = columns.coerceIn(3, 6), customRows = customRows.coerceIn(4, 8), iconSize = iconSize.coerceIn(40, 72),
     drawerTextSize = drawerTextSize.coerceIn(16, 34), drawerOpacity = drawerOpacity.coerceIn(.5f, 1f),
+    animSpeed = animSpeed.coerceIn(.5f, 2f), animBounce = animBounce.coerceIn(0f, 1f), gestureReach = gestureReach.coerceIn(.5f, 2f), pressDepth = pressDepth.coerceIn(.8f, 1f),
     wallpaperDim = wallpaperDim.coerceIn(0f, .7f), homeLabelSize = homeLabelSize.coerceIn(9, 18), backToPagesSeconds = backToPagesSeconds.coerceIn(3, 60), pauseSeconds = pauseSeconds.coerceIn(3, 20), openNudge = openNudge.coerceIn(0, 30),
 )
 

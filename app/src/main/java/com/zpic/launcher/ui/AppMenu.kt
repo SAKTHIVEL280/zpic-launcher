@@ -177,18 +177,11 @@ fun AppMenu(app: AppEntry, settings: Settings, repo: SettingsRepo, onPlace: ((Ap
             Item(Icons.Outlined.Delete, "Uninstall") { SystemActions.uninstall(context, app); done() }
         }
     }
-    if (doubling) AlertDialog(
-        onDismissRequest = { doubling = false },
-        title = { Text("Double-tap opens") },
-        confirmButton = { TextButton({ repo.update { it.copy(appDouble = it.appDouble - app.key) }; doubling = false; done() }) { Text("Nothing") } },
-        text = {
-            Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
-                allApps.filter { it.key != app.key }.forEach { a ->
-                    Text(a.label(settings), Modifier.fillMaxWidth().clickable { repo.update { it.copy(appDouble = it.appDouble + (app.key to a.key)) }; doubling = false; done() }.padding(vertical = 12.dp))
-                }
-            }
-        },
-    )
+    if (doubling) AppPickerSheet(
+        "Double-tap ${app.label(settings)} opens", allApps, settings, { doubling = false },
+        selected = settings.appDouble[app.key], exclude = app.key,
+        noneLabel = "Nothing, just this app", onNone = { repo.update { it.copy(appDouble = it.appDouble - app.key) }; doubling = false; done() },
+    ) { a -> repo.update { it.copy(appDouble = it.appDouble + (app.key to a.key)) }; doubling = false; done() }
     if (foldering) {
         var name by remember { mutableStateOf("") }
         AlertDialog(

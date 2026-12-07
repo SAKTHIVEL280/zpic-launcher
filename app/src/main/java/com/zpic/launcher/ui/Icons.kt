@@ -137,8 +137,10 @@ fun AppIcon(
     }
     val bitmap = loaded.first
     val motion = LocalMotion.current
-    val morph by animateFloatAsState(if (pressed) 1f else 0f, motion.spatial(), label = "press")
-    val scale by animateFloatAsState(if (pressed) 0.9f else 1f, motion.fastSpatial(), label = "scale")
+    // Read only in the layer below, so a press redraws the icon without recomposing it.
+    val sink = pressed && motion.press && !motion.reduced
+    val morphState = animateFloatAsState(if (sink) 1f else 0f, motion.spatial(), label = "press")
+    val scaleState = animateFloatAsState(if (sink) motion.pressScale else 1f, motion.fastSpatial(), label = "scale")
     val morphShape = morphFor(settings.iconShape)
     val clip = override == IconOverride.Custom ||
         (settings.iconStyle != IconStyle.Ghost || override == IconOverride.Original || override == IconOverride.Monogram) && !loaded.second
@@ -147,11 +149,12 @@ fun AppIcon(
     val description = if (app.isWork) "$label, work" else label
     Box(modifier.then(if (named || app.isWork) Modifier.semantics { contentDescription = description } else Modifier).size(sizeDp.dp)) {
         Box(Modifier.matchParentSize().graphicsLayer {
+            val scale = scaleState.value
             scaleX = scale
             scaleY = scale
             if (clip) {
                 this.clip = true
-                shape = MorphShape(morphShape, morph.coerceIn(0f, 1f))
+                shape = MorphShape(morphShape, morphState.value.coerceIn(0f, 1f))
             }
         }) {
             bitmap?.let { Image(it, null, Modifier.size(sizeDp.dp)) }

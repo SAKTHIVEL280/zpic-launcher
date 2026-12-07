@@ -467,7 +467,7 @@ internal fun NotificationPeek(app: AppEntry, w: WaitingApp, s: Settings, colors:
         Alignment.Center,
     ) {
         Surface(
-            Modifier.fillMaxWidth().heightIn(max = 560.dp).graphicsLayer { scaleX = appear; scaleY = appear }.pointerInput(Unit) { detectTapGestures { } },
+            Modifier.fillMaxWidth().heightIn(max = 560.dp).then(if (LocalMotion.current.fluid) Modifier.dropletIn(32.dp) else Modifier.graphicsLayer { scaleX = appear; scaleY = appear }).pointerInput(Unit) { detectTapGestures { } },
             shape = RoundedCornerShape(32.dp), color = scheme.surfaceContainerHigh,
         ) {
             Column(Modifier.padding(vertical = 20.dp)) {
@@ -557,7 +557,7 @@ private fun CellContent(
             val own = remember(colors, cell.bg) { cell.bg?.let { b -> appIconColors(colors, b) } ?: colors }
             SingleApp(a, s, s.dots && a.dotKey in dots, ink, own, icon, onLaunch, s.appDouble[a.key]?.let { k -> apps.firstOrNull { it.key == k } })
         }
-        HomeKind.Media, HomeKind.Battery, HomeKind.Calendar -> BuiltInWidget(cell, box, ink, s, resumeTick = resumeTick)
+        HomeKind.Media, HomeKind.Battery, HomeKind.Calendar, HomeKind.Search, HomeKind.Agenda, HomeKind.Timer, HomeKind.Note, HomeKind.WorldClock, HomeKind.Countdown, HomeKind.Actions, HomeKind.Glance -> BuiltInWidget(cell, box, ink, s, resumeTick = resumeTick)
         HomeKind.Folder -> FolderTile(cell, apps, s, ink, colors, icon) { onFolder(cell) }
         HomeKind.Shelf -> {
             // A wide cell gets a row; the alignment runs along whichever way the shelf grows.
@@ -569,16 +569,14 @@ private fun CellContent(
 }
 
 /**
- * The smallest one of Zpic's own items can be and still draw everything in it, in fine cells: a music card needs
- * room for its art and controls, a bar player one app row, a month view two rows of weeks, a clock or the pinned
- * list two apps wide. Android widgets bring their own limits.
+ * The smallest one of Zpic's own items can be, in fine cells. Zpic's widgets have no minimum: each lays itself out
+ * for whatever it's given, down to a single half-space, so they fill any gap. Only the clock and the pinned list,
+ * which scale their text, need two apps' width. Android widgets bring their own limits.
  */
 internal fun builtInMinimum(cell: HomeCell, cols: Int, rows: Int): Pair<Int, Int> {
     val ax = appSpanX(cols); val ay = appSpanY(rows)
+    if (cell.kind.isBuiltInWidget) return 1 to 1
     val (w, h) = when (cell.kind) {
-        HomeKind.Media -> when (cell.musicStyle()) { MusicStyle.Bar -> 3 to 1; MusicStyle.Minimal -> 2 to 1; else -> 2 to 2 }
-        HomeKind.Battery -> if (cell.batteryStyle() == BatteryStyle.Bar) 2 to 1 else 1 to 1
-        HomeKind.Calendar -> when (cell.dateStyle()) { DateStyle.Agenda -> 2 to 1; else -> 2 to 2 }
         HomeKind.Clock, HomeKind.Pins -> 2 to 1
         // One line of text is enough for an intention, so its height is a single fine row.
         HomeKind.Intention -> return (ax * 2).coerceAtMost(cols) to 1
@@ -797,9 +795,14 @@ private fun PageCanvas(
             val cell = if (editor.resizing?.id == base.id) editor.resizing!! else base
             val selected = editor.selected == base.id
             val isDragged = live?.id == base.id
-            // Items sit exactly in their cells. Animating them here is what made the page bounce on every move.
-            val at = IntOffset((cell.col * cwPx).roundToInt(), (cell.row * chPx).roundToInt())
-            val size = with(density) { DpSize((cell.spanX * cwPx).toDp(), (cell.spanY * chPx).toDp()) }
+            // Items sit exactly in their cells. Only the one being resized glides between grid steps, with no
+            // overshoot: animating every item here is what once made the page bounce on every move.
+            val resizingMe = editor.resizing?.id == base.id
+            val target = IntOffset((cell.col * cwPx).roundToInt(), (cell.row * chPx).roundToInt())
+            val targetSize = androidx.compose.ui.unit.IntSize((cell.spanX * cwPx).roundToInt(), (cell.spanY * chPx).roundToInt())
+            val at by animateIntOffsetAsState(target, if (resizingMe && !motion.reduced) motion.settle() else androidx.compose.animation.core.snap(), label = "at")
+            val sizePx by androidx.compose.animation.core.animateIntSizeAsState(targetSize, if (resizingMe && !motion.reduced) motion.settle() else androidx.compose.animation.core.snap(), label = "size")
+            val size = with(density) { DpSize(sizePx.width.toDp(), sizePx.height.toDp()) }
             val grabbed by rememberUpdatedState(base)
             Box(
                 Modifier.offset { at }.size(size)
@@ -1058,7 +1061,7 @@ internal fun FolderPopup(
         Alignment.Center,
     ) {
         Surface(
-            Modifier.fillMaxWidth().graphicsLayer { scaleX = appear; scaleY = appear }.pointerInput(Unit) { detectTapGestures { } },
+            Modifier.fillMaxWidth().then(if (motion.fluid) Modifier.dropletIn(32.dp) else Modifier.graphicsLayer { scaleX = appear; scaleY = appear }).pointerInput(Unit) { detectTapGestures { } },
             shape = RoundedCornerShape(32.dp), color = scheme.surfaceContainerHigh,
         ) {
             Column(Modifier.padding(20.dp)) {
@@ -1134,6 +1137,9 @@ fun HomePages(
     var dockSheet by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<HomeCell?>(null) }
     var styling by remember { mutableStateOf<HomeCell?>(null) }
+    // A note being written and a countdown being set, opened by tapping the widget itself.
+    var noting by remember { mutableStateOf<HomeCell?>(null) }
+    var counting by remember { mutableStateOf<HomeCell?>(null) }
     // Home also closes anything open over the home screen, as the system launcher does.
     LaunchedEffect(home) { if (home > 0) { folder = null; peeking = null; addSheet = false; dockSheet = false; renaming = null; styling = null } }
     var deleting by remember { mutableStateOf<Int?>(null) }
@@ -1176,10 +1182,7 @@ fun HomePages(
             HomeKind.Pins -> "pinned list"
             HomeKind.Intention -> "intention"
             HomeKind.Shelf -> "shelf"
-            HomeKind.Media -> "music player"
-            HomeKind.Battery -> "battery"
-            HomeKind.Calendar -> "date"
-            else -> "item"
+            else -> if (c.kind.isBuiltInWidget) c.kind.widgetName().lowercase() else "item"
         }
     }.orEmpty()
     val shown = remember(waiting, apps, s.shelfExcluded) {
@@ -1238,7 +1241,11 @@ fun HomePages(
                     if (c.stack.isNotEmpty()) add(Triple(Icons.Outlined.Remove, "Unstack") { arrangement.unstack(c.id, shown) })
                     if (canReconfigure(AppWidgetManager.getInstance(context).getAppWidgetInfo(shown))) add(Triple(Icons.Outlined.Tune, "Setup") { onConfigure(c.copy(widgetId = shown)) })
                 }
-                HomeKind.Media, HomeKind.Battery, HomeKind.Calendar -> add(Triple(Icons.Outlined.Palette, "Style") { styling = c })
+                HomeKind.Media, HomeKind.Battery, HomeKind.Calendar, HomeKind.Search, HomeKind.Agenda, HomeKind.Timer, HomeKind.Note, HomeKind.WorldClock, HomeKind.Countdown, HomeKind.Actions, HomeKind.Glance -> {
+                    add(Triple(Icons.Outlined.Palette, "Style") { styling = c })
+                    if (c.kind == HomeKind.Note) add(Triple(Icons.Outlined.Edit, "Write") { noting = c })
+                    if (c.kind == HomeKind.Countdown) add(Triple(Icons.Outlined.Edit, "Date") { counting = c })
+                }
                 HomeKind.Folder -> add(Triple(Icons.Outlined.DriveFileRenameOutline, "Rename") { renaming = c })
                 HomeKind.App -> apps.firstOrNull { it.key == c.app }?.let { a -> add(Triple(Icons.Outlined.Info, "Options") { onMenu(a) }) }
             }
@@ -1271,8 +1278,28 @@ fun HomePages(
 
     // Remembered: a static local given a new value re-runs everything below it, and this one was new every time.
     val peek = remember(haptics) { { a: AppEntry -> haptics?.tick(); peeking = a.key } }
-    CompositionLocalProvider(LocalHomeEditing provides editor.editing, LocalInkAt provides inkAt, LocalShelfPeek provides peek) {
-        Box(modifier.fillMaxSize().onGloballyPositioned { outer = it }) {
+    val widgetUpdate = remember(arrangement) { { id: String, f: (HomeCell) -> HomeCell -> arrangement.change(id, f) } }
+    val noteEditor = remember { { c: HomeCell -> noting = c } }
+    val countdownEditor = remember { { c: HomeCell -> counting = c } }
+    // Widgets flow on their own only while home is on screen, motion allows it and nothing is being arranged.
+    val flows = motion.fluid && motion.ambient && rememberOnScreen() && !editor.editing
+    // Home coming back, or a touch on it, sets the backgrounds flowing again for a while.
+    var pokes by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(resumeTick) { pokes++ }
+    FlowClock(flows, pokes) {
+    CompositionLocalProvider(
+        LocalHomeEditing provides editor.editing, LocalInkAt provides inkAt, LocalShelfPeek provides peek,
+        LocalWidgetUpdate provides widgetUpdate, LocalNoteEditor provides noteEditor, LocalCountdownEditor provides countdownEditor,
+    ) {
+        Box(modifier.fillMaxSize().onGloballyPositioned { outer = it }.pointerInput(Unit) {
+            // Sees each touch without taking it, only to wake the flowing backgrounds.
+            awaitPointerEventScope {
+                while (true) {
+                    val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    if (e.type == androidx.compose.ui.input.pointer.PointerEventType.Press) pokes++
+                }
+            }
+        }) {
         // Everything but the page is dimmed, so the page reads as a card and its edges are obvious.
         val dimState = animateFloatAsState(if (editor.editing) .62f else 0f, motion.settle(), label = "dim")
         // Tapping the dimmed area around the page finishes arranging.
@@ -1288,7 +1315,12 @@ fun HomePages(
             }
             drawPath(hole, Color.Black.copy(alpha = dim))
         }
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        // A folder or a notification card open over home frosts what's behind it.
+        val frost = animateFloatAsState(if ((folder != null || peeking != null) && motion.fluid && Build.VERSION.SDK_INT >= 31) 1f else 0f, motion.effects(), label = "frost")
+        Column(Modifier.fillMaxSize().graphicsLayer {
+            val f = frost.value
+            renderEffect = if (f > .01f) androidx.compose.ui.graphics.BlurEffect(f * 24.dp.toPx(), f * 24.dp.toPx(), androidx.compose.ui.graphics.TileMode.Decal) else null
+        }.statusBarsPadding().navigationBarsPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 4.dp)) {
                 // Home's grid is placed left to right in every language, so dragging right always moves an item right.
                 CompositionLocalProvider(LocalContentDirection provides LocalLayoutDirection.current, LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -1304,9 +1336,16 @@ fun HomePages(
                     // time a swipe brings them back; all of them while something is carried between pages.
                     HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = pages > 1 && editor.dragged == null && editor.resizing == null, beyondViewportPageCount = if (editor.dragged != null) pages else (pages - 1).coerceIn(1, 4)) { page ->
                         Box(
-                            Modifier.fillMaxSize().then(
-                                if (editor.editing) Modifier.pointerInput(Unit) { detectTapGestures { editor.selected = null } } else Modifier,
-                            ),
+                            Modifier.fillMaxSize()
+                                // The page effect, read in the layer only, so a swipe between pages never recomposes them.
+                                // Arranging always slides plainly, so items carried between pages stay where they look.
+                                .then(if (motion.pageEffect == com.zpic.launcher.data.PageEffect.Slide || motion.reduced) Modifier else Modifier.graphicsLayer {
+                                    if (editor.editing) return@graphicsLayer
+                                    pageEffect(motion.pageEffect, ((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(-1f, 1f))
+                                })
+                                .then(
+                                    if (editor.editing) Modifier.pointerInput(Unit) { detectTapGestures { editor.selected = null } } else Modifier,
+                                ),
                         ) {
                             PageCanvas(
                                 page, items, editor, apps, s, dots, shown, ink, iconColors, resumeTick, onLaunch, onMenu, { folder = it.id },
@@ -1380,7 +1419,11 @@ fun HomePages(
                     }
                 }
             }
-            if (pages > 1 && s.pageDots == com.zpic.launcher.data.PageDots.Dots) Row(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp).graphicsLayer { alpha = if (editor.editing) 0f else 1f }, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (pages > 1 && s.pageDots == com.zpic.launcher.data.PageDots.Dots && motion.fluid) LiquidDots(
+                pages, { pager.currentPage + pager.currentPageOffsetFraction }, ink.copy(alpha = .95f),
+                Modifier.align(Alignment.CenterHorizontally).padding(vertical = 4.dp).graphicsLayer { alpha = if (editor.editing) 0f else 1f },
+            )
+            else if (pages > 1 && s.pageDots == com.zpic.launcher.data.PageDots.Dots) Row(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp).graphicsLayer { alpha = if (editor.editing) 0f else 1f }, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 repeat(pages) { i ->
                     val on = pager.currentPage == i
                     val w by animateFloatAsState(if (on) 18f else 6f, motion.settle(), label = "pip")
@@ -1501,14 +1544,12 @@ fun HomePages(
             val live = items.firstOrNull { it.id == c.id }
             if (live == null) styling = null
             // A style that needs more room grows the item into it, when there's room around it.
-            else WidgetStyleSheet(live, s, ink, { styling = null }) { n ->
-                // Only a new design can need more room, so only that grows the item, and says so if it can't. Colours
-                // and corners just change: each tap and each step of a colour drag queued the same message again.
-                if (n.style == live.style) arrangement.replace(n)
-                else {
-                    val (minX, minY) = builtInMinimum(n, s.homeColumns, s.homeRows)
-                    if (!arrangement.restyle(n, minX, minY)) SystemActions.toast(context, "Make some room around it to show all of this style")
-                }
+            else {
+                // Its real size on home, so the sheet's preview has its shape.
+                val density = LocalDensity.current
+                val box = with(density) { DpSize((editor.pageSize.width.toFloat() / s.homeColumns * live.spanX).toDp(), (editor.pageSize.height.toFloat() / s.homeRows * live.spanY).toDp()) }
+                // Every design fits any size, so a new one never needs more room.
+                WidgetStyleSheet(live, box, s, ink, { styling = null }) { n -> arrangement.replace(n) }
             }
         }
         renaming?.let { c -> RenameDialog(c.title, { renaming = null }) { t -> arrangement.rename(c.id, t); renaming = null } }
@@ -1545,6 +1586,45 @@ fun HomePages(
 
         }
         if (dockSheet) DockSheet(apps, s, { dockSheet = false }) { keys -> repo.update { it.copy(dock = keys, showDock = keys.isNotEmpty()) }; dockSheet = false }
+        noting?.let { c ->
+            val live = items.firstOrNull { it.id == c.id }
+            if (live == null) noting = null else NoteEditorSheet(live, { noting = null }) { n -> arrangement.replace(n); noting = null }
+        }
+        counting?.let { c ->
+            val live = items.firstOrNull { it.id == c.id }
+            if (live == null) counting = null else CountdownEditor(live, { counting = null }) { n -> arrangement.replace(n); counting = null }
+        }
+    }
+    }
+}
+
+/**
+ * One home page's look as it moves past: [o] is how far it is from the middle, -1 (a page's width to the right) to 1
+ * (to the left). The pager moves every page by its offset; an effect that keeps a page in place undoes that.
+ */
+internal fun androidx.compose.ui.graphics.GraphicsLayerScope.pageEffect(effect: com.zpic.launcher.data.PageEffect, o: Float) {
+    val a = kotlin.math.abs(o)
+    when (effect) {
+        com.zpic.launcher.data.PageEffect.Slide -> Unit
+        // Pages lift away and come forward from the depth, both ways.
+        com.zpic.launcher.data.PageEffect.Depth -> {
+            translationX = size.width * o * .7f
+            val k = 1f - .14f * a; scaleX = k; scaleY = k
+            alpha = 1f - a * .9f
+        }
+        com.zpic.launcher.data.PageEffect.Fade -> { translationX = size.width * o; alpha = (1f - a * 1.3f).coerceAtLeast(0f) }
+        // The page leaving stays put and sinks; the next one slides over it, like cards on a pile.
+        com.zpic.launcher.data.PageEffect.Stack -> if (o > 0f) {
+            translationX = size.width * o
+            val k = 1f - .1f * a; scaleX = k; scaleY = k
+            alpha = 1f - a
+        }
+        com.zpic.launcher.data.PageEffect.Carousel -> {
+            cameraDistance = 14f * density
+            transformOrigin = TransformOrigin(if (o > 0f) 1f else 0f, .5f)
+            rotationY = -32f * o
+            val k = 1f - .06f * a; scaleX = k; scaleY = k
+        }
     }
 }
 

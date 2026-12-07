@@ -51,6 +51,9 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
     /** Swaps in a changed copy of an item: a new size, style or background. */
     fun replace(cell: HomeCell) = edit { g, _ -> g.map { if (it.id == cell.id) cell else it } }
 
+    /** Changes one item from its latest state, so a widget saving its own options never overwrites a newer move. */
+    fun change(id: String, f: (HomeCell) -> HomeCell) = edit { g, _ -> g.map { if (it.id == id) f(it) else it } }
+
     /**
      * Swaps in a restyled item, growing it to at least [minX]×[minY] if the new style needs more room: from where it
      * is, toward whichever side is free. False if there was no room to grow it (it keeps its size then).

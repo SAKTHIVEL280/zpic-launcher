@@ -3,6 +3,8 @@ package com.zpic.launcher.ui
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -19,6 +22,16 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.BatteryStd
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Today
+import androidx.compose.material.icons.outlined.EventNote
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.AvTimer
+import androidx.compose.material.icons.outlined.StickyNote2
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.HourglassTop
+import androidx.compose.material.icons.outlined.FlashlightOn
 import androidx.compose.material.icons.automirrored.outlined.Subject
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.MusicNote
@@ -68,15 +81,20 @@ internal fun AppChecklist(apps: List<AppEntry>, s: Settings, picked: MutableList
     val colors = rememberIconColors(MaterialTheme.colorScheme.onSurface, s.glyphInk, bg = s.iconBgColor, fg = s.iconFgColor)
     val visibility = remember(s.modes, s.manualMode, s.hidden) { AppVisibility.now(s) }
     val shown = remember(apps, query, visibility) {
-        apps.shownOn(visibility, Surface.Pickers) { it.key }.filter { query.isBlank() || rank(query, it.label(s)) > 0 }.sortedBy { it.label(s).lowercase() }
+        val all = apps.shownOn(visibility, Surface.Pickers) { it.key }
+        // Best matches first while searching; A to Z otherwise.
+        if (query.isBlank()) all.sortedBy { it.label(s).lowercase() }
+        else all.map { it to rank(query, it.label(s)) }.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
     }
     Column(modifier) {
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 24.dp), singleLine = true, placeholder = { Text("Search apps") })
+        PickerSearchField(query, { query = it }, "Search apps", Modifier.padding(horizontal = 20.dp))
         LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp)) {
             items(shown, key = { it.key }) { a ->
                 val on = a.key in picked
                 Row(
-                    Modifier.fillMaxWidth().toggleable(on, role = androidx.compose.ui.semantics.Role.Checkbox) { if (on) picked.remove(a.key) else picked.add(a.key) }.padding(horizontal = 24.dp, vertical = 8.dp),
+                    Modifier.animateItem().fillMaxWidth().padding(horizontal = 12.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                        .background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                        .toggleable(on, role = androidx.compose.ui.semantics.Role.Checkbox) { if (on) picked.remove(a.key) else picked.add(a.key) }.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     AppIcon(a, s, 40, colors)
@@ -90,8 +108,10 @@ internal fun AppChecklist(apps: List<AppEntry>, s: Settings, picked: MutableList
 
 @Composable
 private fun ElementRow(icon: ImageVector, title: String, hint: String, added: Boolean, onEdit: (() -> Unit)? = null, onAdd: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = .12f)), Alignment.Center) {
+            Icon(icon, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
+        }
         Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -117,13 +137,25 @@ fun zpicWidgets(s: Settings, items: List<HomeCell>): List<ZpicWidget> {
     val ax = appSpanX(s.homeColumns); val ay = appSpanY(s.homeRows)
     val wide = (s.homeColumns * 3 / 5).coerceAtLeast(2)
     fun placed(k: HomeKind) = items.any { it.kind == k }
+    fun sx(n: Int) = (ax * n).coerceAtMost(s.homeColumns)
+    fun sy(n: Int) = (ay * n).coerceAtMost(s.homeRows)
     return listOf(
         ZpicWidget(Icons.Outlined.Schedule, "Clock", "Time and date, in your chosen style", HomeKind.Clock, wide, s.homeRows / 3, onHome = placed(HomeKind.Clock)),
+        ZpicWidget(Icons.Outlined.AutoAwesome, "Glance", "What matters now, in one stack: your next event, free time, music, battery", HomeKind.Glance, s.homeColumns, sy(2)),
+        ZpicWidget(Icons.Outlined.Search, "Search", "A search bar: apps, the web and more. Voice too", HomeKind.Search, s.homeColumns, ay, SearchStyle.Bar.name),
         // A slim bar by default: the record and album-art cards are a tap away under Style, and grow to fit.
-        ZpicWidget(Icons.Outlined.MusicNote, "Music bar", "A slim row: what's playing and play or pause. Restyle it as a disc, album art or minimal", HomeKind.Media, (ax * 4).coerceAtMost(s.homeColumns), ay, MusicStyle.Bar.name),
-        ZpicWidget(Icons.Outlined.Album, "Music disc", "A square record that turns while music plays", HomeKind.Media, (ax * 2).coerceAtMost(s.homeColumns), (ay * 2).coerceAtMost(s.homeRows), MusicStyle.Disc.name),
-        ZpicWidget(Icons.Outlined.BatteryStd, "Battery", "Ring, bar or a big number", HomeKind.Battery, ax, ay, BatteryStyle.Ring.name),
-        ZpicWidget(Icons.Outlined.CalendarMonth, "Date", "Big date, your next event or the month", HomeKind.Calendar, (ax * 2).coerceAtMost(s.homeColumns), (ay * 2).coerceAtMost(s.homeRows)),
+        ZpicWidget(Icons.Outlined.MusicNote, "Music bar", "What's playing, with play and skip", HomeKind.Media, sx(4), ay, MusicStyle.Bar.name),
+        ZpicWidget(Icons.Outlined.Album, "Music record", "A record that turns while music plays", HomeKind.Media, sx(2), sy(2), MusicStyle.Disc.name),
+        ZpicWidget(Icons.Outlined.CalendarMonth, "Calendar", "This month, with today marked", HomeKind.Calendar, sx(2), sy(2), DateStyle.Month.name),
+        ZpicWidget(Icons.Outlined.Today, "Date", "Today's date, big", HomeKind.Calendar, sx(2), sy(1), DateStyle.Big.name),
+        ZpicWidget(Icons.Outlined.EventNote, "Agenda", "Your coming events, day by day", HomeKind.Agenda, sx(4), sy(2)),
+        ZpicWidget(Icons.Outlined.Timer, "Timer", "Count down, with presets. Rings with your Clock app", HomeKind.Timer, sx(2), sy(2), TimerStyle.Timer.name),
+        ZpicWidget(Icons.Outlined.AvTimer, "Stopwatch", "Start, pause, reset", HomeKind.Timer, sx(2), sy(1), TimerStyle.Stopwatch.name),
+        ZpicWidget(Icons.Outlined.StickyNote2, "Note", "A note or a checklist, right on home", HomeKind.Note, sx(2), sy(2)),
+        ZpicWidget(Icons.Outlined.Public, "World clock", "Up to four cities", HomeKind.WorldClock, sx(2), sy(1)),
+        ZpicWidget(Icons.Outlined.HourglassTop, "Countdown", "Days to go until a day that matters", HomeKind.Countdown, sx(2), sy(1)),
+        ZpicWidget(Icons.Outlined.FlashlightOn, "Quick actions", "Torch, camera, alarms and more", HomeKind.Actions, sx(4), sy(1)),
+        ZpicWidget(Icons.Outlined.BatteryStd, "Battery", "Ring, liquid, bar or a big number", HomeKind.Battery, ax, ay, BatteryStyle.Ring.name),
         ZpicWidget(Icons.AutoMirrored.Outlined.ViewList, "Pinned list", "Your pinned apps as a tidy list", HomeKind.Pins, wide, s.homeRows / 3, onHome = placed(HomeKind.Pins)),
         ZpicWidget(Icons.Outlined.Notifications, "Notification shelf", "Apps with something waiting", HomeKind.Shelf, ax, ay * 2, onHome = placed(HomeKind.Shelf)),
         ZpicWidget(Icons.AutoMirrored.Outlined.Subject, "Today's intention", "The line you set in Settings", HomeKind.Intention, s.homeColumns, ay, onHome = placed(HomeKind.Intention)),

@@ -54,7 +54,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clip
-import com.zpic.launcher.data.AppAnim
 import com.zpic.launcher.data.AppEntry
 import com.zpic.launcher.data.AppVisibility
 import com.zpic.launcher.data.Surface
@@ -192,37 +191,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launch(entry: AppEntry, bounds: Rect?, fromPages: Boolean = false) {
-        val view = window.decorView
-        val options = launchOptions(view, bounds)
         runCatching {
-            app.apps.launcher.startMainActivity(entry.component, entry.user, bounds, options.toBundle())
+            // The phone's own opening animation. Android lets only its own launcher run the shared icon-to-window
+            // transition, and on Android 13 and later it ignores other launchers' custom ones, so Zpic's four styles
+            // either did nothing or fell back to this anyway.
+            app.apps.launcher.startMainActivity(entry.component, entry.user, bounds, ActivityOptions.makeBasic().toBundle())
             // Only once the app is really on its way: a failed launch must not leave the home screen eased back.
             launched.value++
             pagesReturn.opened(fromPages, android.os.SystemClock.elapsedRealtime())
             app.settings.update { LaunchGate.record(it, entry.key, LaunchGate.day(), System.currentTimeMillis()) }
         }.onFailure { SystemActions.toast(this, "Couldn't open ${entry.systemLabel}") }
-    }
-
-    /**
-     * The window animation is the system's. Only the phone's own launcher may drive the full shared
-     * transition, so this picks the smoothest one offered to others, and the home screen moves with it.
-     */
-    private fun launchOptions(view: android.view.View, bounds: Rect?): ActivityOptions {
-        val anim = app.settings.settings.value.appAnim
-        val w = view.width.coerceAtLeast(1)
-        val h = view.height.coerceAtLeast(1)
-        // Launches from search or a gesture have no icon to grow from, so they grow from the middle instead
-        // of silently falling back to another style.
-        val b = bounds?.takeIf { it.width() > 0 && it.height() > 0 }
-            ?: (w / 10).let { r -> Rect(w / 2 - r, h / 2 - r, w / 2 + r, h / 2 + r) }
-        // Android 13+ ignores custom (XML) animations for launches into another app's task, so every style
-        // is built from the scale-up and clip-reveal types that the system does honour for launchers.
-        return when (anim) {
-            AppAnim.System -> ActivityOptions.makeBasic()
-            AppAnim.Rise -> ActivityOptions.makeClipRevealAnimation(view, 0, (h * .78f).toInt(), w, (h * .22f).toInt())
-            AppAnim.Reveal -> ActivityOptions.makeClipRevealAnimation(view, b.left, b.top, b.width(), b.height())
-            AppAnim.Scale -> ActivityOptions.makeScaleUpAnimation(view, b.left, b.top, b.width(), b.height())
-        }
     }
 
     private fun openSettings(route: String? = null) {
@@ -253,7 +231,7 @@ class MainActivity : ComponentActivity() {
         val scope = rememberCoroutineScope()
         val drawer = remember { DrawerController(scope) }
         SideEffect { drawerRef = drawer }
-        drawer.spring = motion.spatial()
+        drawer.openSpring = motion.sheet(true); drawer.closeSpring = motion.sheet(false); drawer.edgeSpring = motion.jelly()
         var menu by remember { mutableStateOf<AppEntry?>(null) }
         // A lock gesture used before screen lock is allowed: asked about once, right where it happened.
         var lockHelp by remember { mutableStateOf(false) }
@@ -263,9 +241,16 @@ class MainActivity : ComponentActivity() {
         val launchCount by launched.collectAsState()
         LaunchedEffect(launchCount) {
             // The home screen eases back as the app comes forward, and settles in when it returns.
-            if (launchCount > 0) leaving.animateTo(1.05f, spring(1f, 500f * settings.animSpeed))
+            if (launchCount > 0 && motion.returns) leaving.animateTo(1.05f, motion.settle())
         }
-        LaunchedEffect(resume) { if (leaving.value != 1f) { leaving.snapTo(.95f); leaving.animateTo(1f, motion.spatial()) } }
+        LaunchedEffect(resume) {
+            if (leaving.value == 1f) return@LaunchedEffect
+            if (motion.returns) { leaving.snapTo(.95f); leaving.animateTo(1f, motion.settle()) } else leaving.snapTo(1f)
+        }
+        // What a swipe on home will do, shown while it's being made (see GestureHint).
+        val swipe = remember { com.zpic.launcher.ui.SwipeFeedback() }
+        val ripple = remember { com.zpic.launcher.ui.TapRipple() }
+        val effect = settings.drawerEffect
         DisposableEffect(Unit) {
             app.widgetHost.onLongPress = { id ->
                 // A locked layout keeps Android widgets where they are, as it does Zpic's own items.
@@ -357,7 +342,10 @@ class MainActivity : ComponentActivity() {
         // settings: a pause or daily limit set a moment ago applies to the very next swipe.
         val latestGesture by rememberUpdatedState(runGesture)
         BackHandler(enabled = true) { }
-        PredictiveBackHandler(enabled = drawer.isOpen) { events ->
+        // Through a derived state: the sheet's target changes with every drag event, and reading it here re-ran this
+        // whole screen on every frame of a pull.
+        val drawerOpen by remember { derivedStateOf { drawer.isOpen } }
+        PredictiveBackHandler(enabled = drawerOpen) { events ->
             val start = drawer.value
             try {
                 events.collect { e: BackEventCompat -> drawer.set(start - e.progress * .35f) }
@@ -369,11 +357,12 @@ class MainActivity : ComponentActivity() {
 
         Box(
             Modifier.fillMaxSize()
-                .onSizeChanged { heightPx = it.height; drawer.travel = it.height * .42f }
+                // The finger travels as far as the sheet does, so it stays under it.
+                .onSizeChanged { heightPx = it.height; drawer.travel = it.height * if (effect == com.zpic.launcher.data.DrawerEffect.Slide) .8f else .42f }
                 .background(Color.Black.copy(alpha = settings.wallpaperDim))
-                .pointerInput(settings.doubleTap, editor.editing) {
+                .pointerInput(settings.doubleTap, editor.editing, motion) {
                     if (!editor.editing) detectTapGestures(
-                        onDoubleTap = { if (settings.doubleTap.action != Gesture.None) { haptics.tick(); latestGesture(settings.doubleTap) } },
+                        onDoubleTap = { at -> if (settings.doubleTap.action != Gesture.None) { haptics.tick(); if (motion.fluid) ripple.play(scope, at); latestGesture(settings.doubleTap) } },
                     )
                 }
                 // Holding empty space arranges home, but only once the hold is clear: a finger that rests and then
@@ -415,29 +404,44 @@ class MainActivity : ComponentActivity() {
                         if (!swiped && !editor.editing && !drawer.isShown) { haptics.longPress(); editor.open(null) }
                     }
                 }
-                .pointerInput(settings.swipeDown, settings.swipeLeft, settings.swipeRight, editor.editing) {
+                .pointerInput(settings.swipeDown, settings.swipeLeft, settings.swipeRight, editor.editing, settings.gestureReach, motion) {
                     if (editor.editing) return@pointerInput
                     var vertical: Boolean? = null
                     var engaged = false
                     var dx = 0f; var dy = 0f
                     var tracker = VelocityTracker()
-                    val fire = 64.dp.toPx()
+                    val fire = 64.dp.toPx() * settings.gestureReach
+                    swipe.fire = fire
+                    // The swipe that letting go here would run, for the hint and the pull; null for none.
+                    fun pending(): GestureBinding? = when {
+                        vertical == true && dy > 0f && !engaged -> settings.swipeDown
+                        vertical == false && dx > 0f -> settings.swipeRight
+                        vertical == false && dx < 0f -> settings.swipeLeft
+                        else -> null
+                    }?.takeIf { it.action != Gesture.None }
+                    fun follow() {
+                        val b = pending()
+                        val dir = when { b == null -> 0; vertical == true -> 2; dx > 0f -> 1; else -> -1 }
+                        swipe.track(b, dir, if (dir == 2) dy else dx, fire, haptics)
+                    }
                     // Home's swipes only for touches that start on home: over the open app pages (or the pause screen)
                     // they took slow, slightly angled scrolls away from the list. The pages handle their own drags.
                     detectDragGesturesUnless(
                         skip = { drawer.isShown || pending != null },
-                        onDragStart = { vertical = null; engaged = false; dx = 0f; dy = 0f; tracker = VelocityTracker() },
+                        onDragStart = { at -> vertical = null; engaged = false; dx = 0f; dy = 0f; tracker = VelocityTracker(); swipe.start(at); drawer.fingerX = at.x },
                         onDragEnd = {
+                            swipe.release(scope, motion)
                             val velocity = tracker.calculateVelocity()
                             // Before the code warms up, touch samples get dropped and velocity reads near zero,
                             // so a clear upward swipe counts as intent unless it ended in a real flick down.
                             if (vertical == true && dy < -fire && velocity.y < 700f) drawer.open()
                             else if (vertical == true && drawer.value > 0f) drawer.settle(-velocity.y)
-                            else if (vertical == true && dy > fire) latestGesture(settings.swipeDown)
+                            // Not after the sheet has followed the finger: a swipe up that came back down isn't a swipe down.
+                            else if (vertical == true && dy > fire && !engaged) latestGesture(settings.swipeDown)
                             else if (vertical == false && dx > fire) latestGesture(settings.swipeRight)
                             else if (vertical == false && dx < -fire) latestGesture(settings.swipeLeft)
                         },
-                        onDragCancel = { if (drawer.value > 0f) drawer.settle(0f) },
+                        onDragCancel = { swipe.release(scope, motion, fired = false); if (drawer.value > 0f) drawer.settle(0f) },
                         onDrag = { change, delta: Offset ->
                             change.consume()
                             tracker.addPointerInputChange(change)
@@ -447,14 +451,20 @@ class MainActivity : ComponentActivity() {
                             // Read again from the whole movement until the sheet follows the finger, so a thumb arc that
                             // starts nearly level and bends upward still counts as a swipe up.
                             if (!engaged) vertical = abs(dy) * 1.7f >= abs(dx)
+                            drawer.fingerX = change.position.x
                             if (vertical == true && (dy < 0 || drawer.value > 0f)) {
                                 // The moment it turns vertical, the sheet catches up with the whole climb so far.
                                 if (!engaged) { engaged = true; drawer.drag(-dy) } else drawer.drag(-delta.y)
                             }
+                            follow()
                         },
                     )
                 },
         ) {
+            // The search widget opens Zpic's own search: the app pages with the keyboard up.
+            val openSearch = remember(drawer) { { drawer.open(); focusSearch = true } }
+            // With the app pages over it, home's widgets rest: nothing on it can be seen.
+            androidx.compose.runtime.CompositionLocalProvider(com.zpic.launcher.ui.LocalOpenSearch provides openSearch, com.zpic.launcher.ui.LocalHomeCovered provides drawerUp) {
             HomePages(
                 apps, settings, dots, waiting, ink, iconColors, resume, home, mode?.page ?: -1, editor,
                 onLaunch = open,
@@ -466,24 +476,45 @@ class MainActivity : ComponentActivity() {
                 onConfigure = { item -> runCatching { app.widgetHost.startAppWidgetConfigureActivityForResult(this@MainActivity, item.widgetId, 0, REQUEST_SETUP_AGAIN, null) } },
                 toMain = homeHere,
                 modifier = Modifier.graphicsLayer {
-                    val p = drawer.value
-                    val s = (1f - p.coerceIn(0f, 1f) * .08f) * leaving.value
+                    // Clamped: the sheet's spring may pass 1, and home mustn't move on past where it rests.
+                    val p = drawer.value.coerceIn(0f, 1f)
+                    val shrink = when (effect) { com.zpic.launcher.data.DrawerEffect.Rise -> .08f; com.zpic.launcher.data.DrawerEffect.Fade -> .05f; com.zpic.launcher.data.DrawerEffect.Slide -> .03f }
+                    val s = (1f - p * shrink) * leaving.value
                     scaleX = s; scaleY = s
-                    alpha = 1f - (p * 1.6f).coerceIn(0f, 1f)
-                    translationY = -p * 64.dp.toPx()
+                    alpha = 1f - (p * if (effect == com.zpic.launcher.data.DrawerEffect.Slide) 1.1f else 1.6f).coerceIn(0f, 1f)
+                    translationY = if (effect == com.zpic.launcher.data.DrawerEffect.Rise) -p * 64.dp.toPx() else 0f
+                    // The pull of a swipe on home, eased so it gives a little and then resists.
+                    translationX = swipe.pullX(motion.gestures)
+                    if (effect != com.zpic.launcher.data.DrawerEffect.Rise || p == 0f) translationY += swipe.pullY(motion.gestures)
+                    // Home blurs as the app pages come over it, a heavy frosted backdrop while it's moving. Only while
+                    // home can still be seen: once it has faded out, the blur would cost a pass for nothing.
+                    renderEffect = if (Build.VERSION.SDK_INT >= 31 && motion.fluid && p > .01f && p < .64f)
+                        androidx.compose.ui.graphics.BlurEffect(p * 36.dp.toPx(), p * 36.dp.toPx(), androidx.compose.ui.graphics.TileMode.Decal) else null
                     transformOrigin = TransformOrigin(.5f, .35f)
                 },
             )
+            }
+            if (motion.hints) com.zpic.launcher.ui.GestureHint(swipe, apps, settings)
+            if (motion.fluid) com.zpic.launcher.ui.TapRippleLayer(ripple, ink)
             if (drawerShown) Box(
                 Modifier.fillMaxSize().graphicsLayer {
                     val p = drawer.value
                     // Past 1 the spring stretches the sheet from its base, so overshoot never bares the wallpaper below it.
-                    translationY = (1f - p).coerceAtLeast(0f) * heightPx * .42f
-                    scaleY = 1f + (p - 1f).coerceAtLeast(0f) * .04f
+                    when (effect) {
+                        com.zpic.launcher.data.DrawerEffect.Rise -> { translationY = (1f - p).coerceAtLeast(0f) * heightPx * .42f; alpha = (p * 2.2f).coerceIn(0f, 1f) }
+                        com.zpic.launcher.data.DrawerEffect.Slide -> { translationY = (1f - p).coerceAtLeast(0f) * heightPx * .8f; alpha = (p * 4f).coerceIn(0f, 1f) }
+                        com.zpic.launcher.data.DrawerEffect.Fade -> {
+                            val k = .94f + .06f * p.coerceIn(0f, 1f); scaleX = k
+                            translationY = (1f - p).coerceAtLeast(0f) * 24.dp.toPx(); alpha = p.coerceIn(0f, 1f)
+                        }
+                    }
+                    scaleY = (if (effect == com.zpic.launcher.data.DrawerEffect.Fade) .94f + .06f * p.coerceIn(0f, 1f) else 1f) + (p - 1f).coerceAtLeast(0f) * .04f
                     transformOrigin = TransformOrigin(.5f, 1f)
-                    alpha = (p * 2.2f).coerceIn(0f, 1f)
                     val corner = (1f - p).coerceIn(0f, 1f) * 36.dp.toPx()
-                    shape = RoundedCornerShape(corner, corner, 0f, 0f)
+                    // With liquid motion the top edge flows up toward the finger while it pulls (see DrawerController.edge).
+                    val bulge = if (motion.fluid) drawer.edge.value else 0f
+                    shape = if (bulge != 0f) com.zpic.launcher.ui.LiquidEdgeShape(corner, bulge, drawer.fingerX / size.width.coerceAtLeast(1f), 56.dp.toPx())
+                    else RoundedCornerShape(corner, corner, 0f, 0f)
                     clip = true
                 },
             ) {

@@ -3,7 +3,14 @@ package com.zpic.launcher.data
 import kotlinx.serialization.Serializable
 import kotlin.math.roundToInt
 
-enum class HomeKind { Clock, Pins, Intention, Widget, App, Folder, Shelf, Media, Battery, Calendar }
+enum class HomeKind { Clock, Pins, Intention, Widget, App, Folder, Shelf, Media, Battery, Calendar, Search, Agenda, Timer, Note, WorldClock, Countdown, Actions, Glance }
+
+/** Zpic's own widgets: drawn by Zpic, sized freely, styled and coloured from the launcher's theme. */
+val ZPIC_WIDGETS = setOf(
+    HomeKind.Media, HomeKind.Battery, HomeKind.Calendar, HomeKind.Search, HomeKind.Agenda, HomeKind.Timer,
+    HomeKind.Note, HomeKind.WorldClock, HomeKind.Countdown, HomeKind.Actions, HomeKind.Glance,
+)
+val HomeKind.isZpicWidget get() = this in ZPIC_WIDGETS
 
 /** A rectangle of grid cells on one page. Items never overlap and always sit on the grid. */
 @Serializable
@@ -28,6 +35,11 @@ data class HomeCell(
     val bg: Int? = null,
     /** For Zpic's widgets: their corner radius in dp. Null keeps each design's own. */
     val radius: Int? = null,
+    /**
+     * For Zpic's widgets: their own options and content, by name: the accent, background strength and text size every
+     * widget has, and what each keeps (a note's text, a timer's end, a world clock's city). See WidgetKit.
+     */
+    val opts: Map<String, String> = emptyMap(),
 ) {
     val resizable get() = kind != HomeKind.App && kind != HomeKind.Folder
 }
@@ -386,8 +398,7 @@ fun applyPreset(items: List<HomeCell>, preset: HomePreset, cols: Int, rows: Int,
         sh.copy(page = page, tint = was?.tint, bg = was?.bg, style = was?.style.orEmpty(), look = was?.look.orEmpty())
     }
     val kept = items.filter {
-        it.kind == HomeKind.App || it.kind == HomeKind.Folder || it.kind == HomeKind.Widget ||
-            it.kind == HomeKind.Media || it.kind == HomeKind.Battery || it.kind == HomeKind.Calendar
+        it.kind == HomeKind.App || it.kind == HomeKind.Folder || it.kind == HomeKind.Widget || it.kind.isZpicWidget
     }
     return fitted(shapes + kept, cols, rows)
 }

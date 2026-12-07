@@ -260,7 +260,7 @@ private fun GroupCard(
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(if (arrangingHere) scheme.surfaceContainerHigh else scheme.surfaceContainerLow)
             .then(if (arrangingHere) Modifier.border(2.dp, scheme.primary, RoundedCornerShape(28.dp)) else Modifier)
-            .animateContentSize(motion.spatial()),
+            .animateContentSize(motion.layout()),
     ) {
         if (arrangingHere) Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = lead, end = 8.dp),
@@ -307,7 +307,7 @@ private fun GroupCard(
                 }
             }
         }
-        AnimatedVisibility(!isClosed, enter = expandVertically(motion.spatial()) + fadeIn(motion.effects()), exit = shrinkVertically(motion.spatial()) + fadeOut(motion.effects())) {
+        AnimatedVisibility(!isClosed, enter = expandVertically(motion.layout()) + fadeIn(motion.effects()), exit = shrinkVertically(motion.layout()) + fadeOut(motion.effects())) {
             if (arrangingOrder != null) Box(Modifier.fillMaxWidth().padding(horizontal = CardInset).padding(bottom = 8.dp)) { ArrangeGrid(arrangingOrder, byKey, s, colors) }
             else if (g.keys.isEmpty()) Text(
                 "Empty for now. Choose Add apps from the menu, or hold an app and pick this group.",

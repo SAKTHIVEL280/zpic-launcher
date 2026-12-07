@@ -141,6 +141,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -149,10 +150,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zpic.launcher.ZpicApp
-import com.zpic.launcher.data.AppAnim
 import com.zpic.launcher.data.AppEntry
 import com.zpic.launcher.data.ClockStyle
 import com.zpic.launcher.data.ClockMotion
@@ -192,6 +193,12 @@ import com.zpic.launcher.system.SystemActions
 import com.zpic.launcher.system.WallpaperArt
 import com.zpic.launcher.system.WallpaperTarget
 import com.zpic.launcher.ui.AppIcon
+import com.zpic.launcher.ui.AppPickerSheet
+import com.zpic.launcher.ui.AppMultiPickerSheet
+import com.zpic.launcher.ui.GestureDemo
+import com.zpic.launcher.ui.GestureKind
+import com.zpic.launcher.ui.title
+import com.zpic.launcher.ui.icon
 import com.zpic.launcher.ui.ClockFace
 import com.zpic.launcher.ui.DOCK_MAX
 import com.zpic.launcher.ui.DockSheet
@@ -259,22 +266,22 @@ class SettingsActivity : ComponentActivity() {
 
 private typealias Up = ((Settings) -> Settings) -> Unit
 
-private data class Page(val title: String, val hint: String, val icon: ImageVector)
+private data class Page(val title: String, val hint: String, val icon: ImageVector, val section: String = "")
 
 private val pages = listOf(
-    Page("Look and feel", "Colour, theme, type, motion, haptics", Icons.Outlined.Palette),
-    Page("Clock", "Styles from every OS, weight, colour", Icons.Outlined.Schedule),
-    Page("Home screen", "Grid, pinned apps, intention, layout", Icons.Outlined.Home),
-    Page("App pages", "Text, icons, custom layout, smart groups", Icons.Outlined.Apps),
-    Page("Icons", "Adaptive style, shape, icon packs", Icons.Outlined.Category),
-    Page("Wallpaper", "${artDesigns.size} designs you can recolour, lock screen", Icons.Outlined.Wallpaper),
-    Page("Gestures", "Swipes and double-tap", Icons.Outlined.Swipe),
-    Page("Notifications", "Notification shelf and dots", Icons.Outlined.Notifications),
-    Page("Focus", "Pauses, focus modes, hidden apps", Icons.Outlined.SelfImprovement),
-    Page("Backup", "Save, restore or share your setup", Icons.Outlined.Backup),
-    Page("Updates", "New versions of Zpic, beta versions", Icons.Outlined.SystemUpdate),
-    Page("Permissions", "What each one is for, allow them all at once", Icons.Outlined.VerifiedUser),
-    Page("Help and feedback", "Report a bug, request a feature", Icons.Outlined.Feedback),
+    Page("Look and feel", "Colour, theme, type, motion", Icons.Outlined.Palette, "Make it yours"),
+    Page("Clock", "Styles, weight, colour", Icons.Outlined.Schedule, "Make it yours"),
+    Page("Wallpaper", "${artDesigns.size} designs, lock screen", Icons.Outlined.Wallpaper, "Make it yours"),
+    Page("Icons", "Style, shape, icon packs", Icons.Outlined.Category, "Make it yours"),
+    Page("Home screen", "Grid, dock, pinned apps", Icons.Outlined.Home, "Layout"),
+    Page("App pages", "List, icons, smart groups, search", Icons.Outlined.Apps, "Layout"),
+    Page("Gestures", "Swipes and double-tap", Icons.Outlined.Swipe, "Behaviour"),
+    Page("Notifications", "Shelf and dots", Icons.Outlined.Notifications, "Behaviour"),
+    Page("Focus", "Pauses, modes, hidden apps", Icons.Outlined.SelfImprovement, "Behaviour"),
+    Page("Backup", "Save, restore, share", Icons.Outlined.Backup, "Zpic"),
+    Page("Updates", "New and beta versions", Icons.Outlined.SystemUpdate, "Zpic"),
+    Page("Permissions", "What each is for", Icons.Outlined.VerifiedUser, "Zpic"),
+    Page("Help and feedback", "Report a bug, ask for a feature", Icons.Outlined.Feedback, "Zpic"),
 )
 
 @Composable
@@ -294,8 +301,8 @@ private fun SettingsRoot(settings: Settings, direct: String?, finish: () -> Unit
         route,
         transitionSpec = {
             val forward = targetState != null
-            (slideInHorizontally(motion.spatial()) { if (forward) it / 4 else -it / 4 } + fadeIn(motion.effects()) + scaleIn(motion.spatial(), .94f)) togetherWith
-                (slideOutHorizontally(motion.spatial()) { if (forward) -it / 4 else it / 4 } + fadeOut(motion.effects()))
+            (slideInHorizontally(motion.settle()) { if (forward) it / 4 else -it / 4 } + fadeIn(motion.effects()) + scaleIn(motion.settle(), .96f)) togetherWith
+                (slideOutHorizontally(motion.settle()) { if (forward) -it / 4 else it / 4 } + fadeOut(motion.effects()))
         },
         label = "route",
     ) { current ->
@@ -363,7 +370,8 @@ private fun Group(title: String? = null, content: @Composable () -> Unit) {
             title, (if (found == null) Modifier else Modifier.bringIntoViewRequester(found.requester).graphicsLayer { alpha = 1f - found.flash.value * .6f }).padding(start = 16.dp, bottom = 8.dp),
             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
         )
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), verticalArrangement = Arrangement.spacedBy(2.dp)) { content() }
+        // A segmented card: large outer corners, small inner ones, hairline gaps, as Android's own Settings now draw it.
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)), verticalArrangement = Arrangement.spacedBy(2.dp)) { content() }
     }
 }
 
@@ -372,7 +380,7 @@ private fun RowSurface(modifier: Modifier = Modifier, key: String? = null, conte
     val found = rememberFound(key)
     val tint = MaterialTheme.colorScheme.primaryContainer
     val flash = if (found == null) Modifier else Modifier.bringIntoViewRequester(found.requester).drawBehind { drawRect(tint.copy(alpha = found.flash.value)) }
-    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceBright).then(flash).then(modifier).padding(horizontal = 20.dp, vertical = 16.dp)) { content() }
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceBright).then(flash).then(modifier).padding(horizontal = 20.dp, vertical = 16.dp)) { content() }
 }
 
 /** The row opened from a search result: the title of the row to scroll to and flash, while it's showing. */
@@ -402,8 +410,8 @@ private fun rememberFound(key: String?): Found? {
 @Composable
 private fun TwoLine(title: String, hint: String?, modifier: Modifier = Modifier) {
     Column(modifier) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-        if (hint != null) Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium, letterSpacing = 0.sp), color = MaterialTheme.colorScheme.onSurface)
+        if (hint != null) Text(hint, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -482,19 +490,18 @@ private fun Index(query: String, onQuery: (String) -> Unit, go: (page: String, r
             }
         }
     }
-    val shapes = listOf(MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny, MaterialShapes.Cookie6Sided, MaterialShapes.Pill, MaterialShapes.Arch, MaterialShapes.Gem, MaterialShapes.Flower, MaterialShapes.Ghostish, MaterialShapes.Puffy)
-    val badges = listOf(
-        colors.primaryContainer to colors.onPrimaryContainer, colors.tertiaryContainer to colors.onTertiaryContainer, colors.secondaryContainer to colors.onSecondaryContainer,
-    )
-    Group {
-        pages.forEachIndexed { i, page ->
-            RowSurface(Modifier.clickable { haptics?.tick(); go(page.title, null) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val (bg, fg) = badges[i % badges.size]
-                    val shape = shapes[i % shapes.size].toShape()
-                    Box(Modifier.size(44.dp).clip(shape).background(bg), Alignment.Center) { Icon(page.icon, null, Modifier.size(22.dp), tint = fg) }
-                    TwoLine(page.title, page.hint, Modifier.padding(start = 16.dp).weight(1f))
-                    Icon(Icons.Outlined.ChevronRight, null, tint = colors.onSurfaceVariant)
+    // One quiet tile for every page: the same shape and the theme's own tone, so the list reads as one set.
+    pages.groupBy { it.section }.forEach { (section, list) ->
+        Group(section) {
+            list.forEach { page ->
+                RowSurface(Modifier.clickable { haptics?.tick(); go(page.title, null) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(colors.primary.copy(alpha = .12f)), Alignment.Center) {
+                            Icon(page.icon, null, Modifier.size(21.dp), tint = colors.primary)
+                        }
+                        TwoLine(page.title, page.hint, Modifier.padding(start = 16.dp).weight(1f))
+                        Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant.copy(alpha = .7f))
+                    }
                 }
             }
         }
@@ -596,23 +603,30 @@ private fun <T> Choice(title: String, options: List<T>, selected: T, name: (T) -
     val turn by animateFloatAsState(if (open) 180f else 0f, LocalMotion.current.spatial(), label = "chevron")
     RowSurface(Modifier.clickable { haptics?.tick(); open = true }, key = title) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TwoLine(title, name(selected), Modifier.weight(1f))
-            // A visible drop-down, so it's obvious this row opens a list.
-            Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), Alignment.Center) {
-                Icon(Icons.Outlined.ExpandMore, "Show options", Modifier.graphicsLayer { rotationZ = turn }, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium, letterSpacing = 0.sp))
+                // What's chosen, in the accent, so the row reads as a value that can change.
+                Text(name(selected), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                if (hint != null) Text(hint, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            Icon(Icons.Outlined.ExpandMore, "Show options", Modifier.graphicsLayer { rotationZ = turn }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     if (open) ModalBottomSheet({ open = false }, sheetState = rememberFullSheetState()) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
-            Text(title, Modifier.padding(start = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
+            Text(title, Modifier.padding(start = 24.dp, bottom = 12.dp), style = MaterialTheme.typography.headlineSmall)
             options.forEach { o ->
+                val on = o == selected
                 Row(
-                    Modifier.fillMaxWidth().selectable(o == selected, role = androidx.compose.ui.semantics.Role.RadioButton) { haptics?.tick(); onPick(o); open = false }.padding(horizontal = 12.dp, vertical = 4.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 1.dp).clip(RoundedCornerShape(20.dp))
+                        .background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                        .selectable(on, role = androidx.compose.ui.semantics.Role.RadioButton) { haptics?.tick(); onPick(o); open = false }
+                        .padding(horizontal = 18.dp, vertical = 15.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    RadioButton(o == selected, null, Modifier.padding(12.dp))
-                    Text(name(o), style = MaterialTheme.typography.bodyLarge)
+                    Text(name(o), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
+                        color = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface)
+                    if (on) Icon(Icons.Outlined.Check, "Chosen", tint = MaterialTheme.colorScheme.onSecondaryContainer)
                 }
             }
         }
@@ -638,9 +652,12 @@ private fun Range(title: String, value: Float, range: ClosedFloatingPointRange<F
     var live by remember(value) { mutableFloatStateOf(value) }
     RowSurface(key = title) {
         Column {
-            Row {
-                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Text(format(live), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium, letterSpacing = 0.sp))
+                Text(
+                    format(live), Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = .12f)).padding(horizontal = 10.dp, vertical = 3.dp),
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                )
             }
             Slider(live, { live = it }, valueRange = range, steps = steps, onValueChangeFinished = { onChange(live) })
         }
@@ -896,20 +913,72 @@ private fun Look(s: Settings, up: Up) {
         }
     }
     Group("Type") { Choice("Typeface", FontChoice.entries, s.font, onPick = { v -> up { it.copy(font = v) } }) }
-    Group("Motion and touch") {
-        Choice("Motion", MotionLevel.entries, s.motion, onPick = { v -> up { it.copy(motion = v) } })
-        Range("Animation speed", s.animSpeed, .5f..2f, format = { "${(it * 100).toInt()}%" }) { v -> up { it.copy(animSpeed = v) } }
-        if (s.motion == MotionLevel.Expressive) Range("Bounce", s.animBounce, 0f..1f, format = { "${(it * 100).toInt()}%" }) { v -> up { it.copy(animBounce = v) } }
-        Choice("Opening apps", AppAnim.entries, s.appAnim, {
-            when (it) {
-                AppAnim.Scale -> "Grow from the icon"
-                AppAnim.Rise -> "Rise from the bottom"
-                AppAnim.Reveal -> "Reveal from the icon"
-                AppAnim.System -> "Phone's default"
-            }
-        }, onPick = { v -> up { it.copy(appAnim = v) } })
+    MotionGroups(s, up)
+}
+
+/**
+ * Every animation in Zpic can be tuned here: how lively it is overall, then each kind on its own switch. Apps open
+ * with the phone's own animation: Android lets only the phone's launcher run a custom one, so none is offered.
+ */
+@Composable
+private fun MotionGroups(s: Settings, up: Up) {
+    val reduced = s.motion == MotionLevel.Reduced
+    Group("Motion") {
+        Choice("Motion", MotionLevel.entries, s.motion, { when (it) { MotionLevel.Expressive -> "Fluid"; MotionLevel.Standard -> "Calm"; MotionLevel.Reduced -> "Reduced" } },
+            hint = when (s.motion) { MotionLevel.Expressive -> "Springy and liquid, with the bounce below"; MotionLevel.Standard -> "Smooth, with no bounce"; MotionLevel.Reduced -> "Quick fades instead of movement" },
+            onPick = { v -> up { it.copy(motion = v) } })
+        if (!reduced) {
+            MotionPreview(s)
+            Range("Speed", s.animSpeed, .5f..2f, format = { "${(it * 100).toInt()}%" }) { v -> up { it.copy(animSpeed = v) } }
+            if (s.motion == MotionLevel.Expressive) Range("Bounce", s.animBounce, 0f..1f, format = { if (it < .01f) "None" else "${(it * 100).toInt()}%" }) { v -> up { it.copy(animBounce = v) } }
+        }
+    }
+    if (!reduced) Group("Effects") {
+        Toggle("Liquid motion", "Swipes pull a drop from the edge, the app pages' edge flows, widgets drift and wobble like jelly", s.motionFluid) { v -> up { it.copy(motionFluid = v) } }
+        Toggle("Living widgets", "Records turn, rings fill, a charging wave rolls, backgrounds flow. Only while home is on screen", s.motionWidgets) { v -> up { it.copy(motionWidgets = v) } }
+        Toggle("Settle in on return", "Home's widgets and clock arrive each time you come home", s.motionEntrance) { v -> up { it.copy(motionEntrance = v) } }
+        Toggle("Home moves with apps", "Home eases back as an app opens and settles in when you return", s.motionReturn) { v -> up { it.copy(motionReturn = v) } }
+        Choice("Home pages", com.zpic.launcher.data.PageEffect.entries, s.pageEffect, { it.title }, hint = "How pages move as you swipe between them", onPick = { v -> up { it.copy(pageEffect = v) } })
+        Choice("App pages open by", com.zpic.launcher.data.DrawerEffect.entries, s.drawerEffect, { it.title }, onPick = { v -> up { it.copy(drawerEffect = v) } })
+    }
+    Group("Touch") {
+        Toggle("Press feedback", "Icons and widgets sink under your finger", s.motionPress) { v -> up { it.copy(motionPress = v) } }
+        if (s.motionPress && !reduced) Range("Press depth", 1f - s.pressDepth, 0f..2f / 10f, format = { if (it < .005f) "None" else "${(it * 500).roundToInt()}%" }) { v -> up { it.copy(pressDepth = 1f - v) } }
         Toggle("Haptics", null, s.haptics) { v -> up { it.copy(haptics = v) } }
         if (s.haptics) Range("Haptic strength", s.hapticStrength, .2f..1f, format = { "${(it * 100).toInt()}%" }) { v -> up { it.copy(hapticStrength = v) } }
+    }
+}
+
+/**
+ * The motion settings, live: a drop bounces between two places with the current speed, bounce and liquid setting, so
+ * each slider can be judged by eye. Tap it to send the drop across again.
+ */
+@Composable
+private fun MotionPreview(s: Settings) {
+    val scheme = MaterialTheme.colorScheme
+    val motion = LocalMotion.current
+    var side by remember { mutableStateOf(false) }
+    val x = remember { androidx.compose.animation.core.Animatable(0f) }
+    val squash = remember { androidx.compose.animation.core.Animatable(0f) }
+    // Re-run whenever a setting changes, so the slider's effect shows straight away.
+    LaunchedEffect(side, s.animSpeed, s.animBounce, s.motion, s.motionFluid) {
+        launch { x.animateTo(if (side) 1f else 0f, motion.spatial()) }
+        if (motion.fluid) { squash.snapTo(1f); squash.animateTo(0f, motion.jelly()) }
+    }
+    LaunchedEffect(Unit) { while (true) { delay(1800); side = !side } }
+    RowSurface(Modifier.clickable { side = !side }, key = "Motion preview") {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(56.dp)) {
+            val r = size.height * .32f
+            val y = size.height / 2
+            val from = r * 1.4f; val to = size.width - r * 1.4f
+            drawLine(scheme.outlineVariant, Offset(from, y), Offset(to, y), 2.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+            val p = x.value
+            val cx = from + (to - from) * p
+            // Stretched along its travel while it moves fast, squashed as it lands: a drop, not a ball.
+            val sq = squash.value
+            val sx = 1f + sq * .35f; val sy = 1f - sq * .25f
+            drawOval(scheme.primary, Offset(cx - r * sx, y - r * sy), androidx.compose.ui.geometry.Size(r * 2 * sx, r * 2 * sy))
+        }
     }
 }
 
@@ -1122,12 +1191,13 @@ private fun ColorRow(title: String, color: Int?, autoText: String?, hint: String
         Row(verticalAlignment = Alignment.CenterVertically) {
             TwoLine(title, listOfNotNull(if (color == null) autoText else colourName(color), hint).joinToString(". "), Modifier.weight(1f))
             Spacer(Modifier.width(16.dp))
-            // Automatic shows as a soft rainbow; a colour of your own as itself.
+            // Automatic shows as the theme's own colours with an "A"; a colour of your own as itself.
             Box(
-                Modifier.size(40.dp).clip(CircleShape)
-                    .background(if (color == null) androidx.compose.ui.graphics.Brush.sweepGradient(listOf(Color(0xFFEF9A9A), Color(0xFFFFE082), Color(0xFFA5D6A7), Color(0xFF90CAF9), Color(0xFFCE93D8), Color(0xFFEF9A9A))) else androidx.compose.ui.graphics.SolidColor(Color(color)))
+                Modifier.size(36.dp).clip(CircleShape)
+                    .background(if (color == null) androidx.compose.ui.graphics.Brush.linearGradient(listOf(scheme.primaryContainer, scheme.tertiaryContainer)) else androidx.compose.ui.graphics.SolidColor(Color(color)))
                     .border(1.dp, scheme.outlineVariant, CircleShape),
-            )
+                Alignment.Center,
+            ) { if (color == null) Text("A", style = MaterialTheme.typography.labelLarge, color = scheme.onPrimaryContainer) }
         }
     }
     if (open) com.zpic.launcher.ui.ColorPickerSheet(title, color, { open = false }, autoLabel = autoText?.let { "Automatic" }, withAlpha = withAlpha, inUse = inUse, live = { c -> onPick(c) }) { c -> open = false; onPick(c) }
@@ -1427,15 +1497,20 @@ private fun GesturesPage(s: Settings, up: Up) {
     // Re-checked on return from Android's settings, where you may have just allowed what a note asks for.
     @Suppress("UNUSED_VARIABLE") val resumed = LocalResumes.current
     val context = LocalContext.current
-    Group("Home screen") {
-        Note("Swipe up", "Always opens your apps")
+    val pages = (LocalContext.current.applicationContext as ZpicApp).home.pageCount(s)
+    Group("On the home screen") {
+        GestureRow("Swipe up", GestureKind.SwipeUp, GestureBinding(Gesture.Drawer), s, fixed = "Always opens your apps") {}
+        GestureRow("Swipe down", GestureKind.SwipeDown, s.swipeDown, s) { v -> up { it.copy(swipeDown = v) } }
         // With more than one page the pager takes sideways swipes, so say so rather than let those two seem broken.
-        val pages = (LocalContext.current.applicationContext as ZpicApp).home.pageCount(s)
-        if (pages > 1) Note("You have $pages home pages", "Swiping left or right turns the page, so Swipe left and Swipe right only work with a single page.")
-        GestureChoice("Swipe down", s.swipeDown, s) { v -> up { it.copy(swipeDown = v) } }
-        GestureChoice("Swipe left", s.swipeLeft, s) { v -> up { it.copy(swipeLeft = v) } }
-        GestureChoice("Swipe right", s.swipeRight, s) { v -> up { it.copy(swipeRight = v) } }
-        GestureChoice("Double-tap", s.doubleTap, s) { v -> up { it.copy(doubleTap = v) } }
+        val sideways = if (pages > 1) "Turns the page while you have $pages pages" else null
+        GestureRow("Swipe left", GestureKind.SwipeLeft, s.swipeLeft, s, note = sideways) { v -> up { it.copy(swipeLeft = v) } }
+        GestureRow("Swipe right", GestureKind.SwipeRight, s.swipeRight, s, note = sideways) { v -> up { it.copy(swipeRight = v) } }
+        GestureRow("Double-tap", GestureKind.DoubleTap, s.doubleTap, s) { v -> up { it.copy(doubleTap = v) } }
+    }
+    Group("Feel") {
+        Toggle("Show what a swipe will do", "While you swipe, a drop (or a label) says what letting go does", s.gestureHints) { v -> up { it.copy(gestureHints = v) } }
+        Toggle("Home follows your finger", "Home gives a little as you swipe, then springs back", s.motionGestures) { v -> up { it.copy(motionGestures = v) } }
+        Range("Swipe distance", s.gestureReach, .5f..2f, format = { when { it < .8f -> "Short"; it > 1.3f -> "Long"; else -> "Normal" } }) { v -> up { it.copy(gestureReach = v) } }
     }
     val uses = listOf(s.swipeDown, s.swipeLeft, s.swipeRight, s.doubleTap).any { it.action == Gesture.Lock }
     if (uses && !SystemActions.isLockServiceOn(context)) Group("Permission") {
@@ -1445,41 +1520,61 @@ private fun GesturesPage(s: Settings, up: Up) {
     }
 }
 
+/**
+ * One gesture: a small phone shows it being made, over and over, next to what it does now. Tap to choose what it does;
+ * "Open an app" goes straight on to a searchable list of apps.
+ */
 @Composable
-private fun GestureChoice(title: String, binding: GestureBinding, s: Settings, onChange: (GestureBinding) -> Unit) {
+private fun GestureRow(title: String, kind: GestureKind, binding: GestureBinding, s: Settings, fixed: String? = null, note: String? = null, onChange: (GestureBinding) -> Unit) {
     val app = LocalContext.current.applicationContext as ZpicApp
     val apps by app.apps.apps.collectAsState()
+    val haptics = LocalHaptics.current
+    var choosing by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     val appName = apps.firstOrNull { it.key == binding.app }?.label(s)
-    Choice(title, gestureChoices, binding.action, {
-        when (it) {
-            Gesture.None -> "Nothing"
-            Gesture.Notifications -> "Notifications"
-            Gesture.Drawer -> "Apps"
-            Gesture.Search -> "Search"
-            Gesture.Lock -> "Lock"
-            Gesture.Settings -> "Customize"
-            Gesture.App -> if (binding.action == Gesture.App && appName != null) appName else "Open an app"
+    val needsLock = binding.action == Gesture.Lock && !SystemActions.isLockServiceOn(LocalContext.current)
+    RowSurface(if (fixed == null) Modifier.clickable { haptics?.tick(); choosing = true } else Modifier, key = title) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            GestureDemo(kind, binding.action, Modifier.size(width = 52.dp, height = 84.dp))
+            Column(Modifier.weight(1f).padding(start = 18.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    fixed ?: binding.action.title(appName) + if (needsLock) ". Needs Zpic screen lock: allow it below" else "",
+                    style = MaterialTheme.typography.bodyMedium, color = if (fixed == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (note != null) Text(note, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (fixed == null) Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-    }, hint = if (binding.action == Gesture.Lock && !SystemActions.isLockServiceOn(LocalContext.current)) "Needs Zpic screen lock: allow it below" else null,
-        onPick = { v -> if (v == Gesture.App) picking = true else onChange(GestureBinding(v)) })
-    if (picking) AppPicker(apps, s, { picking = false }) { onChange(GestureBinding(Gesture.App, it.key)); picking = false }
-}
-
-@Composable
-private fun AppPicker(apps: List<AppEntry>, s: Settings, onDismiss: () -> Unit, onPick: (AppEntry) -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onDismiss) { Text("Cancel") } },
-        title = { Text("Choose an app") },
-        text = {
-            LazyColumn(Modifier.height(360.dp)) {
-                items(apps, key = { it.key }) { a ->
-                    Text(a.label(s), Modifier.fillMaxWidth().clickable { onPick(a) }.padding(vertical = 12.dp))
+    }
+    if (choosing) ModalBottomSheet({ choosing = false }, sheetState = rememberFullSheetState()) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
+            Row(Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                GestureDemo(kind, binding.action, Modifier.size(width = 44.dp, height = 72.dp))
+                Text(title, Modifier.padding(start = 16.dp), style = MaterialTheme.typography.headlineSmall)
+            }
+            gestureChoices.forEach { g ->
+                val on = g == binding.action
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(20.dp))
+                        .background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                        .selectable(on, role = androidx.compose.ui.semantics.Role.RadioButton) {
+                            haptics?.tick()
+                            if (g == Gesture.App) { choosing = false; picking = true } else { onChange(GestureBinding(g)); choosing = false }
+                        }.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(g.icon, null, tint = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(g.title(if (g == Gesture.App && on) appName else null), Modifier.padding(start = 16.dp).weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    if (g == Gesture.App) Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else if (on) Icon(Icons.Outlined.Check, "Chosen", tint = MaterialTheme.colorScheme.onSecondaryContainer)
                 }
             }
-        },
-    )
+        }
+    }
+    if (picking) AppPickerSheet("$title opens", apps, s, { picking = false }, selected = binding.app.takeIf { binding.action == Gesture.App }) {
+        onChange(GestureBinding(Gesture.App, it.key)); picking = false
+    }
 }
 
 @Composable
@@ -1550,28 +1645,7 @@ private fun FocusPage(s: Settings, up: Up) {
 
 @Composable
 private fun AppPickDialog(title: String, apps: List<AppEntry>, s: Settings, initial: Set<String>, onDismiss: () -> Unit, onDone: (Set<String>) -> Unit) {
-    val picked = remember { mutableStateListOf<String>().apply { addAll(initial) } }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            LazyColumn(Modifier.height(380.dp)) {
-                items(apps, key = { it.key }) { a ->
-                    val on = a.key in picked
-                    Row(
-                        Modifier.fillMaxWidth().toggleable(on, role = androidx.compose.ui.semantics.Role.Checkbox) { if (on) picked.remove(a.key) else picked.add(a.key) }.padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(a.label(s), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal)
-                        // Any number can be picked, so a checkbox: radio buttons promise a single choice.
-                        Checkbox(on, null)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton({ onDone(picked.toSet()) }) { Text("Done") } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
-    )
+    AppMultiPickerSheet(title, apps, s, initial, onDismiss, done = { if (it == 0) "Done (none)" else "Done ($it)" }) { onDone(it.toSet()) }
 }
 
 @Composable

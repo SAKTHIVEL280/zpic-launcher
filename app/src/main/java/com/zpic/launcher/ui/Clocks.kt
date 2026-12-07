@@ -453,7 +453,7 @@ private fun AnalogFace(now: Calendar, size: Dp, ink: Color, accent: Color, weigh
     // day count (it repeats every thousand days, small enough to stay exact as a float).
     val day = ((now.timeInMillis + now.get(Calendar.ZONE_OFFSET) + now.get(Calendar.DST_OFFSET)) / 86_400_000L % 1000L).toInt()
     val minutes = day * 1440 + now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-    val hand by animateFloatAsState(minutes.toFloat(), motion.spatial(), label = "hand")
+    val hand by animateFloatAsState(minutes.toFloat(), motion.settle(), label = "hand")
     // The second hand sweeps smoothly, frame by frame, only while seconds are shown.
     val sweep = remember { mutableFloatStateOf(0f) }
     // At most 30 times a second: smooth to the eye, half the redraws of running at the display's rate all day.
@@ -544,7 +544,7 @@ fun ClockFace(s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Ho
     // The entrance: replayed each time home comes back, not on every recomposition; skipped with reduced motion.
     val intro = remember { Animatable(1f) }
     LaunchedEffect(resumeTick) {
-        if (s.clockIntro && resumeTick > 0 && motionLevel != MotionLevel.Reduced) { intro.snapTo(0f); intro.animateTo(1f, tween(900, easing = LinearOutSlowInEasing)) }
+        if (s.clockIntro && s.motionEntrance && resumeTick > 0 && motionLevel != MotionLevel.Reduced) { intro.snapTo(0f); intro.animateTo(1f, tween(900, easing = LinearOutSlowInEasing)) }
     }
     // The separator's pulse: a soft fade rather than a hard blink.
     val pulse = remember { Animatable(1f) }

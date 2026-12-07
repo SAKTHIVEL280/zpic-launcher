@@ -122,9 +122,12 @@ private fun Preview(p: AppWidgetProviderInfo, onPick: () -> Unit) {
 
 /** How big each of Zpic's widgets is drawn for its preview: the shape it has on home, so it's recognisable. */
 private fun previewSize(w: ZpicWidget): DpSize = when {
-    w.kind == HomeKind.Media && w.style == MusicStyle.Bar.name -> DpSize(250.dp, 72.dp)
-    w.kind == HomeKind.Battery -> DpSize(120.dp, 120.dp)
-    else -> DpSize(176.dp, 176.dp)
+    w.kind == HomeKind.Search -> DpSize(260.dp, 64.dp)
+    w.spanX >= w.spanY * 3 -> DpSize(250.dp, 72.dp)
+    w.spanX > w.spanY -> DpSize(220.dp, 120.dp)
+    w.spanX * 2 <= w.spanY -> DpSize(110.dp, 170.dp)
+    w.spanX == 1 || w.spanY == 1 -> DpSize(110.dp, 110.dp)
+    else -> DpSize(170.dp, 170.dp)
 }
 
 /** One of Zpic's widgets, drawn live as it will look on home, on the same card an app's widget gets. */
@@ -140,10 +143,10 @@ private fun ZpicPreview(w: ZpicWidget, s: Settings, onPick: () -> Unit) {
     ) {
         when (w.kind) {
             HomeKind.Clock -> FitBox(Modifier.fillMaxSize(), maxScale = 1.6f, alignX = .5f) { ClockFace(s, Color.White, 0, Alignment.CenterHorizontally) }
-            HomeKind.Media, HomeKind.Battery, HomeKind.Calendar -> {
+            in com.zpic.launcher.data.ZPIC_WIDGETS -> {
                 val size = previewSize(w)
                 FitBox(Modifier.fillMaxSize(), maxScale = 1f, alignX = .5f) {
-                    Box(Modifier.size(size)) { BuiltInWidget(HomeCell("preview", w.kind, col = 0, row = 0, style = w.style.orEmpty()), size, Color.White, s, preview = true) }
+                    Box(Modifier.size(size)) { BuiltInWidget(HomeCell("preview-${w.title}", w.kind, col = 0, row = 0, style = w.style.orEmpty()), size, Color.White, s, preview = true) }
                 }
             }
             // These show your own apps and notifications, so their picture is their symbol.
@@ -208,15 +211,10 @@ fun WidgetSheet(s: Settings, zpic: List<ZpicWidget>, onDismiss: () -> Unit, onZp
     ModalBottomSheet(onDismiss, sheetState = rememberFullSheetState()) {
         Text("Widgets", Modifier.padding(start = 24.dp, bottom = 4.dp), style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Zpic's own, and every app's, including the ones that came with your phone.",
+            "Zpic's own fit any size and follow your theme. Apps' widgets keep the sizes their apps allow.",
             Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        OutlinedTextField(
-            query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 12.dp),
-            placeholder = { Text("Search widgets") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
-            trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Outlined.Close, "Clear") } },
-            singleLine = true, shape = RoundedCornerShape(28.dp),
-        )
+        PickerSearchField(query, { query = it }, "Search widgets", Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp))
         val ours = matching(listOf("Zpic" to zpic.map { it to it.title }), query).firstOrNull()?.second.orEmpty()
         val apps = matching(loaded.orEmpty(), query)
         LazyColumn(Modifier.navigationBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {

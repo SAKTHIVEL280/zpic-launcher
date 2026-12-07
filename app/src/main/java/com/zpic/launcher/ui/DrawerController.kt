@@ -10,7 +10,19 @@ import kotlinx.coroutines.launch
 @Stable
 class DrawerController(private val scope: CoroutineScope) {
     val progress = Animatable(0f)
-    var spring: SpringSpec<Float> = SpringSpec()
+    /** Opening may overshoot a little; closing never does (see [ZpicMotion.sheet]). */
+    var openSpring: SpringSpec<Float> = SpringSpec()
+    var closeSpring: SpringSpec<Float> = SpringSpec()
+    /** How the sheet's liquid edge settles when let go; see [edge]. */
+    var edgeSpring: SpringSpec<Float> = SpringSpec()
+
+    /**
+     * How much the sheet's top edge is drawn up toward the finger, like liquid pulled from one point: most at the start
+     * of a pull, none at rest, wobbling flat once let go. Read in layer blocks only.
+     */
+    val edge = Animatable(0f)
+    /** Where the finger is across the screen, px. */
+    var fingerX = 0f
 
     /** Finger distance in px for a full open. Matches how far the sheet itself moves, so it stays under the finger. */
     var travel = 1500f
@@ -28,7 +40,7 @@ class DrawerController(private val scope: CoroutineScope) {
     fun drag(deltaPx: Float) {
         val next = ((dragged ?: progress.value) + deltaPx / travel).coerceIn(0f, 1f)
         dragged = next
-        scope.launch { progress.snapTo(next) }
+        scope.launch { progress.snapTo(next); edge.snapTo(((1f - next) * 1.3f).coerceIn(0f, 1f) * (next * 6f).coerceAtMost(1f)) }
     }
 
     fun set(value: Float) {
@@ -54,6 +66,7 @@ class DrawerController(private val scope: CoroutineScope) {
 
     private fun animateTo(target: Float, velocity: Float) {
         dragged = null
-        scope.launch { progress.animateTo(target, spring, velocity) }
+        scope.launch { progress.animateTo(target, if (target > .5f) openSpring else closeSpring, velocity) }
+        scope.launch { edge.animateTo(0f, edgeSpring) }
     }
 }

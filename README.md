@@ -22,7 +22,7 @@ A free, open-source alternative to launchers like Nova, Niagara, Lawnchair and O
 
 ## Using it
 
-- **Swipe up** for apps. **Swipe down** for notifications. **Double-tap** to lock.
+- **Swipe up** for apps. **Swipe down** for notifications. **Double-tap** to lock. Settings, Gestures shows each one being made.
 - **Hold** anything on home and drag it, or hold empty space to arrange. Pull a corner to resize. Drop an app on another to make a folder.
 - **Long-press an app** to pin, rename, hide, add a pause, see its shortcuts or uninstall.
 - **Four app pages:** names A to Z, icons, custom pages or smart groups (Customize → App pages).
@@ -32,7 +32,8 @@ A free, open-source alternative to launchers like Nova, Niagara, Lawnchair and O
 | Area | Options |
 |---|---|
 | Colour | System colours (Material You, or tools such as ColorBlendr), directly from the wallpaper, or 6 fixed palettes; light/dark, pure black |
-| Motion | Expressive, Standard, Reduced; speed and bounce sliders; 4 app-open animations; haptics with a strength control |
+| Motion | Fluid, Calm or Reduced, with speed and bounce sliders and a live preview. Liquid motion: a drop pulled from the screen edge shows what a swipe will do, the app pages' edge flows toward your finger, page dots roll like water, widgets wobble like jelly and their backgrounds drift. Separate switches for living widgets, entrances, home moving with apps and press feedback (with a depth slider); five home page effects and three ways for the app pages to open; swipe distance; haptics with a strength control |
+| Widgets | Zpic's own: search bar, music (record, album art, bar, minimal), calendar, date, agenda, timer and stopwatch, note and checklist, world clock, countdown, quick actions (torch, camera, alarms and more) and battery (ring, liquid, bar, number). Each fills any size from half an app space to the whole page, takes its colours from your theme (Liquid, Tonal, Glass, Solid, Accent, Vivid or none), and has its own accent, background strength, text size, corners and colours |
 | Clock | Pixel stacked, Android inline, One UI slim, iOS bold, Nothing (pixel blocks, dot matrix, hollow dots), OxygenOS two-tone, HyperOS condensed, Material cards, analog, words, small, none, each in three designs. Digits that roll, flip, fade or rebuild pixel by pixel, an entrance each time you come home, seconds, a pulsing separator. Weight, colour, hour format, leading zero, AM/PM, date format and position |
 | Home | Fine grid of up to 16 columns and 20 rows, multiple pages, widgets, folders, a dock, widget stacks, a notification shelf, a music player, undo, layout presets, shareable layouts, a layout lock, and a hidden status bar option |
 | Search | Apps, contacts, phone settings, app shortcuts if you switch them on, a calculator, and web fallback |
@@ -48,7 +49,7 @@ Smart groups use the app's name, what it can do (an app that handles `upi://pay`
 
 Wallpapers are written to home and lock separately, and can be handed to the phone's own wallpaper app.
 
-Only the phone's own launcher may run the full shared app-open animation. Zpic uses the best transition Android offers other launchers, and moves the home screen with it.
+Apps open with the phone's own animation. Android lets only the phone's built-in launcher run the shared icon-to-window transition, and since Android 13 it ignores other launchers' custom ones, so Zpic offers none; home eases back with it instead.
 
 ## Permissions
 

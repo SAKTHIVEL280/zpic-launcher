@@ -36,46 +36,111 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.core.graphics.ColorUtils
 import com.zpic.launcher.data.FontChoice
 import com.zpic.launcher.data.MotionLevel
+import com.zpic.launcher.data.PageEffect
+import com.zpic.launcher.data.DrawerEffect
 import com.zpic.launcher.data.Palette
 import com.zpic.launcher.data.Settings
 import com.zpic.launcher.data.ThemeMode
 
-/** Motion in one place, so the Expressive/Standard/Reduced setting reaches every gesture and transition. */
+/**
+ * Motion in one place, so the Expressive/Standard/Reduced setting and every motion switch reach each gesture and
+ * transition. Every spring here is a critically damped or gently underdamped one: they're interruptible, start from
+ * the current velocity, and never run long tails.
+ */
 @Immutable
-class ZpicMotion(val level: MotionLevel, private val speed: Float = 1f, private val bounce: Float = .55f) {
-    private val damping = 1f - bounce * .62f
-
-    /** For things that travel: drawer, rail wave, bubble, items lifting. */
-    fun <T> spatial(): SpringSpec<T> = when (level) {
-        MotionLevel.Expressive -> spring(damping, 380f * speed)
-        MotionLevel.Standard -> spring(.9f, 500f * speed)
-        MotionLevel.Reduced -> spring(Spring.DampingRatioNoBouncy, 3000f)
+class ZpicMotion(
+    val level: MotionLevel,
+    speed: Float = 1f,
+    bounce: Float = .3f,
+    /** Home follows the finger on its swipes. */
+    val gestures: Boolean = true,
+    /** A label says what a swipe on home will do. */
+    val hints: Boolean = true,
+    /** Things sink under the finger. */
+    val press: Boolean = true,
+    /** The scale something pressed sinks to. */
+    pressDepth: Float = .92f,
+    /** Zpic's widgets animate on their own (a turning record, a charging wave). */
+    val widgets: Boolean = true,
+    /** Home's items settle in each time home comes back. */
+    val entrances: Boolean = true,
+    /** Home eases back when an app opens and settles in on return. */
+    val returns: Boolean = true,
+    val pageEffect: PageEffect = PageEffect.Slide,
+    val drawerEffect: DrawerEffect = DrawerEffect.Rise,
+    /** Liquid motion: drops, flowing edges and backgrounds, jelly presses. */
+    fluid: Boolean = true,
+) {
+    val reduced get() = level == MotionLevel.Reduced
+    private val speed = speed.coerceIn(.5f, 2f)
+    /**
+     * A spring's duration goes with one over the square root of its stiffness, so speed is squared: at 200% things
+     * really take half as long, where before they took 70%.
+     */
+    private val k = this.speed * this.speed
+    /**
+     * Bounce as a damping ratio. At 100% it's .5: one clear overshoot that settles well inside a second. It used to
+     * reach .38, whose long wobbling tail on the app pages and on every list read as a bug.
+     */
+    private val damping = when (level) {
+        MotionLevel.Expressive -> 1f - bounce.coerceIn(0f, 1f) * .5f
+        MotionLevel.Standard -> .92f
+        MotionLevel.Reduced -> 1f
     }
+    private val snap = 4000f
 
-    /** For the home screen, where anything that overshoots reads as a bug: moves and stops. */
-    fun <T> settle(): SpringSpec<T> = spring(Spring.DampingRatioNoBouncy, 700f * speed)
+    /** The scale something pressed sinks to: 1 when press feedback or motion is off. */
+    val pressScale: Float = if (!press || reduced) 1f else pressDepth.coerceIn(.8f, 1f)
 
-    /** For quick feedback on press. */
-    fun <T> fastSpatial(): FiniteAnimationSpec<T> = when (level) {
-        MotionLevel.Expressive -> spring((damping - .15f).coerceAtLeast(.4f), 900f * speed)
-        MotionLevel.Standard -> spring(.85f, 1000f * speed)
-        MotionLevel.Reduced -> spring(Spring.DampingRatioNoBouncy, 3000f)
-    }
+    /** Zpic's widgets may run their own looping animations. */
+    val ambient: Boolean get() = widgets && !reduced
+
+    /** For things that travel: an item lifting, the rail's wave, a bubble. They may overshoot by the bounce setting. */
+    fun <T> spatial(): SpringSpec<T> = if (reduced) spring(1f, snap) else spring(damping, 420f * k)
+
+    /** For the home screen and anything whose overshoot would read as a bug: moves and stops. */
+    fun <T> settle(): SpringSpec<T> = if (reduced) spring(1f, snap) else spring(Spring.DampingRatioNoBouncy, 700f * k)
+
+    /** For sizes and layout (expanding, collapsing, reflowing): never overshoots, or the content behind it jumps. */
+    fun <T> layout(): SpringSpec<T> = if (reduced) spring(1f, snap) else spring(Spring.DampingRatioNoBouncy, 520f * k)
+
+    /** For quick feedback on press: snappy, with at most a little life in it. */
+    fun <T> fastSpatial(): FiniteAnimationSpec<T> = if (reduced) spring(1f, snap) else spring(damping.coerceAtLeast(.62f), 1100f * k)
 
     /** For alpha and colour, which must never overshoot. */
-    fun <T> effects(): SpringSpec<T> = spring(
-        Spring.DampingRatioNoBouncy,
-        if (level == MotionLevel.Reduced) 3000f else 600f * speed,
-    )
+    fun <T> effects(): SpringSpec<T> = if (reduced) spring(1f, snap) else spring(Spring.DampingRatioNoBouncy, 600f * k)
 
-    val stagger: Boolean get() = level != MotionLevel.Reduced
+    /**
+     * The app pages' sheet. Opening may overshoot a little (the sheet stretches from its base, so no wallpaper shows);
+     * closing never does, since going below zero would drop home past where it rests.
+     */
+    fun <T> sheet(opening: Boolean): SpringSpec<T> = when {
+        reduced -> spring(1f, snap)
+        opening -> spring(damping.coerceAtLeast(.7f), 380f * k)
+        else -> spring(Spring.DampingRatioNoBouncy, 480f * k)
+    }
+
+    val stagger: Boolean get() = !reduced && entrances
+
+    /** Liquid motion is on (and motion isn't reduced). */
+    val fluid: Boolean = fluid && level != MotionLevel.Reduced
+
+    /**
+     * For things that settle like a liquid: a widget let go of, a drop landing. Looser than [spatial], so it wobbles
+     * once or twice; with bounce at none it doesn't wobble at all.
+     */
+    fun <T> jelly(): SpringSpec<T> = when {
+        reduced -> spring(1f, snap)
+        damping >= .99f -> spring(1f, 520f * k)
+        else -> spring((damping - .18f).coerceAtLeast(.36f), 520f * k)
+    }
 }
 
 /** A value that springs once from start to end as it appears. */
 @Composable
 fun entrance(from: Float, to: Float): Float {
     val motion = LocalMotion.current
-    val value = remember { androidx.compose.animation.core.Animatable(from) }
+    val value = remember { androidx.compose.animation.core.Animatable(if (motion.reduced) to else from) }
     androidx.compose.runtime.LaunchedEffect(Unit) { value.animateTo(to, motion.settle()) }
     return value.value
 }
@@ -154,7 +219,15 @@ fun ZpicTheme(settings: Settings, content: @Composable () -> Unit) {
         buildScheme(context, settings, dark, seed)
     }
     val type = remember(settings.font) { typographyFor(settings.font) }
-    val motion = remember(settings.motion, settings.animSpeed, settings.animBounce) { ZpicMotion(settings.motion, settings.animSpeed, settings.animBounce) }
+    val motion = remember(
+        settings.motion, settings.animSpeed, settings.animBounce, settings.motionGestures, settings.gestureHints, settings.motionPress,
+        settings.pressDepth, settings.motionWidgets, settings.motionEntrance, settings.motionReturn, settings.pageEffect, settings.drawerEffect, settings.motionFluid,
+    ) {
+        ZpicMotion(
+            settings.motion, settings.animSpeed, settings.animBounce, settings.motionGestures, settings.gestureHints, settings.motionPress,
+            settings.pressDepth, settings.motionWidgets, settings.motionEntrance, settings.motionReturn, settings.pageEffect, settings.drawerEffect, settings.motionFluid,
+        )
+    }
     val motionScheme = remember(settings.motion) { if (settings.motion == MotionLevel.Expressive) MotionScheme.expressive() else MotionScheme.standard() }
     MaterialExpressiveTheme(colorScheme = scheme, typography = type, motionScheme = motionScheme) {
         val haptics = remember(settings.haptics, settings.hapticStrength) { Haptics(context.applicationContext, settings.haptics, settings.hapticStrength) }

@@ -22,7 +22,11 @@ The words the code and its reviews use for Zpic's concepts. Architecture terms (
 
 **Clock design**: one of the three looks each clock style comes in (`clockDesigns`), such as the Nothing style's pixel blocks, dot matrix and hollow dots. **Clock motion** is how its digits change: roll, flip, fade, pixels or none.
 
-**Entrance**: the short animation a clock or Zpic widget plays each time home comes back. Skipped with reduced motion.
+**Entrance**: the short animation a clock or Zpic widget plays each time home comes back. Skipped with reduced motion, or with Settle in on return off.
+
+**Zpic widget**: one of Zpic's own home items drawn by Zpic (music, battery, date, search, agenda, timer, note, world clock, countdown, quick actions). It has no minimum size and lays itself out for any cell, takes its colours from the theme (`WidgetKit`), and keeps its own options and content in its item's `opts` (a note's text, a timer's end, a world clock's cities). Different from an Android widget, which keeps the size limits its app declares.
+
+**Liquid motion**: the fluid effects (`Fluid.kt`): drops that merge and split (metaballs) for the swipe hint and page dots, the app pages' flowing edge, drifting widget backgrounds and jelly presses. One switch; off with reduced motion. Everything that flows by itself reads one shared clock, and only while home is on screen.
 
 **Focus mode**: a named set of apps hidden by hand or on a daily schedule.
 

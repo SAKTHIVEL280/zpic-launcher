@@ -20,7 +20,7 @@ private fun Settings.json(): JsonObject = SettingsJson.encodeToJsonElement(Setti
 private fun JsonObject.settings(): Settings = SettingsJson.decodeFromJsonElement(Settings.serializer(), this)
 
 // Zpic's own widgets are placed by hand too, so a shared layout keeps mine rather than bring its own.
-private val placedByHand = setOf(HomeKind.App, HomeKind.Folder, HomeKind.Widget, HomeKind.Media, HomeKind.Battery, HomeKind.Calendar)
+private val placedByHand = setOf(HomeKind.App, HomeKind.Folder, HomeKind.Widget) + ZPIC_WIDGETS
 
 /** A layout others can import: the look and arrangement, nothing personal and no widgets bound to this phone. */
 fun shareable(s: Settings): Settings =
