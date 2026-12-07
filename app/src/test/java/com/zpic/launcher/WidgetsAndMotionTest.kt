@@ -10,6 +10,7 @@ import com.zpic.launcher.data.HomeKind
 import com.zpic.launcher.data.MotionLevel
 import com.zpic.launcher.data.ZPIC_WIDGETS
 import com.zpic.launcher.ui.PickItem
+import com.zpic.launcher.ui.WaveSurface
 import com.zpic.launcher.ui.WidgetLook
 import com.zpic.launcher.ui.ZpicMotion
 import com.zpic.launcher.ui.builtInMinimum
@@ -60,9 +61,40 @@ class WidgetsAndMotionTest {
         assertEquals(1f, colors.content.alpha, .01f)
     }
 
-    @Test fun theOldFixedLookBecomesLiquid() {
-        assertEquals(WidgetLook.Liquid, cell(HomeKind.Media, "Zpic").currentLook())
-        assertEquals(WidgetLook.Liquid, cell(HomeKind.Agenda).currentLook())
+    @Test fun replacedLooksBecomeTonal() {
+        // The fixed indigo look and the drifting gradients are gone; both read as Material You's tonal card.
+        assertEquals(WidgetLook.Tonal, cell(HomeKind.Media, "Zpic").currentLook())
+        assertEquals(WidgetLook.Tonal, cell(HomeKind.Media, "Liquid").currentLook())
+        assertEquals(WidgetLook.Tonal, cell(HomeKind.Agenda).currentLook())
+    }
+
+    @Test fun fluidCardsCarryWater() {
+        assertNotNull(widgetColors(cell(HomeKind.Note, "Fluid"), Color.White, light).water)
+        assertNull(widgetColors(cell(HomeKind.Note, "Tonal"), Color.White, light).water)
+    }
+
+    @Test fun theShelfShrinksToHalfASpace() {
+        assertEquals(1 to 1, builtInMinimum(HomeCell("s", HomeKind.Shelf, col = 0, row = 0), 10, 20))
+    }
+
+    @Test fun waterSettlesAtItsTarget() {
+        val w = WaveSurface(n = 16, still = .0004f)
+        w.aim { .3f }
+        var steps = 0
+        while (w.step() && steps < 5000) steps++
+        assertTrue("settles", steps < 5000)
+        for (i in 0 until w.n) assertEquals(.3f, w.h[i], .02f)
+    }
+
+    @Test fun aSplashTravelsAndFades() {
+        val w = WaveSurface(n = 31, still = .0004f)
+        w.splash(0f, 1f, width = 1.5f)
+        repeat(12) { w.step() }
+        // Moved along from where it landed, the way a wave does, rather than staying put.
+        assertTrue("reached the middle", kotlin.math.abs(w.h[15]) > 1e-4f)
+        var steps = 0
+        while (w.step() && steps < 20000) steps++
+        assertTrue("dies away", steps < 20000)
     }
 
     @Test fun pickerSearchPutsTheBestMatchFirst() {

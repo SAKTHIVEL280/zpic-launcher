@@ -106,6 +106,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -230,8 +231,15 @@ internal fun rememberLoop(ms: Int, running: Boolean = true): State<Float>? {
  * What's playing. Each poll brings a new controller for the same session, so it's left out of equality: otherwise every
  * poll counted as a change and recomposed the widget every second or two for as long as music was on.
  */
-private class NowPlaying(val controller: MediaController, val pkg: String, val title: String, val artist: String, val playing: Boolean, val art: ImageBitmap?) {
-    override fun equals(other: Any?) = other is NowPlaying && pkg == other.pkg && title == other.title && artist == other.artist && playing == other.playing && art === other.art
+private class NowPlaying(
+    val controller: MediaController, val pkg: String, val title: String, val artist: String, val playing: Boolean, val art: ImageBitmap?,
+    /** Where the track was, ms, at [at] (elapsed realtime), moving at [speed]; [duration] 0 when unknown. */
+    val position: Long = 0, val at: Long = 0, val speed: Float = 1f, val duration: Long = 0,
+) {
+    /** How far through the track it is now, 0 to 1. */
+    fun progress(): Float = if (duration <= 0) 0f else ((position + if (playing) ((android.os.SystemClock.elapsedRealtime() - at) * speed).toLong() else 0L).toFloat() / duration).coerceIn(0f, 1f)
+    // The position counts only when the app reports a new one (a seek, play or pause), not every poll.
+    override fun equals(other: Any?) = other is NowPlaying && pkg == other.pkg && title == other.title && artist == other.artist && playing == other.playing && art === other.art && at == other.at && duration == other.duration
     override fun hashCode() = listOf(pkg, title, artist, playing).hashCode()
 }
 private data class MusicState(val access: Boolean, val now: NowPlaying?)
@@ -275,7 +283,12 @@ private fun rememberMusic(refresh: Int): MusicState {
                         lastArt = (md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
                             ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON))?.let { b -> fitted(b).asImageBitmap() }
                     }
-                    NowPlaying(it, it.packageName, title, artist, it.playbackState?.state in active, lastArt)
+                    val ps = it.playbackState
+                    NowPlaying(
+                        it, it.packageName, title, artist, ps?.state in active, lastArt,
+                        position = ps?.position ?: 0, at = ps?.lastPositionUpdateTime ?: 0, speed = ps?.playbackSpeed?.takeIf { s -> s > 0f } ?: 1f,
+                        duration = md?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0,
+                    )
                 }
             }.getOrNull() }
             value = MusicState(access, now)
@@ -364,7 +377,7 @@ private fun openAccess(context: Context) {
     )
 }
 
-private class MusicUi(val title: String, val subtitle: String, val playing: Boolean, val art: ImageBitmap?, val hasTrack: Boolean)
+private class MusicUi(val title: String, val subtitle: String, val playing: Boolean, val art: ImageBitmap?, val hasTrack: Boolean, val progress: (() -> Float)? = null)
 private class MusicActions(val playPause: () -> Unit, val next: () -> Unit, val previous: () -> Unit, val open: () -> Unit)
 
 @Composable
@@ -398,6 +411,7 @@ fun MusicWidget(cell: HomeCell, ink: Color, s: Settings, preview: Boolean = fals
             else -> "Tap play to choose an app"
         },
         playing = now?.playing == true, art = now?.art, hasTrack = now != null,
+        progress = now?.takeIf { it.duration > 0 }?.let { n -> { n.progress() } },
     )
     val actions = MusicActions(
         playPause = {
@@ -484,6 +498,28 @@ private fun Titles(ui: MusicUi, title: Color, sub: Color, ws: WidgetSize, modifi
     }
 }
 
+/**
+ * Where the track is, as Material 3 Expressive's wavy line: it waves while the music plays and lies flat when it
+ * pauses, as Android's own media controls do. Drawn every frame only while it waves.
+ */
+@Composable
+private fun Track(ui: MusicUi, colors: WidgetColors, modifier: Modifier = Modifier, color: Color = colors.accent, track: Color = colors.track) {
+    val source = ui.progress ?: return
+    val waving = ui.playing && LocalWidgetAmbient.current
+    val amplitude by animateFloatAsState(if (waving) 1f else 0f, LocalMotion.current.effects(), label = "wave")
+    val density = LocalDensity.current
+    // A playing track moves on its own: read in draw, this ticks the line along twice a second even when it isn't waving.
+    val tick = produceState(0, ui.playing) { if (ui.playing) while (true) { delay(500); value++ } }
+    androidx.compose.material3.LinearWavyProgressIndicator(
+        progress = { tick.value; source() }, modifier = modifier.fillMaxWidth().height(14.dp), color = color, trackColor = track,
+        stroke = with(density) { Stroke(3.dp.toPx(), cap = StrokeCap.Round) }, trackStroke = with(density) { Stroke(3.dp.toPx(), cap = StrokeCap.Round) },
+        amplitude = { amplitude }, waveSpeed = if (waving) WavyProgressIndicatorDefaultsSpeed else 0.dp,
+    )
+}
+
+/** How fast the music track's wave travels while it plays. */
+private val WavyProgressIndicatorDefaultsSpeed = 24.dp
+
 /** Four bars that rise and fall while music plays: drawn, so they cost a redraw and nothing else. Still when motion is off. */
 @Composable
 private fun Equalizer(color: Color, modifier: Modifier) {
@@ -568,6 +604,7 @@ private fun DiscPlayer(cell: HomeCell, ui: MusicUi, actions: MusicActions, color
                 Spacer(Modifier.width(min(18.dp, mw * .05f)))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Titles(ui, colors.content, colors.muted, ws, bars = true, accent = colors.accent)
+                    if (mh > 120.dp) Track(ui, colors)
                     Controls(ui, actions, colors, min(48.dp, mh * .34f), skips = mw >= 240.dp)
                 }
             }
@@ -579,6 +616,7 @@ private fun DiscPlayer(cell: HomeCell, ui: MusicUi, actions: MusicActions, color
                 val disc = min(mw, mh - titles - controls - 16.dp)
                 if (disc >= 40.dp) Disc(ui, colors, actions.open, Modifier.size(disc))
                 if (titles > 0.dp) Titles(ui, colors.content, colors.muted, ws, center = true)
+                if (mh > 220.dp) Track(ui, colors, Modifier.padding(horizontal = 8.dp))
                 Controls(ui, actions, colors, controls, skips = mw >= 150.dp)
             }
         }
@@ -765,50 +803,70 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
 /** The level round a ring, filling from twelve o'clock; while charging a bright crest travels round the fill. */
 @Composable
 private fun Ring(swept: () -> Float, color: Color, track: Color, wave: State<Float>?, modifier: Modifier, center: @Composable () -> Unit) {
-    Box(modifier, Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val w = size.minDimension * .1f
-            val inset = w / 2f + 1f
-            val side = size.minDimension; val tl = Offset((size.width - side) / 2f + inset, (size.height - side) / 2f + inset); val sz = Size(side - inset * 2, side - inset * 2)
-            drawArc(track, 0f, 360f, false, tl, sz, style = Stroke(w))
-            val sweep = 360f * swept()
-            drawArc(color, -90f, sweep, false, tl, sz, style = Stroke(w, cap = StrokeCap.Round))
-            wave?.let { t ->
-                val at = -90f + sweep * t.value
-                drawArc(Color.White.copy(alpha = .55f), at - 14f, 14f, false, tl, sz, style = Stroke(w * .6f, cap = StrokeCap.Round))
-            }
-        }
+    // Material 3 Expressive's wavy ring: it ripples while charging, the way Android's own controls show something in
+    // progress, and lies smooth otherwise.
+    BoxWithConstraints(modifier, Alignment.Center) {
+        WavyRing(swept, color, track, active = wave != null, side = min(maxWidth, maxHeight))
         center()
     }
 }
 
-/** A capsule that fills like a glass: the level is a liquid, and while charging its surface rolls. */
+/** Material 3 Expressive's wavy progress ring, sized to [side]: wavy and moving while [active], smooth when not. */
+@Composable
+internal fun WavyRing(progress: () -> Float, color: Color, track: Color, active: Boolean, side: Dp, still: Boolean = false) {
+    val density = LocalDensity.current
+    val stroke = with(density) { Stroke((side * .085f).toPx().coerceAtLeast(2.dp.toPx()), cap = StrokeCap.Round) }
+    val amplitude by animateFloatAsState(if (active) 1f else 0f, LocalMotion.current.effects(), label = "wave")
+    androidx.compose.material3.CircularWavyProgressIndicator(
+        progress = progress, modifier = Modifier.size(side).padding(side * .02f), color = color, trackColor = track,
+        stroke = stroke, trackStroke = stroke, gapSize = side * .04f, amplitude = { amplitude },
+        // The wave travels only while it waves: a flat ring left travelling kept home drawing frames for nothing.
+        wavelength = (side * .22f).coerceIn(8.dp, 40.dp), waveSpeed = if (still || !active || !LocalWidgetAmbient.current) 0.dp else (side * .22f).coerceIn(8.dp, 40.dp),
+    )
+}
+
+/**
+ * A capsule that fills like a glass: the level is simulated water (see [WaveSurface]). It stays level as the phone
+ * tilts, sloshes as pages turn, and while charging small bubbles rise and ripple its surface.
+ */
 @Composable
 private fun LiquidBattery(swept: () -> Float, pct: String, label: String, charging: Boolean, bar: Color, colors: WidgetColors, wave: State<Float>?, ws: WidgetSize) {
+    val sim = rememberWaveSurface(n = 20, tension = .26f, spring = .03f, damping = .982f, still = .0004f)
+    val tilt = LocalTilt.current
+    val pages = LocalPageFling.current
+    val ambient = LocalWidgetAmbient.current
+    LaunchedEffect(sim, tilt) {
+        androidx.compose.runtime.snapshotFlow { swept() to (tilt?.value ?: 0f) }.collect { (level, t) ->
+            sim.aim { i -> level + (i / (sim.n - 1f) - .5f) * t * .6f }
+        }
+    }
+    LaunchedEffect(sim, pages) {
+        var last = Float.NaN
+        androidx.compose.runtime.snapshotFlow { pages?.value ?: 0f }.collect { at ->
+            if (!last.isNaN()) (at - last).coerceIn(-.3f, .3f).takeIf { kotlin.math.abs(it) > .001f }?.let { m -> sim.slosh(m * .1f) { x -> (x - .5f) * 2f } }
+            last = at
+        }
+    }
+    // Bubbles while charging, at an unhurried, uneven pace, for a while after home comes into view: then the water
+    // rests. Bubbling for as long as the phone charged kept home drawing frames all the while.
+    val onScreen = rememberOnScreen()
+    LaunchedEffect(charging, ambient, onScreen) {
+        if (charging && ambient && onScreen) repeat(10) { delay(700L + (Math.random() * 900).toLong()); sim.splash(Math.random().toFloat(), .012f, 1.6f) }
+    }
     Box(Modifier.fillMaxSize(), Alignment.Center) {
+        val path = remember { Path() }
         Canvas(Modifier.fillMaxSize()) {
+            sim.frame.intValue
             val r = CornerRadius(minOf(size.width, size.height) * .22f)
             drawRoundRect(colors.track, cornerRadius = r)
-            val level = swept()
             val clip = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, r)) }
-            // Full is full: no surface to roll, so no dip at the top.
-            if (level >= .985f) drawRoundRect(Brush.verticalGradient(listOf(lerp(bar, Color.White, .18f), bar)), cornerRadius = r)
-            else clipPath(clip) {
-                val amp = if (wave != null) size.height * .025f else 0f
-                // Kept inside the capsule even when full, so the crest never pokes over its top.
-                val top = (size.height * (1f - level)).coerceAtLeast(amp)
-                val phase = (wave?.value ?: 0f) * 2f * PI.toFloat()
-                val surface = Path().apply {
-                    moveTo(0f, size.height)
-                    var x = 0f
-                    val step = size.width / 24f
-                    while (x <= size.width + step) {
-                        lineTo(x, top + amp * sin(x / size.width * 2f * PI.toFloat() * 1.5f + phase))
-                        x += step
-                    }
-                    lineTo(size.width, size.height); close()
-                }
-                drawPath(surface, Brush.verticalGradient(listOf(lerp(bar, Color.White, .18f), bar), top, size.height))
+            clipPath(clip) {
+                val h = size.height
+                path.reset(); path.moveTo(0f, h)
+                sim.outline(path, size.width) { a, level -> Offset(a, h - level * h) }
+                path.lineTo(size.width, h); path.close()
+                val top = h * (1f - (sim.h.maxOrNull() ?: 0f))
+                drawPath(path, Brush.verticalGradient(listOf(lerp(bar, Color.White, .18f), bar), top, h))
             }
         }
         // The text sits over both the liquid and the empty part, so it takes whichever colour suits the middle.
@@ -961,6 +1019,17 @@ internal fun MonthGrid(today: Calendar, colors: WidgetColors, ws: WidgetSize) {
 /** One thing the glance stack can show, with how much it matters right now (higher first). */
 private data class Glimpse(val key: String, val weight: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector, val title: String, val line: String, val art: ImageBitmap? = null, val tap: () -> Unit = {})
 
+/** Each kind of glance in its own Material 3 Expressive shape, so the bubble morphs as what matters changes. */
+private fun glanceShape(key: String): androidx.graphics.shapes.RoundedPolygon = when (key) {
+    "music" -> androidx.compose.material3.MaterialShapes.Cookie12Sided
+    "on" -> androidx.compose.material3.MaterialShapes.Sunny
+    "next" -> androidx.compose.material3.MaterialShapes.Cookie9Sided
+    "free", "clear" -> androidx.compose.material3.MaterialShapes.Flower
+    "battery" -> androidx.compose.material3.MaterialShapes.Pill
+    "ask" -> androidx.compose.material3.MaterialShapes.Gem
+    else -> androidx.compose.material3.MaterialShapes.Clover4Leaf
+}
+
 /** "in 25 min", "in 2 h 10 min", for how long until something starts. */
 private fun until(ms: Long): String {
     val m = (ms / 60_000).coerceAtLeast(0)
@@ -1024,7 +1093,7 @@ fun GlanceWidget(cell: HomeCell, ink: Color, s: Settings) {
                 // Narrow and tall: the bubble above the words, which then get the whole width and two lines.
                 if (ws.width < 210.dp && !ws.slim) {
                     Column(Modifier.fillMaxSize().widgetTap(g.tap), verticalArrangement = Arrangement.Center) {
-                        Box(Modifier.size(min(44.dp, ws.min * .38f)).clip(CircleShape).background(colors.accent), Alignment.Center) {
+                        Box(Modifier.size(min(44.dp, ws.min * .38f)).morphingShape(glanceShape(g.key), spin = 40f).background(colors.accent), Alignment.Center) {
                             if (g.art != null) Image(g.art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                             else Icon(g.icon, null, Modifier.fillMaxSize(.52f), tint = colors.onAccent)
                         }
@@ -1037,7 +1106,7 @@ fun GlanceWidget(cell: HomeCell, ink: Color, s: Settings) {
                 }
                 Row(Modifier.fillMaxSize().widgetTap(g.tap), verticalAlignment = Alignment.CenterVertically) {
                     val bubble = if (ws.slim) ws.height * .78f else min(56.dp, ws.min * .4f)
-                    Box(Modifier.size(bubble).clip(CircleShape).background(colors.accent), Alignment.Center) {
+                    Box(Modifier.size(bubble).morphingShape(glanceShape(g.key), spin = 40f).background(colors.accent), Alignment.Center) {
                         if (g.art != null) Image(g.art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         else Icon(g.icon, null, Modifier.fillMaxSize(.5f), tint = colors.onAccent)
                     }

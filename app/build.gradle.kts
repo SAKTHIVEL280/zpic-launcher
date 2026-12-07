@@ -14,8 +14,8 @@ android {
         applicationId = "com.zpic.launcher"
         minSdk = 29
         targetSdk = 37
-        versionCode = 17
-        versionName = "1.9.0-beta.1"
+        versionCode = 18
+        versionName = "1.9.0-beta.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // The key every published Zpic is signed with, so each update installs over the last one. It comes from

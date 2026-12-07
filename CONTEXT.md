@@ -26,7 +26,9 @@ The words the code and its reviews use for Zpic's concepts. Architecture terms (
 
 **Zpic widget**: one of Zpic's own home items drawn by Zpic (music, battery, date, search, agenda, timer, note, world clock, countdown, quick actions). It has no minimum size and lays itself out for any cell, takes its colours from the theme (`WidgetKit`), and keeps its own options and content in its item's `opts` (a note's text, a timer's end, a world clock's cities). Different from an Android widget, which keeps the size limits its app declares.
 
-**Liquid motion**: the fluid effects (`Fluid.kt`): drops that merge and split (metaballs) for the swipe hint and page dots, the app pages' flowing edge, drifting widget backgrounds and jelly presses. One switch; off with reduced motion. Everything that flows by itself reads one shared clock, and only while home is on screen.
+**Liquid motion**: Zpic's fluid effects, simulated as water (`FluidSim.kt`): a row of columns with heights and speeds coupled like a water surface, which waves, settles and then sleeps. It drives the swipe hint at the screen's edge, the app pages' rising edge, Fluid widgets' water and the liquid battery. One switch; off with reduced motion.
+
+**Edge melt**: a Zpic widget or the shelf within a set distance of a screen edge is joined to it by a neck in its own colour (`meltToEdges`), thinning and parting as it moves away.
 
 **Focus mode**: a named set of apps hidden by hand or on a daily schedule.
 

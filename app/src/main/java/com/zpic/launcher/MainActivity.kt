@@ -231,7 +231,7 @@ class MainActivity : ComponentActivity() {
         val scope = rememberCoroutineScope()
         val drawer = remember { DrawerController(scope) }
         SideEffect { drawerRef = drawer }
-        drawer.openSpring = motion.sheet(true); drawer.closeSpring = motion.sheet(false); drawer.edgeSpring = motion.jelly()
+        drawer.openSpring = motion.sheet(true); drawer.closeSpring = motion.sheet(false)
         var menu by remember { mutableStateOf<AppEntry?>(null) }
         // A lock gesture used before screen lock is allowed: asked about once, right where it happened.
         var lockHelp by remember { mutableStateOf(false) }
@@ -250,6 +250,17 @@ class MainActivity : ComponentActivity() {
         // What a swipe on home will do, shown while it's being made (see GestureHint).
         val swipe = remember { com.zpic.launcher.ui.SwipeFeedback() }
         val ripple = remember { com.zpic.launcher.ui.TapRipple() }
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        // The app pages' top edge as water: stiff enough to track the finger, loose enough to ripple when let go.
+        val sheetWave = com.zpic.launcher.ui.rememberWaveSurface(n = 40, tension = .26f, spring = .06f, damping = .93f)
+        LaunchedEffect(sheetWave) {
+            androidx.compose.runtime.snapshotFlow { drawer.edge.value to drawer.fingerX }.collect { (pull, x) ->
+                val w = window.decorView.width.coerceAtLeast(1).toFloat()
+                val at = x / w
+                val height = 44f * density.density * pull
+                sheetWave.aim { i -> val d = (i / (sheetWave.n - 1f) - at) / .17f; height * kotlin.math.exp(-d * d) }
+            }
+        }
         val effect = settings.drawerEffect
         DisposableEffect(Unit) {
             app.widgetHost.onLongPress = { id ->
@@ -496,25 +507,35 @@ class MainActivity : ComponentActivity() {
             }
             if (motion.hints) com.zpic.launcher.ui.GestureHint(swipe, apps, settings)
             if (motion.fluid) com.zpic.launcher.ui.TapRippleLayer(ripple, ink)
+            // The app pages' water: while the sheet is pulled up, its top edge swells toward the finger and, let go, ripples
+            // flat. Drawn above the sheet in the sheet's own colour, so the sheet itself keeps its whole shape: carving the
+            // swell out of the sheet left a gap at the corners.
+            if (drawerShown && motion.fluid) com.zpic.launcher.ui.SheetWave(
+                sheetWave, { val p = drawer.value; sheetTop(effect, p, heightPx.toFloat(), density.density) },
+                { sheetAlpha(effect, drawer.value) },
+                (settings.drawerColor?.let { Color(it) } ?: androidx.compose.material3.MaterialTheme.colorScheme.surface).copy(alpha = settings.drawerOpacity),
+            )
             if (drawerShown) Box(
                 Modifier.fillMaxSize().graphicsLayer {
                     val p = drawer.value
                     // Past 1 the spring stretches the sheet from its base, so overshoot never bares the wallpaper below it.
                     when (effect) {
-                        com.zpic.launcher.data.DrawerEffect.Rise -> { translationY = (1f - p).coerceAtLeast(0f) * heightPx * .42f; alpha = (p * 2.2f).coerceIn(0f, 1f) }
-                        com.zpic.launcher.data.DrawerEffect.Slide -> { translationY = (1f - p).coerceAtLeast(0f) * heightPx * .8f; alpha = (p * 4f).coerceIn(0f, 1f) }
+                        com.zpic.launcher.data.DrawerEffect.Rise -> translationY = (1f - p).coerceAtLeast(0f) * heightPx * .42f
+                        com.zpic.launcher.data.DrawerEffect.Slide -> translationY = (1f - p).coerceAtLeast(0f) * heightPx * .8f
                         com.zpic.launcher.data.DrawerEffect.Fade -> {
                             val k = .94f + .06f * p.coerceIn(0f, 1f); scaleX = k
-                            translationY = (1f - p).coerceAtLeast(0f) * 24.dp.toPx(); alpha = p.coerceIn(0f, 1f)
+                            translationY = (1f - p).coerceAtLeast(0f) * 24.dp.toPx()
                         }
                     }
+                    alpha = sheetAlpha(effect, p)
                     scaleY = (if (effect == com.zpic.launcher.data.DrawerEffect.Fade) .94f + .06f * p.coerceIn(0f, 1f) else 1f) + (p - 1f).coerceAtLeast(0f) * .04f
                     transformOrigin = TransformOrigin(.5f, 1f)
-                    val corner = (1f - p).coerceIn(0f, 1f) * 36.dp.toPx()
-                    // With liquid motion the top edge flows up toward the finger while it pulls (see DrawerController.edge).
-                    val bulge = if (motion.fluid) drawer.edge.value else 0f
-                    shape = if (bulge != 0f) com.zpic.launcher.ui.LiquidEdgeShape(corner, bulge, drawer.fingerX / size.width.coerceAtLeast(1f), 56.dp.toPx())
-                    else RoundedCornerShape(corner, corner, 0f, 0f)
+                    // While its water swells, the sheet's corners square off underneath, so the swell meets the sheet
+                    // everywhere along its edge, the corners included.
+                    sheetWave.frame.intValue
+                    val swell = if (motion.fluid) (sheetWave.h.max() / 10.dp.toPx()).coerceIn(0f, 1f) else 0f
+                    val corner = (1f - p).coerceIn(0f, 1f) * 36.dp.toPx() * (1f - swell)
+                    shape = RoundedCornerShape(corner, corner, 0f, 0f)
                     clip = true
                 },
             ) {
@@ -662,6 +683,22 @@ class MainActivity : ComponentActivity() {
         val page = app.home.items.firstOrNull { it.id in added }?.page
         SystemActions.toast(this, if (page == null) "No room on your home screen" else "Added to home screen, page ${page + 1}")
     }
+}
+
+/** Where the app pages' top edge is on screen, px, for each opening effect: what the sheet's layer does to it. */
+internal fun sheetTop(effect: com.zpic.launcher.data.DrawerEffect, p: Float, height: Float, density: Float): Float {
+    val stretch = (p - 1f).coerceAtLeast(0f) * .04f
+    return when (effect) {
+        com.zpic.launcher.data.DrawerEffect.Rise -> (1f - p).coerceAtLeast(0f) * height * .42f - height * stretch
+        com.zpic.launcher.data.DrawerEffect.Slide -> (1f - p).coerceAtLeast(0f) * height * .8f - height * stretch
+        com.zpic.launcher.data.DrawerEffect.Fade -> (1f - p).coerceAtLeast(0f) * 24f * density + height * (1f - (.94f + .06f * p.coerceIn(0f, 1f)) - stretch)
+    }
+}
+
+internal fun sheetAlpha(effect: com.zpic.launcher.data.DrawerEffect, p: Float): Float = when (effect) {
+    com.zpic.launcher.data.DrawerEffect.Rise -> (p * 2.2f).coerceIn(0f, 1f)
+    com.zpic.launcher.data.DrawerEffect.Slide -> (p * 4f).coerceIn(0f, 1f)
+    com.zpic.launcher.data.DrawerEffect.Fade -> p.coerceIn(0f, 1f)
 }
 
 /** Permission to bind a widget being added. */

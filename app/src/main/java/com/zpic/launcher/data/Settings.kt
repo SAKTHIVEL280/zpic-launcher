@@ -31,6 +31,8 @@ enum class HourFormat { System, H12, H24 }
 enum class DateStyle { Short, Long, Numeric }
 enum class HomeAlign { Start, Center, End }
 enum class ShelfTap { Peek, Open }
+/** How the shelf lays out its apps: by its shape, or always in a row or a column. */
+enum class ShelfLayout(val title: String) { Auto("By its shape"), Row("Row"), Column("Column") }
 enum class DockStyle { Plain, Pill, Bar }
 enum class SearchPosition { Bottom, Top }
 enum class FavStyle { Text, IconText, Icons }
@@ -79,6 +81,12 @@ data class Settings(
     val animBounce: Float = .5f,
     /** Liquid motion: swipes that pull a drop from the edge, a sheet edge that flows, backgrounds that drift, jelly presses. */
     val motionFluid: Boolean = true,
+    /** With liquid motion: water in widgets stays level as the phone tilts. Uses the accelerometer while home is on screen. */
+    val liquidTilt: Boolean = true,
+    /** Zpic's widgets and the shelf near the screen's edges melt into them. */
+    val edgeMelt: Boolean = true,
+    /** How close to an edge, dp, a widget starts to melt into it. */
+    val edgeMeltReach: Int = 36,
     /** Home follows the finger on a swipe left, right or down, and springs back. */
     val motionGestures: Boolean = true,
     /** While swiping on home, a small label says what letting go will do. */
@@ -218,6 +226,7 @@ data class Settings(
     @Personal val shelfExcluded: Set<String> = emptySet(),
     val shelfTap: ShelfTap = ShelfTap.Peek,
     val shelfNewestFirst: Boolean = true,
+    val shelfLayout: ShelfLayout = ShelfLayout.Auto,
     /** The app the music widget plays when nothing is playing yet. Picked the first time play is tapped. */
     @Personal val musicApp: String? = null,
     /** Brightness of the wallpaper Zpic last set, region by region, so text can pick a readable colour. */
@@ -295,7 +304,7 @@ fun Settings.sane(): Settings = copy(
     homePages = homePages.coerceIn(1, 64), homeMain = homeMain.coerceAtLeast(0),
     columns = columns.coerceIn(3, 6), customRows = customRows.coerceIn(4, 8), iconSize = iconSize.coerceIn(40, 72),
     drawerTextSize = drawerTextSize.coerceIn(16, 34), drawerOpacity = drawerOpacity.coerceIn(.5f, 1f),
-    animSpeed = animSpeed.coerceIn(.5f, 2f), animBounce = animBounce.coerceIn(0f, 1f), gestureReach = gestureReach.coerceIn(.5f, 2f), pressDepth = pressDepth.coerceIn(.8f, 1f),
+    animSpeed = animSpeed.coerceIn(.5f, 2f), animBounce = animBounce.coerceIn(0f, 1f), gestureReach = gestureReach.coerceIn(.5f, 2f), pressDepth = pressDepth.coerceIn(.8f, 1f), edgeMeltReach = edgeMeltReach.coerceIn(8, 96),
     wallpaperDim = wallpaperDim.coerceIn(0f, .7f), homeLabelSize = homeLabelSize.coerceIn(9, 18), backToPagesSeconds = backToPagesSeconds.coerceIn(3, 60), pauseSeconds = pauseSeconds.coerceIn(3, 20), openNudge = openNudge.coerceIn(0, 30),
 )
 

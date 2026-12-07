@@ -33,6 +33,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -47,6 +49,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -152,10 +155,11 @@ class SwipeFeedback {
  */
 @Composable
 fun GestureHint(swipe: SwipeFeedback, apps: List<AppEntry>, s: Settings) {
+    // The fluid hint stays composed: its water must be free to settle after the swipe ends. Still, it draws nothing.
+    if (LocalMotion.current.fluid) { EdgeWaveHint(swipe, apps, s); return }
     val b = swipe.binding ?: return
     val dir = swipe.dir
     if (dir == 0) return
-    if (LocalMotion.current.fluid) { LiquidHint(swipe, b, dir, apps, s); return }
     val scheme = MaterialTheme.colorScheme
     val armed = swipe.armed
     val bg by animateColorAsState(if (armed) scheme.primary else scheme.surfaceContainerHighest, LocalMotion.current.effects(), label = "hint")
@@ -272,59 +276,87 @@ fun GestureDemo(kind: GestureKind, action: Gesture, modifier: Modifier = Modifie
 }
 
 /**
- * The liquid hint: a drop is drawn out of the screen's edge level with the finger, swelling as the swipe goes on.
- * The moment the swipe would fire, the drop fills with the theme's colour and starts to pinch off; past that it
- * breaks free, carrying the action's icon, and the edge settles back. Everything is drawn, from one progress value.
+ * The fluid hint: the screen's edge is a water surface. The finger draws a swell of it out from the edge, level with
+ * where the swipe started, that grows and widens as the swipe goes on; the moment the swipe would fire it fills with
+ * the theme's colour and the action's icon rises in its crest. Let go and the swell falls back, sending small waves
+ * along the edge that spread and settle. One surface throughout: nothing separates. Simulated (see [WaveSurface]),
+ * and asleep, drawing nothing, while the edge is still.
  */
 @Composable
-private fun LiquidHint(swipe: SwipeFeedback, b: GestureBinding, dir: Int, apps: List<AppEntry>, s: Settings) {
+private fun EdgeWaveHint(swipe: SwipeFeedback, apps: List<AppEntry>, s: Settings) {
     val scheme = MaterialTheme.colorScheme
     val motion = LocalMotion.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // Stiff enough to follow the finger closely, loose enough to ripple when let go.
+    val wave = rememberWaveSurface(n = 44, tension = .3f, spring = .07f, damping = .925f)
+    // The last swipe's side and action, kept while its swell settles after the swipe has ended.
+    val last = remember { arrayOf<Any?>(0, null) }
+    if (swipe.dir != 0) last[0] = swipe.dir
+    swipe.binding?.let { last[1] = it }
+    val dir = last[0] as Int
+    val b = last[1] as GestureBinding?
     val armed = swipe.armed
     val goo by animateColorAsState(if (armed) scheme.primary else scheme.primaryContainer, motion.effects(), label = "goo")
     val ink by animateColorAsState(if (armed) scheme.onPrimary else scheme.onPrimaryContainer, motion.effects(), label = "gooInk")
-    val icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(b.action.icon)
-    val name = b.action.title(apps.firstOrNull { it.key == b.app }?.label(s))
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    // The drop's centre, from the edge, for the travel so far: shared by the drawing and the label.
-    fun geometry(p: Float): Triple<Float, Float, Float> = with(density) {
-        val near = p.coerceAtMost(1f); val past = ((p - 1f) / .4f).coerceIn(0f, 1f)
-        val bulge = 26.dp.toPx() * FastOutSlowInEasing.transform(near)
-        val r = 22.dp.toPx() * (.55f + .45f * near)
-        val e = 8.dp.toPx() + 44.dp.toPx() * FastOutSlowInEasing.transform(near) + 34.dp.toPx() * past
-        Triple(bulge, r, e)
-    }
-    Box(Modifier.fillMaxSize()) {
-        Canvas(Modifier.fillMaxSize()) {
-            val p = swipe.progress
-            if (p <= .01f) return@Canvas
-            val (bulge, r, e) = geometry(p)
-            val big = 150.dp.toPx()
-            val along = if (dir == 2) swipe.origin.x.coerceIn(size.width * .15f, size.width * .85f) else swipe.origin.y.coerceIn(size.height * .2f, size.height * .8f)
-            // The edge's swell is a big circle mostly off screen; the drop, a small one in front of it.
-            val (c1, c2) = when (dir) {
-                1 -> Offset(-big + bulge, along) to Offset(e, along)
-                -1 -> Offset(size.width + big - bulge, along) to Offset(size.width - e, along)
-                else -> Offset(along, -big + bulge) to Offset(along, e)
+    val icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(b?.action?.icon ?: Icons.Outlined.Block)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val w = constraints.maxWidth.toFloat(); val hgt = constraints.maxHeight.toFloat()
+        val length = if (dir == 2) w else hgt
+        // The finger's pull becomes the swell's target: a bell around where the swipe started, taller and wider as it goes.
+        LaunchedEffect(wave, dir) {
+            androidx.compose.runtime.snapshotFlow { swipe.progress to swipe.armed }.collect { (p, on) ->
+                val reach = with(density) { (64.dp.toPx() * FastOutSlowInEasing.transform(p.coerceAtMost(1f)) + (if (on) 14.dp.toPx() else 0f) + (p - 1f).coerceAtLeast(0f) * 30.dp.toPx()) }
+                val at = (if (dir == 2) swipe.origin.x else swipe.origin.y) / length.coerceAtLeast(1f)
+                val sigma = .07f + .05f * p.coerceAtMost(1.2f)
+                wave.aim { i -> val d = (i / (wave.n - 1f) - at) / sigma; if (p <= .001f) 0f else reach * kotlin.math.exp(-d * d) }
             }
-            drawGoo(c1, big, c2, r, goo, big + r + 30.dp.toPx())
-            val k = r * 1.05f
-            translate(c2.x - k / 2, c2.y - k / 2) { with(icon) { draw(Size(k, k), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(ink)) } }
         }
-        // Its name, beside the drop once it's armed.
-        if (armed) Text(
-            name,
-            Modifier.align(if (dir == -1) Alignment.TopEnd else Alignment.TopStart).graphicsLayer {
-                val (_, r, e) = geometry(swipe.progress)
-                val gap = e + r + 10.dp.toPx()
-                when (dir) {
-                    1 -> { translationX = gap; translationY = swipe.origin.y - size.height / 2 }
-                    -1 -> { translationX = -gap; translationY = swipe.origin.y - size.height / 2 }
-                    else -> { translationX = swipe.origin.x - size.width / 2; translationY = gap }
+        val path = remember { Path() }
+        Canvas(Modifier.fillMaxSize()) {
+            wave.frame.intValue
+            if (dir == 0 || wave.h.max() < .5f) return@Canvas
+            path.reset()
+            val toPoint: (Float, Float) -> Offset = when (dir) {
+                1 -> { a, out -> Offset(out, a) }
+                -1 -> { a, out -> Offset(size.width - out, a) }
+                else -> { a, out -> Offset(a, out) }
+            }
+            val start = toPoint(0f, 0f); path.moveTo(start.x, start.y)
+            wave.outline(path, length, toPoint)
+            val end = toPoint(length, 0f); path.lineTo(end.x, end.y); path.close()
+            drawPath(path, goo)
+            // The action's icon rides in the crest once there's room for it.
+            var peak = 0
+            for (i in 1 until wave.n) if (wave.h[i] > wave.h[peak]) peak = i
+            val top = wave.h[peak]
+            val k = 22.dp.toPx()
+            val shown = ((top - 30.dp.toPx()) / 22.dp.toPx()).coerceIn(0f, 1f)
+            if (shown > 0f && b != null) {
+                val c = toPoint(peak * length / (wave.n - 1), top - k * .95f)
+                translate(c.x - k / 2, c.y - k / 2) {
+                    with(icon) { draw(Size(k, k), alpha = shown, colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(ink)) }
                 }
-            }.clip(CircleShape).background(scheme.inverseSurface).padding(horizontal = 12.dp, vertical = 6.dp),
-            color = scheme.inverseOnSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-        )
+            }
+        }
+        // Its name, just beyond the crest, while letting go would run it.
+        if (armed && b != null) {
+            val name = b.action.title(apps.firstOrNull { it.key == b.app }?.label(s))
+            Text(
+                name,
+                Modifier.align(if (dir == -1) Alignment.TopEnd else Alignment.TopStart).graphicsLayer {
+                    wave.frame.intValue
+                    var peak = 0
+                    for (i in 1 until wave.n) if (wave.h[i] > wave.h[peak]) peak = i
+                    val along = peak * length / (wave.n - 1); val out = wave.h[peak] + 10.dp.toPx()
+                    when (dir) {
+                        1 -> { translationX = out; translationY = along - size.height / 2 }
+                        -1 -> { translationX = -out; translationY = along - size.height / 2 }
+                        else -> { translationX = (along - size.width / 2).coerceIn(0f, w - size.width); translationY = out }
+                    }
+                }.clip(CircleShape).background(scheme.inverseSurface).padding(horizontal = 12.dp, vertical = 6.dp),
+                color = scheme.inverseOnSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+            )
+        }
     }
 }
 

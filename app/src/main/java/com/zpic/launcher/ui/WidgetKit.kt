@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -23,6 +24,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -53,8 +55,10 @@ val HomeKind.isBuiltInWidget get() = isZpicWidget
 
 /** A widget's background. Every one but Clear is drawn from the theme's colours. */
 enum class WidgetLook(val label: String) {
-    /** The theme's colours flowing slowly through a soft card, like light through liquid. */
-    Liquid("Liquid"), Tonal("Tonal"), Glass("Glass"), Solid("Solid"), Accent("Accent"), Vivid("Vivid"), Clear("None"),
+    Tonal("Tonal"),
+    /** A tonal card holding water that tilts with the phone, sloshes as pages turn and ripples under the finger. */
+    Fluid("Fluid"),
+    Glass("Glass"), Solid("Solid"), Accent("Accent"), Vivid("Vivid"), Clear("None"),
 }
 
 /** Which of the theme's three accent families a widget's highlights take. */
@@ -63,17 +67,20 @@ enum class WidgetAccent(val label: String) { Primary("Primary"), Secondary("Seco
 fun HomeCell.opt(key: String): String? = opts[key]
 fun HomeCell.withOpt(key: String, value: String?): HomeCell = copy(opts = if (value == null) opts - key else opts + (key to value))
 
-/** The look chosen, or [default]. "Zpic", the fixed indigo look this replaced, reads as Liquid. */
+/** The look chosen, or [default]. Two that were replaced, Zpic's fixed indigo and the drifting gradients, read as Tonal. */
 fun HomeCell.lookOf(default: WidgetLook): WidgetLook = when (look) {
-    "Zpic" -> WidgetLook.Liquid
+    "Zpic", "Liquid" -> WidgetLook.Tonal
     else -> WidgetLook.entries.firstOrNull { it.name == look } ?: default
 }
 
-/** The one-line player reads best straight on the wallpaper; everything else starts on its liquid card. */
+/** The one-line player reads best straight on the wallpaper; everything else starts on Material You's tonal card. */
 fun HomeCell.defaultLook(): WidgetLook = when {
     kind == HomeKind.Media && musicStyle() == MusicStyle.Minimal -> WidgetLook.Clear
-    else -> WidgetLook.Liquid
+    else -> WidgetLook.Tonal
 }
+
+/** How full a Fluid card's water is, 0 to 1. */
+fun HomeCell.waterLevel(): Float = opts["water"]?.toFloatOrNull()?.coerceIn(.1f, .9f) ?: .3f
 
 fun HomeCell.currentLook() = lookOf(defaultLook())
 fun HomeCell.accent(): WidgetAccent = WidgetAccent.entries.firstOrNull { it.name == opts["accent"] } ?: WidgetAccent.Primary
@@ -104,8 +111,8 @@ data class WidgetColors(
     /** Warnings: a low battery, a timer that's done. */
     val alert: Color,
     val glass: Boolean = false,
-    /** For the liquid look: the colours that flow through the card. */
-    val liquid: List<Color> = emptyList(),
+    /** For the Fluid look: the water's colour; null for no water. */
+    val water: Color? = null,
 )
 
 private fun contrast(c: Color) = if (c.luminance() > .45f) Color(0xFF15161A) else Color.White
@@ -120,12 +127,11 @@ fun widgetColors(cell: HomeCell, ink: Color, scheme: ColorScheme, paint: WidgetP
     }
     val dark = scheme.surface.luminance() < .5f
     var c = when (look) {
-        WidgetLook.Liquid -> {
-            val surface = lerp(scheme.surfaceContainerHigh, box, if (dark) .18f else .3f)
+        WidgetLook.Fluid -> {
+            val surface = lerp(scheme.surfaceContainerHigh, box, if (dark) .22f else .34f)
             WidgetColors(
-                surface, scheme.onSurface, scheme.onSurfaceVariant, acc, onAcc, acc.copy(alpha = .18f), scheme.onSurface.copy(alpha = .07f),
-                scheme.onSurface.copy(alpha = .08f), scheme.error,
-                liquid = listOf(box.copy(alpha = if (dark) .55f else .8f), scheme.tertiaryContainer.copy(alpha = if (dark) .45f else .7f), acc.copy(alpha = if (dark) .22f else .16f)),
+                surface, scheme.onSurface, scheme.onSurfaceVariant, acc, onAcc, acc.copy(alpha = .18f), lerp(surface, box, .7f),
+                scheme.onSurface.copy(alpha = .06f), scheme.error, water = acc,
             )
         }
         WidgetLook.Tonal -> {
@@ -146,12 +152,12 @@ fun widgetColors(cell: HomeCell, ink: Color, scheme: ColorScheme, paint: WidgetP
     }
     paint.bg?.let { b ->
         val t = contrast(b)
-        c = c.copy(surface = b, content = t, muted = t.copy(alpha = .72f), track = t.copy(alpha = .18f), soft = t.copy(alpha = .1f), edge = t.copy(alpha = .08f), glass = false, liquid = emptyList(),
+        c = c.copy(surface = b, content = t, muted = t.copy(alpha = .72f), track = t.copy(alpha = .18f), soft = t.copy(alpha = .1f), edge = t.copy(alpha = .08f), glass = false,
             accent = if (look == WidgetLook.Vivid || look == WidgetLook.Clear) t else c.accent, onAccent = if (look == WidgetLook.Vivid || look == WidgetLook.Clear) contrast(t) else c.onAccent)
     }
     paint.tint?.let { t -> c = c.copy(content = t, muted = t.copy(alpha = .72f)) }
     val a = cell.bgAlpha()
-    if (a < 1f) c = c.copy(surface = c.surface.copy(alpha = c.surface.alpha * a), edge = c.edge.copy(alpha = c.edge.alpha * a), liquid = c.liquid.map { it.copy(alpha = it.alpha * a) })
+    if (a < 1f) c = c.copy(surface = c.surface.copy(alpha = c.surface.alpha * a), edge = c.edge.copy(alpha = c.edge.alpha * a), water = c.water?.let { it.copy(alpha = it.alpha * a) })
     return c
 }
 
@@ -238,8 +244,11 @@ internal fun WidgetFrame(
     // a little more top to bottom than side to side, and let go it wobbles back like jelly.
     val depth = (1f - motion.pressScale) * .4f
     val press = animateFloatAsState(if (pressed) 1f else 0f, if (pressed || !motion.fluid) motion.fastSpatial() else motion.jelly(), label = "press")
-    val flow = LocalFlow.current
-    val seed = remember(cell.id) { cell.id.hashCode() and 0xFF }
+    // The Fluid look's water, simulated: it settles level, leans with the phone, sloshes as pages turn, ripples under
+    // the finger, and sleeps, drawing nothing, when still.
+    val water = colors.water?.takeIf { LocalWidgetAmbient.current || !enabled }
+    val sim = if (water != null) rememberWaveSurface(n = 22, tension = .24f, spring = .025f, damping = .985f, still = .0004f) else null
+    if (sim != null) WaterDriver(sim, cell.waterLevel())
     BoxWithConstraints(modifier.fillMaxSize()) {
         val w = maxWidth; val h = maxHeight
         val shape = remember(w, h, paint.radius) { RoundedCornerShape(widgetRadius(w, h, paint)) }
@@ -253,14 +262,19 @@ internal fun WidgetFrame(
                     if (motion.fluid) { scaleX = 1f - v * depth * .75f; scaleY = 1f - v * depth * 1.25f } else { scaleX = 1f - v * depth; scaleY = 1f - v * depth }
                 }
                 .widgetSurface(colors, shape)
-                .then(if (colors.liquid.isNotEmpty()) Modifier.liquidFill(colors.liquid, flow, seed) else Modifier)
+                .then(if (sim != null && water != null) Modifier.drawWater(sim, water) else Modifier)
                 .then(if (enabled && motion.press) Modifier.pointerInput(Unit) {
                     // Watches the touch without taking it, so the buttons inside still get their taps.
                     try {
                         awaitPointerEventScope {
                             while (true) {
                                 val e = awaitPointerEvent(PointerEventPass.Initial)
+                                val was = pressed
                                 pressed = e.changes.any { it.pressed }
+                                // A touch dips the water where it lands; lifting lets it spring back up.
+                                if (sim != null && pressed != was) e.changes.firstOrNull()?.let { c ->
+                                    sim.splash(c.position.x / this.size.width.coerceAtLeast(1), if (pressed) -.05f else .03f)
+                                }
                             }
                         }
                     } finally { pressed = false }
@@ -277,4 +291,69 @@ internal fun WidgetFrame(
 internal fun Modifier.widgetTap(onClick: () -> Unit): Modifier {
     val enabled = LocalWidgetEnabled.current
     return clickable(remember { MutableInteractionSource() }, null, enabled = enabled, onClick = onClick)
+}
+
+/**
+ * Keeps a Fluid card's water at [level] (a share of the card's height), leaning with gravity as the phone tilts and
+ * thrown about as home's pages are swiped. The water's heights are shares of the card's height, so one simulation
+ * suits any card size.
+ */
+@Composable
+internal fun WaterDriver(sim: WaveSurface, level: Float) {
+    val tilt = LocalTilt.current
+    val pages = LocalPageFling.current
+    LaunchedEffect(sim, level, tilt) {
+        androidx.compose.runtime.snapshotFlow { tilt?.value ?: 0f }.collect { t ->
+            // Water stays level with the ground: tilting the phone tilts the surface the other way, across the card.
+            sim.aim { i -> level + (i / (sim.n - 1f) - .5f) * t * .7f }
+        }
+    }
+    LaunchedEffect(sim, pages) {
+        var last = Float.NaN
+        androidx.compose.runtime.snapshotFlow { pages?.value ?: 0f }.collect { at ->
+            if (!last.isNaN()) {
+                val moved = (at - last).coerceIn(-.3f, .3f)
+                // The pages move one way, so the water runs up the other side.
+                if (kotlin.math.abs(moved) > .001f) sim.slosh(moved * .12f) { x -> (x - .5f) * 2f }
+            }
+            last = at
+        }
+    }
+}
+
+/** Draws [sim]'s water at the bottom of the card, with a brighter line along its surface. */
+internal fun Modifier.drawWater(sim: WaveSurface, color: Color): Modifier = drawBehind {
+    sim.frame.intValue
+    val path = androidx.compose.ui.graphics.Path()
+    val h = size.height
+    path.moveTo(0f, h)
+    sim.outline(path, size.width) { a, level -> androidx.compose.ui.geometry.Offset(a, h - level * h) }
+    path.lineTo(size.width, h); path.close()
+    val top = h * (1f - (sim.h.maxOrNull() ?: 0f))
+    drawPath(path, Brush.verticalGradient(listOf(color.copy(alpha = color.alpha * .3f), color.copy(alpha = color.alpha * .14f)), top, h))
+    val line = androidx.compose.ui.graphics.Path()
+    line.moveTo(0f, h - sim.h[0] * h)
+    sim.outline(line, size.width) { a, level -> androidx.compose.ui.geometry.Offset(a, h - level * h) }
+    drawPath(line, color.copy(alpha = color.alpha * .55f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+}
+
+/**
+ * A shape that morphs, Material 3 Expressive style, from what it was to [target] whenever [target] changes: a
+ * circle flowing into a cookie, a cookie into a pill. [spin] turns it as it morphs.
+ */
+@Composable
+internal fun Modifier.morphingShape(target: androidx.graphics.shapes.RoundedPolygon, spin: Float = 0f): Modifier {
+    val motion = LocalMotion.current
+    val from = remember { arrayOf(target, target) }
+    val t = remember { androidx.compose.animation.core.Animatable(1f) }
+    androidx.compose.runtime.LaunchedEffect(target) {
+        if (target !== from[1]) { from[0] = from[1]; from[1] = target; t.snapTo(0f); t.animateTo(1f, motion.spatial()) }
+    }
+    val morph = remember(from[0], from[1]) { androidx.graphics.shapes.Morph(from[0].normalized(), from[1].normalized()) }
+    return graphicsLayer {
+        val p = t.value
+        shape = MorphShape(morph, p.coerceIn(0f, 1f))
+        clip = true
+        rotationZ = spin * (1f - p.coerceIn(0f, 1f))
+    }
 }

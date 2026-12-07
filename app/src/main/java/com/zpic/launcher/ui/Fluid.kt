@@ -45,44 +45,6 @@ import kotlin.math.sin
  * drawn (paths and gradients in draw blocks), never laid out, so it moves every frame without recomposing anything.
  */
 
-// ---------------------------------------------------------------- One clock for everything that flows
-
-/**
- * Seconds, rising slowly, for everything on home that flows on its own (widget backgrounds). One clock for all of
- * them: twenty widgets share one coroutine instead of running twenty. Null when nothing should flow.
- */
-internal val LocalFlow = staticCompositionLocalOf<State<Float>?> { null }
-
-/** Seconds the backgrounds flow after home comes back or is touched. */
-private const val FLOW_FOR = 10f
-
-/**
- * Provides [LocalFlow]: thirty updates a second, which is smooth for something drifting this slowly and half the
- * cost of every frame. It flows for [FLOW_FOR] after each [poke] (home coming back, a touch on it), then eases to a
- * stop: measured, a home left on screen otherwise drew 28 frames a second for as long as it sat there.
- */
-@Composable
-fun FlowClock(running: Boolean, poke: Int = 0, content: @Composable () -> Unit) {
-    val t = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(running, poke) {
-        if (!running) return@LaunchedEffect
-        val begun = System.nanoTime()
-        var last = begun
-        while (true) {
-            delay(33)
-            val now = System.nanoTime()
-            val age = (now - begun) / 1e9f
-            // Full speed, then slowing over the last two seconds, then still: no frames at all.
-            val speed = (1f - (age - (FLOW_FOR - 2f)) / 2f).coerceIn(0f, 1f)
-            if (speed <= 0f) break
-            t.floatValue += (now - last) / 1e9f * speed
-            last = now
-        }
-    }
-    // Always the same clock: pausing it just stops it advancing, so the blobs rest where they are rather than jump.
-    CompositionLocalProvider(LocalFlow provides t, content = content)
-}
-
 // ---------------------------------------------------------------- Metaballs
 
 private fun polar(c: Offset, angle: Float, r: Float) = Offset(c.x + cos(angle) * r, c.y + sin(angle) * r)
@@ -135,29 +97,6 @@ fun DrawScope.drawGoo(c1: Offset, r1: Float, c2: Offset, r2: Float, color: Color
     metaball(c1, r1, c2, r2, maxDistance)?.let { drawPath(it, color) }
 }
 
-// ---------------------------------------------------------------- Liquid backgrounds
-
-/**
- * Three soft blobs of the theme's colours drifting through a card on slow, never-repeating paths, like light through
- * a lava lamp. Static (but still placed) when nothing should flow.
- */
-fun DrawScope.drawLiquid(colors: List<Color>, t: Float, seed: Int) {
-    if (colors.isEmpty()) return
-    val w = size.width; val h = size.height
-    val r = maxOf(w, h) * .75f
-    colors.forEachIndexed { i, c ->
-        val s = seed * .37f + i * 2.1f
-        // Each blob on its own slow Lissajous path.
-        val x = w * (.5f + .42f * sin(t * (.11f + i * .03f) + s))
-        val y = h * (.5f + .42f * cos(t * (.09f + i * .025f) + s * 1.3f))
-        drawCircle(Brush.radialGradient(listOf(c, c.copy(alpha = 0f)), Offset(x, y), r), r, Offset(x, y))
-    }
-}
-
-/** The card's liquid fill, read from the shared flow clock in draw only. */
-internal fun Modifier.liquidFill(colors: List<Color>, flow: State<Float>?, seed: Int): Modifier =
-    drawBehind { drawLiquid(colors, flow?.value ?: 0f, seed) }
-
 // ---------------------------------------------------------------- Shapes that flow
 
 /**
@@ -193,28 +132,22 @@ fun Modifier.dropletIn(radius: Dp = 32.dp): Modifier {
 }
 
 /**
- * The app pages' top edge while being pulled: it leads under the finger and lags at the sides, like liquid drawn up
- * from one point. [bulge] is how much, 0 to 1; [at] where the finger is, 0 (left) to 1 (right).
+ * The water above the app pages' top edge ([top], px): the swell of [wave] drawn in the sheet's [color] at the sheet's
+ * [alpha]. Draws nothing while the water is still.
  */
-class LiquidEdgeShape(private val corner: Float, private val bulge: Float, private val at: Float, private val depth: Float) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val w = size.width; val h = size.height
-        val sag = depth * bulge
-        if (abs(sag) < .5f) return Outline.Rounded(RoundRect(Rect(Offset.Zero, size), topLeft = CornerRadius(corner), topRight = CornerRadius(corner)))
-        val x = w * at.coerceIn(.15f, .85f)
-        // Pulled, the sides lag below the point under the finger; wobbling past flat, the middle dips instead.
-        val side = sag.coerceAtLeast(0f); val peak = (-sag).coerceAtLeast(0f)
-        return Outline.Generic(Path().apply {
-            moveTo(0f, h)
-            lineTo(0f, side + corner)
-            quadraticTo(0f, side, corner, side)
-            // Up to the finger and back down, in two smooth curves.
-            cubicTo(x - w * .25f, side, x - w * .18f, peak, x, peak)
-            cubicTo(x + w * .18f, peak, x + w * .25f, side, w - corner, side)
-            quadraticTo(w, side, w, side + corner)
-            lineTo(w, h)
-            close()
-        })
+@Composable
+fun SheetWave(wave: WaveSurface, top: () -> Float, alpha: () -> Float, color: Color) {
+    val path = remember { Path() }
+    Canvas(Modifier.fillMaxSize()) {
+        wave.frame.intValue
+        if (wave.h.max() < .5f && wave.h.min() > -.5f) return@Canvas
+        val y = top()
+        path.reset()
+        // Ends exactly on the sheet's edge: overlapping it by even a pixel showed as a darker line, both being see-through.
+        path.moveTo(0f, y)
+        wave.outline(path, size.width) { a, out -> Offset(a, y - out) }
+        path.lineTo(size.width, y); path.close()
+        drawPath(path, color.copy(alpha = color.alpha * alpha()))
     }
 }
 
@@ -244,4 +177,55 @@ fun LiquidDots(pages: Int, position: () -> Float, color: Color, modifier: Modifi
             drawRect(color, Offset(tail, y - rr * .72f), Size(head - tail, rr * 1.44f))
         }
     }
+}
+
+// ---------------------------------------------------------------- Melting into the screen's edges
+
+/**
+ * Joins [card] (rounded by [radius]) to each screen edge within [reach] of it by a neck of [color]: wide and flush
+ * where the card is close, a thin stretched bridge as it moves off, and gone past [reach], like a drop of paint
+ * clinging to a glass's rim. The neck's curves leave the wall and meet the card's side tangent to both, so the card
+ * and the screen's edge read as one surface.
+ */
+fun DrawScope.meltToEdges(card: Rect, radius: Float, color: Color, reach: Float) {
+    if (reach <= 0f) return
+    val w = size.width; val h = size.height
+    // Left and right walls: the card's side runs top to bottom.
+    neck(card.left, card.top, card.bottom, radius, reach, color) { gap, along -> Offset(card.left - gap, along) }
+    neck(w - card.right, card.top, card.bottom, radius, reach, color) { gap, along -> Offset(card.right + gap, along) }
+    neck(card.top, card.left, card.right, radius, reach, color) { gap, along -> Offset(along, card.top - gap) }
+    neck(h - card.bottom, card.left, card.right, radius, reach, color) { gap, along -> Offset(along, card.bottom + gap) }
+}
+
+/**
+ * One neck across a [gap] between a wall and a card side running from [a] to [b]. [at] maps (distance out from the
+ * card toward the wall, place along the side) to the screen.
+ */
+private inline fun DrawScope.neck(gap: Float, a: Float, b: Float, radius: Float, reach: Float, color: Color, at: (Float, Float) -> Offset) {
+    if (gap >= reach || b - a <= 0f) return
+    val g = gap.coerceAtLeast(0f)
+    // Within half the reach the card is fused to the edge along its whole side; past that the join thins to a neck and
+    // parts. Measured: a neck narrower than the card, all the way, read as a row of teeth down the screen's edge.
+    val s = ((reach - g) / (reach * .5f)).coerceIn(0f, 1f)
+    val sm = s * s * (3f - 2f * s)
+    // Where it meets the card: the side's straight part, between its rounded corners.
+    val straight = (b - a - radius * 1.6f).coerceAtLeast((b - a) * .2f)
+    val mid = (a + b) / 2f
+    val half = straight / 2f * (.15f + .85f * sm)
+    // Where it meets the wall it widens a little, into the card's own corner and no further, so it never spills into
+    // the gap beside the next card.
+    val flare = minOf(radius * .75f, g * .9f) * (.3f + .7f * sm)
+    val y1 = mid - half; val y2 = mid + half
+    val p = Path()
+    // Starts a hair inside the card, over its hairline edge, so no seam shows where the card and the join meet.
+    val o = -1.5f * density
+    var q = at(o, y1); p.moveTo(q.x, q.y)
+    // The curve leaves the card along its side and lands on the wall along it: tangent to both, a fillet.
+    val c1 = at(0f, y1 - flare * .55f); val c2 = at(g, y1 - flare * .45f); q = at(g, y1 - flare)
+    p.cubicTo(c1.x, c1.y, c2.x, c2.y, q.x, q.y)
+    q = at(g, y2 + flare); p.lineTo(q.x, q.y)
+    val d1 = at(g, y2 + flare * .45f); val d2 = at(0f, y2 + flare * .55f); q = at(o, y2)
+    p.cubicTo(d1.x, d1.y, d2.x, d2.y, q.x, q.y)
+    p.close()
+    drawPath(p, color)
 }

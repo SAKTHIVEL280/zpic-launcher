@@ -184,7 +184,8 @@ fun WidgetStyleSheet(cell: HomeCell, box: DpSize, s: Settings, ink: Color, onDis
                         Box(
                             Modifier.size(30.dp, 22.dp).clip(tile)
                                 .background(if (l == WidgetLook.Clear) Color.Transparent else sample.surface)
-                                .then(if (sample.liquid.isNotEmpty()) Modifier.background(Brush.linearGradient(sample.liquid)) else Modifier)
+                                // The Fluid look's water, as a band along the swatch's bottom.
+                                .then(if (sample.water != null) Modifier.background(Brush.verticalGradient(.55f to Color.Transparent, .56f to sample.water.copy(alpha = .32f))) else Modifier)
                                 .border(1.dp, scheme.outline.copy(alpha = if (l == WidgetLook.Clear) .8f else .35f), tile),
                             Alignment.BottomStart,
                         ) { Box(Modifier.padding(start = 5.dp, bottom = 5.dp).size(12.dp, 3.dp).clip(CircleShape).background(sample.accent)) }
@@ -202,6 +203,8 @@ fun WidgetStyleSheet(cell: HomeCell, box: DpSize, s: Settings, ink: Color, onDis
             Spacer(Modifier.height(18.dp))
             if (draft.currentLook() != WidgetLook.Clear) LabeledSlider("Background strength", draft.bgAlpha(), .1f..1f, { "${(it * 100).roundToInt()}%" },
                 onLive = { draft = draft.withOpt("alpha", "%.2f".format(java.util.Locale.ROOT, it)) }) { save(draft.withOpt("alpha", if (it > .99f) null else "%.2f".format(java.util.Locale.ROOT, it))) }
+            if (draft.currentLook() == WidgetLook.Fluid) LabeledSlider("Water level", draft.waterLevel(), .1f..9f / 10f, { "${(it * 100).roundToInt()}%" },
+                onLive = { draft = draft.withOpt("water", "%.2f".format(java.util.Locale.ROOT, it)) }) { save(draft.withOpt("water", "%.2f".format(java.util.Locale.ROOT, it))) }
             LabeledSlider("Text size", draft.textScale(), .75f..1.4f, { "${(it * 100).roundToInt()}%" },
                 onLive = { draft = draft.withOpt("scale", "%.2f".format(java.util.Locale.ROOT, it)) }) { save(draft.withOpt("scale", if (kotlin.math.abs(it - 1f) < .02f) null else "%.2f".format(java.util.Locale.ROOT, it))) }
             SectionTitle("Corners")
@@ -267,6 +270,13 @@ private fun KindOptions(cell: HomeCell, s: Settings, save: (HomeCell) -> Unit, o
             SectionTitle("Searches with")
             Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SearchEngine.entries.forEach { e -> Option(e.label, cell.searchEngine() == e) { save(cell.withOpt("engine", e.name.takeIf { it != "Zpic" })) } }
+            }
+            if (remember { hasLens(context) }) Row(Modifier.fillMaxWidth().clickable { save(cell.withOpt("lens", if (cell.opts["lens"] == "0") null else "0")) }.padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Google Lens button", style = MaterialTheme.typography.bodyLarge)
+                    Text("Search with your camera, beside voice search", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(cell.opts["lens"] != "0", null)
             }
         }
         HomeKind.Agenda -> {

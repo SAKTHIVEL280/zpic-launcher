@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Calculate
+import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Event
@@ -146,6 +147,24 @@ internal fun runSearch(context: Context, engine: SearchEngine, openZpic: () -> U
     }
 }
 
+/** Whether Google Lens can be opened here: the Google app, which carries it, is installed. */
+internal fun hasLens(context: Context): Boolean = context.packageManager.getLaunchIntentForPackage(GOOGLE) != null ||
+    context.packageManager.getLaunchIntentForPackage("com.google.ar.lens") != null
+
+/**
+ * Opens Google Lens. Google publishes no stable way in, so each known entry is tried in turn: the Google app's
+ * exported Lens screen (what other launchers' Google search bars use), the standalone Lens app, then its deep links.
+ */
+internal fun openLens(context: Context) {
+    val tries = listOf(
+        Intent().setComponent(android.content.ComponentName(GOOGLE, "com.google.android.apps.search.lens.LensExportedActivity")).putExtra("LensHomescreenShortcut", true),
+        Intent.makeMainActivity(android.content.ComponentName("com.google.ar.lens", "com.google.vr.apps.ornament.app.lens.LensLauncherActivity")),
+        Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google://lens")).setPackage(GOOGLE),
+        Intent(Intent.ACTION_VIEW, android.net.Uri.parse("googleapp://lens")).setPackage(GOOGLE),
+    )
+    if (tries.none { SystemActions.start(context, it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) SystemActions.toast(context, "Google Lens isn't available on this phone")
+}
+
 internal fun voiceSearch(context: Context) {
     if (!SystemActions.start(context, Intent(RecognizerIntent.ACTION_WEB_SEARCH).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)))
         SystemActions.start(context, Intent(Intent.ACTION_VOICE_COMMAND).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -158,12 +177,16 @@ fun SearchWidget(cell: HomeCell, ink: Color) {
     val openZpic = LocalOpenSearch.current
     val engine = cell.searchEngine()
     val go = { runSearch(context, engine, openZpic) }
+    val lens = remember { hasLens(context) } && cell.opts["lens"] != "0"
     // The hint flows through what search can do, while widgets may move; otherwise it stays on the first.
     val hints = remember(engine) {
         if (engine == SearchEngine.Zpic) listOf("Search apps", "Search the web", "Try 12 × 8", "Find a setting") else listOf("Search the web", "Ask anything", "Find a place")
     }
     val ambient = LocalWidgetAmbient.current
-    val hint by produceState(0, ambient, hints) { if (ambient) while (true) { delay(3600); value = (value + 1) % hints.size } }
+    // Shown in turn for a while after home comes into view, then back on the first, at rest: a hint turning over for as
+    // long as home was on screen kept it drawing frames.
+    val onScreen = rememberOnScreen()
+    val hint by produceState(0, ambient, hints, onScreen) { value = 0; if (ambient && onScreen) repeat(hints.size) { delay(3600); value = (value + 1) % hints.size } }
     // A narrow bar can't fit the longer hints, which were cut to "Try …": it rotates short ones.
     val short = remember(engine) { if (engine == SearchEngine.Zpic) listOf("Search", "Apps", "Web", "Settings") else listOf("Search", "Ask", "Places") }
     WidgetFrame(cell, colors, onClick = go, padding = .14f, maxPadding = 14.dp) { ws ->
@@ -189,6 +212,14 @@ fun SearchWidget(cell: HomeCell, ink: Color) {
                     Icons.Outlined.Mic, "Voice search", Modifier.size(big.value.dp * 2f).clip(CircleShape).background(colors.soft).widgetTap { voiceSearch(context) }.padding(big.value.dp * .45f),
                     tint = colors.content,
                 )
+                // Google Lens beside the microphone, where the Google app can open it.
+                if (lens && cell.searchStyle() != SearchStyle.Minimal && ws.width > 150.dp) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        Icons.Outlined.CenterFocusStrong, "Search with Google Lens", Modifier.size(big.value.dp * 2f).clip(CircleShape).background(colors.soft).widgetTap { openLens(context) }.padding(big.value.dp * .45f),
+                        tint = colors.content,
+                    )
+                }
             }
         }
         if (tall) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
@@ -394,18 +425,12 @@ fun TimerWidget(cell: HomeCell, ink: Color) {
     WidgetFrame(cell, colors, onClick = { if (done) reset() else if (running) pause() else start() }) { ws ->
         val text = if (done) "Done" else clockText(shownSecs * 1000)
         val ring: @Composable (Modifier) -> Unit = { m ->
-            Box(m, Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val w = size.minDimension * .085f
-                    val inset = w / 2f + 1f
-                    val side = size.minDimension; val tl = Offset((size.width - side) / 2f + inset, (size.height - side) / 2f + inset); val sz = Size(side - inset * 2, side - inset * 2)
-                    drawArc(colors.track, 0f, 360f, false, tl, sz, style = Stroke(w))
-                    // Read here, per frame: the ring drains smoothly, the digits change once a second.
-                    val l = when { end != null -> end - now.longValue; rem != null -> rem; else -> dur }
-                    val frac = (l.toFloat() / dur).coerceIn(0f, 1f)
-                    drawArc(ringColor, -90f, 360f * frac, false, tl, sz, style = Stroke(w, cap = StrokeCap.Round))
-                    pulse?.let { p -> drawCircle(ringColor.copy(alpha = (1f - p.value) * .4f), size.minDimension / 2f * (.7f + .3f * p.value), style = Stroke(w * .6f)) }
-                }
+            androidx.compose.foundation.layout.BoxWithConstraints(m, Alignment.Center) {
+                // Material 3 Expressive's wavy ring: it waves while the timer runs and lies smooth while it waits. The
+                // time is read in its draw, so it drains smoothly while the digits change once a second.
+                WavyRing({ val l = when { end != null -> end - now.longValue; rem != null -> rem; else -> dur }; (l.toFloat() / dur).coerceIn(0f, 1f) },
+                    ringColor, colors.track, active = running && !done, side = min(maxWidth, maxHeight))
+                pulse?.let { p -> Canvas(Modifier.fillMaxSize()) { drawCircle(ringColor.copy(alpha = (1f - p.value) * .4f), size.minDimension / 2f * (.7f + .3f * p.value), style = Stroke(size.minDimension * .05f)) } }
                 AnimatedContent(text, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "t") { t ->
                     Text(t, color = colors.content, fontSize = (ws.min.value * .2f / (if (t.length > 5) 1.3f else 1f)).coerceIn(11f, 54f).sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Default, letterSpacing = (-.5).sp, maxLines = 1)
                 }
@@ -474,16 +499,9 @@ private fun StopwatchWidget(cell: HomeCell, ink: Color) {
     WidgetFrame(cell, colors, onClick = toggle) { ws ->
         val text = clockText(tenths * 100, tenths = true)
         val sweep: @Composable (Modifier) -> Unit = { m ->
-            Box(m, Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val w = size.minDimension * .07f; val inset = w / 2f + 1f
-                    val side = size.minDimension; val tl = Offset((size.width - side) / 2f + inset, (size.height - side) / 2f + inset); val sz = Size(side - inset * 2, side - inset * 2)
-                    drawArc(colors.track, 0f, 360f, false, tl, sz, style = Stroke(w))
-                    // One lap of the ring a minute, with a comet's tail.
-                    val e = acc + (startAt?.let { now.longValue - it } ?: 0L)
-                    val a = (e % 60_000L) / 60_000f * 360f
-                    drawArc(Brush.sweepGradient(listOf(colors.accent.copy(alpha = 0f), colors.accent), center), a - 90f - 80f, 80f, false, tl, sz, style = Stroke(w, cap = StrokeCap.Round))
-                }
+            androidx.compose.foundation.layout.BoxWithConstraints(m, Alignment.Center) {
+                // One lap of the wavy ring a minute, waving while it runs.
+                WavyRing({ ((acc + (startAt?.let { now.longValue - it } ?: 0L)) % 60_000L) / 60_000f }, colors.accent, colors.track, active = running, side = min(maxWidth, maxHeight))
                 Text(text, color = colors.content, fontSize = (ws.min.value * .17f).coerceIn(10f, 46f).sp, fontWeight = FontWeight.Medium, maxLines = 1)
             }
         }
@@ -687,13 +705,9 @@ fun CountdownWidget(cell: HomeCell, ink: Color) {
         val progress = (1f - left / total).coerceIn(0f, 1f)
         val shownN = (number * FastOutSlowInEasing.transform(intro().coerceIn(0f, 1f))).toInt()
         val ring: @Composable (Modifier) -> Unit = { m ->
-            Box(m, Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val w = size.minDimension * .08f; val inset = w / 2f + 1f
-                    val side = size.minDimension; val tl = Offset((size.width - side) / 2f + inset, (size.height - side) / 2f + inset); val sz = Size(side - inset * 2, side - inset * 2)
-                    drawArc(colors.track, 0f, 360f, false, tl, sz, style = Stroke(w))
-                    drawArc(colors.accent, -90f, 360f * progress * FastOutSlowInEasing.transform(intro().coerceIn(0f, 1f)), false, tl, sz, style = Stroke(w, cap = StrokeCap.Round))
-                }
+            androidx.compose.foundation.layout.BoxWithConstraints(m, Alignment.Center) {
+                // A still wave: the days ahead, drawn the Expressive way, filling as the day comes closer.
+                WavyRing({ progress * FastOutSlowInEasing.transform(intro().coerceIn(0f, 1f)) }, colors.accent, colors.track, active = true, still = true, side = min(maxWidth, maxHeight))
                 Text(if (left == 0) "🎉" else "$shownN", color = colors.content, fontSize = (ws.min.value * .26f).coerceIn(12f, 60f).sp, fontWeight = FontWeight.Light, letterSpacing = (-1).sp, maxLines = 1)
             }
         }
@@ -779,10 +793,10 @@ fun ActionsWidget(cell: HomeCell, ink: Color) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     line.forEach { a ->
                         val lit = a == QuickAction.Torch && torchOn
-                        val corner = animateFloatAsState(if (lit) .3f else .5f, motion.spatial(), label = "lit")
                         val fill by animateColorAsState(if (lit) colors.accent else colors.soft, motion.effects(), label = "fill")
+                        // Switched on, a button morphs from a circle into a cookie, as Material 3 Expressive's toggles do.
                         Box(
-                            Modifier.size(button).graphicsLayer { shape = RoundedCornerShape(percent = (corner.value * 100).toInt()); clip = true }
+                            Modifier.size(button).morphingShape(if (lit) androidx.compose.material3.MaterialShapes.Cookie9Sided else androidx.compose.material3.MaterialShapes.Circle, spin = 60f)
                                 .background(fill).widgetTap { run(context, a, toggleTorch) },
                             Alignment.Center,
                         ) {

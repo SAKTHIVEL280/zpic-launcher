@@ -934,7 +934,10 @@ private fun MotionGroups(s: Settings, up: Up) {
         }
     }
     if (!reduced) Group("Effects") {
-        Toggle("Liquid motion", "Swipes pull a drop from the edge, the app pages' edge flows, widgets drift and wobble like jelly", s.motionFluid) { v -> up { it.copy(motionFluid = v) } }
+        Toggle("Liquid motion", "The screen's edge swells like water as you swipe, the app pages rise on a wave, widgets wobble like jelly", s.motionFluid) { v -> up { it.copy(motionFluid = v) } }
+        if (s.motionFluid) Toggle("Water tilts with the phone", "Water in Fluid widgets and the liquid battery stays level as you tilt. Uses the motion sensor only while home is on screen", s.liquidTilt) { v -> up { it.copy(liquidTilt = v) } }
+        Toggle("Melt into screen edges", "Widgets and the notification shelf near an edge flow into it, as if part of the screen", s.edgeMelt) { v -> up { it.copy(edgeMelt = v) } }
+        if (s.edgeMelt) Range("Melt distance", s.edgeMeltReach.toFloat(), 8f..96f, format = { "${it.roundToInt()} dp" }) { v -> up { it.copy(edgeMeltReach = v.roundToInt()) } }
         Toggle("Living widgets", "Records turn, rings fill, a charging wave rolls, backgrounds flow. Only while home is on screen", s.motionWidgets) { v -> up { it.copy(motionWidgets = v) } }
         Toggle("Settle in on return", "Home's widgets and clock arrive each time you come home", s.motionEntrance) { v -> up { it.copy(motionEntrance = v) } }
         Toggle("Home moves with apps", "Home eases back as an app opens and settles in when you return", s.motionReturn) { v -> up { it.copy(motionReturn = v) } }
@@ -1664,6 +1667,7 @@ private fun NotificationsPage(s: Settings, up: Up) {
         if (shelf) {
             Choice("Tapping an app", ShelfTap.entries, s.shelfTap, { when (it) { ShelfTap.Peek -> "Notifications"; ShelfTap.Open -> "Open app" } }, onPick = { v -> up { it.copy(shelfTap = v) } })
             Choice("Order", listOf(true, false), s.shelfNewestFirst, { if (it) "Newest first" else "Oldest first" }, onPick = { v -> up { it.copy(shelfNewestFirst = v) } })
+            Choice("Layout", com.zpic.launcher.data.ShelfLayout.entries, s.shelfLayout, { it.title }, hint = "Size the shelf to as little as half a row on home", onPick = { v -> up { it.copy(shelfLayout = v) } })
             Choice("Alignment", HomeAlign.entries, s.shelfAlign, {
                 when (it) { HomeAlign.Start -> "Start"; HomeAlign.Center -> "Middle"; HomeAlign.End -> "End" }
             }, hint = "Top to bottom on a tall shelf, left to right on a wide one", onPick = { v -> up { it.copy(shelfAlign = v) } })

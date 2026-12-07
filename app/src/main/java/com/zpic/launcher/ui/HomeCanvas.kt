@@ -425,13 +425,14 @@ internal fun CountBadge(count: Int, modifier: Modifier = Modifier) {
 
 /** Apps with something waiting, in one quiet pill. A wide cell lays them out in a row. */
 @Composable
-private fun NotificationShelf(waiting: List<Pair<AppEntry, WaitingApp>>, s: Settings, colors: IconColors, horizontal: Boolean, onLaunch: Launch, fill: Int? = null) {
+private fun NotificationShelf(waiting: List<Pair<AppEntry, WaitingApp>>, s: Settings, colors: IconColors, horizontal: Boolean, onLaunch: Launch, fill: Int? = null, filled: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     val editing = LocalHomeEditing.current
     val peek = LocalShelfPeek.current
     if (waiting.isEmpty() && !editing) return
     val ordered = if (s.shelfNewestFirst) waiting else waiting.reversed()
-    val pill = Modifier.clip(RoundedCornerShape(28.dp)).background(fill?.let { Color(it) } ?: scheme.surfaceContainerHigh.copy(alpha = .86f)).padding(8.dp)
+    // Inside a filled cell the cell is the pill; on its own the shelf draws its own.
+    val pill = if (filled) Modifier.padding(8.dp) else Modifier.clip(RoundedCornerShape(28.dp)).background(fill?.let { Color(it) } ?: scheme.surfaceContainerHigh.copy(alpha = .86f)).padding(8.dp)
     val content: @Composable () -> Unit = {
         if (waiting.isEmpty()) Text("Shelf", color = scheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(6.dp))
         ordered.take(if (horizontal) 6 else 5).forEach { (app, w) ->
@@ -561,9 +562,20 @@ private fun CellContent(
         HomeKind.Folder -> FolderTile(cell, apps, s, ink, colors, icon) { onFolder(cell) }
         HomeKind.Shelf -> {
             // A wide cell gets a row; the alignment runs along whichever way the shelf grows.
-            val horizontal = box.width > box.height
+            val horizontal = when (s.shelfLayout) {
+                com.zpic.launcher.data.ShelfLayout.Row -> true
+                com.zpic.launcher.data.ShelfLayout.Column -> false
+                com.zpic.launcher.data.ShelfLayout.Auto -> box.width > box.height
+            }
             val along = alignOf(s.shelfAlign)
-            FitBox(maxScale = 2f, alignX = if (horizontal) along else .5f, alignY = if (horizontal) .5f else along) { NotificationShelf(waiting, s, colors, horizontal, onLaunch, cell.bg) }
+            // The pill fills the whole cell, however thin a strip it's sized to, with the icons fitted inside: a one-row
+            // shelf across a narrow home is a slim bar, not a big bubble.
+            if (waiting.isNotEmpty() || editing) BoxWithConstraints(
+                Modifier.fillMaxSize().clip(RoundedCornerShape(minOf(28.dp, minOf(box.width, box.height) / 2)))
+                    .background(cell.bg?.let { Color(it) } ?: MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .86f)),
+            ) {
+                FitBox(Modifier.fillMaxSize(), maxScale = 1.6f, alignX = if (horizontal) along else .5f, alignY = if (horizontal) .5f else along) { NotificationShelf(waiting, s, colors, horizontal, onLaunch, cell.bg, filled = true) }
+            }
         }
     }
 }
@@ -575,7 +587,8 @@ private fun CellContent(
  */
 internal fun builtInMinimum(cell: HomeCell, cols: Int, rows: Int): Pair<Int, Int> {
     val ax = appSpanX(cols); val ay = appSpanY(rows)
-    if (cell.kind.isBuiltInWidget) return 1 to 1
+    // The shelf, too: a one-row strip of it is exactly what a five-column home wants.
+    if (cell.kind.isBuiltInWidget || cell.kind == HomeKind.Shelf) return 1 to 1
     val (w, h) = when (cell.kind) {
         HomeKind.Clock, HomeKind.Pins -> 2 to 1
         // One line of text is enough for an intention, so its height is a single fine row.
@@ -837,8 +850,8 @@ private fun PageCanvas(
                     ),
             ) {
                 // Text-like items get a little inset, so they never touch the page edge or sit under the resize handles.
-                val inset = cell.kind in setOf(HomeKind.Clock, HomeKind.Pins, HomeKind.Intention, HomeKind.Shelf)
-                val pad = if (inset) DpSize(10.dp, 6.dp) else if (cell.kind.isBuiltInWidget) DpSize(4.dp, 4.dp) else DpSize(0.dp, 0.dp)
+                val inset = cell.kind in setOf(HomeKind.Clock, HomeKind.Pins, HomeKind.Intention)
+                val pad = if (inset) DpSize(10.dp, 6.dp) else if (cell.kind.isBuiltInWidget || cell.kind == HomeKind.Shelf) DpSize(4.dp, 4.dp) else DpSize(0.dp, 0.dp)
                 // Text sitting straight on the wallpaper takes its colour from the wallpaper right behind it, and a
                 // soft shade when even the better colour isn't readable enough there (busy or mid-tone areas).
                 // Items with nothing to show yet (no pinned apps, no intention) get no shade either.
@@ -1281,25 +1294,50 @@ fun HomePages(
     val widgetUpdate = remember(arrangement) { { id: String, f: (HomeCell) -> HomeCell -> arrangement.change(id, f) } }
     val noteEditor = remember { { c: HomeCell -> noting = c } }
     val countdownEditor = remember { { c: HomeCell -> counting = c } }
-    // Widgets flow on their own only while home is on screen, motion allows it and nothing is being arranged.
-    val flows = motion.fluid && motion.ambient && rememberOnScreen() && !editor.editing
-    // Home coming back, or a touch on it, sets the backgrounds flowing again for a while.
-    var pokes by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    LaunchedEffect(resumeTick) { pokes++ }
-    FlowClock(flows, pokes) {
+    // The accelerometer runs only while home is on screen and something on it holds water that should lean with it.
+    val holdsWater = remember(items) { items.any { it.kind.isBuiltInWidget && (it.currentLook() == WidgetLook.Fluid || (it.kind == HomeKind.Battery && it.batteryStyle() == BatteryStyle.Liquid)) } }
+    val tilts = s.liquidTilt && motion.fluid && motion.ambient && holdsWater && rememberOnScreen() && !editor.editing
+    // Where the pages are, page and fraction, for water to slosh with as they turn.
+    val pagePosition = remember(pager) { androidx.compose.runtime.derivedStateOf { pager.currentPage + pager.currentPageOffsetFraction } }
+    TiltProvider(tilts) {
     CompositionLocalProvider(
         LocalHomeEditing provides editor.editing, LocalInkAt provides inkAt, LocalShelfPeek provides peek,
         LocalWidgetUpdate provides widgetUpdate, LocalNoteEditor provides noteEditor, LocalCountdownEditor provides countdownEditor,
+        LocalPageFling provides pagePosition,
     ) {
-        Box(modifier.fillMaxSize().onGloballyPositioned { outer = it }.pointerInput(Unit) {
-            // Sees each touch without taking it, only to wake the flowing backgrounds.
-            awaitPointerEventScope {
-                while (true) {
-                    val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                    if (e.type == androidx.compose.ui.input.pointer.PointerEventType.Press) pokes++
+        Box(modifier.fillMaxSize().onGloballyPositioned { outer = it }) {
+        // Zpic's widgets and the shelf near the screen's edges melt into them, joined by a neck of their own colour that
+        // thins and parts as they move away, as when a page is swiped. Hidden while arranging, where the page shrinks.
+        if (s.edgeMelt && editor.editing.not()) {
+            val melt = with(LocalDensity.current) { s.edgeMeltReach.dp.toPx() }
+            val pad4 = with(LocalDensity.current) { 4.dp.toPx() }
+            val shelfFill = scheme.surfaceContainerHigh.copy(alpha = .86f)
+            val paints = remember(items, scheme, ink, shown.isEmpty()) {
+                items.mapNotNull { c ->
+                    val color = when {
+                        // An empty shelf draws nothing, so it has nothing to melt.
+                        c.kind == HomeKind.Shelf -> if (shown.isEmpty()) null else c.bg?.let { Color(it) } ?: shelfFill
+                        c.kind.isBuiltInWidget -> widgetColors(c, ink, scheme, WidgetPaint(c.tint?.let { Color(it) }, c.bg?.let { Color(it) }, c.radius?.dp)).surface
+                        else -> null
+                    }?.takeIf { it.alpha > .05f } ?: return@mapNotNull null
+                    c to color
                 }
             }
-        }) {
+            val density = LocalDensity.current
+            if (paints.isNotEmpty()) Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - zoomT.value }) {
+                if (frame.width <= 0f) return@Canvas
+                val cw = frame.width / s.homeColumns; val ch = frame.height / s.homeRows
+                val at = pager.currentPage + pager.currentPageOffsetFraction
+                for ((c, color) in paints) {
+                    val shift = (c.page - at) * frame.width
+                    if (kotlin.math.abs(shift) >= frame.width) continue
+                    val r = Rect(frame.left + c.col * cw + shift + pad4, frame.top + c.row * ch + pad4, frame.left + (c.col + c.spanX) * cw + shift - pad4, frame.top + (c.row + c.spanY) * ch - pad4)
+                    val radius = if (c.kind == HomeKind.Shelf) minOf(28.dp.toPx(), minOf(r.width, r.height) / 2f)
+                    else with(density) { widgetRadius(r.width.toDp(), r.height.toDp(), WidgetPaint(radius = c.radius?.dp)).toPx() }
+                    meltToEdges(r, radius, color, melt)
+                }
+            }
+        }
         // Everything but the page is dimmed, so the page reads as a card and its edges are obvious.
         val dimState = animateFloatAsState(if (editor.editing) .62f else 0f, motion.settle(), label = "dim")
         // Tapping the dimmed area around the page finishes arranging.
