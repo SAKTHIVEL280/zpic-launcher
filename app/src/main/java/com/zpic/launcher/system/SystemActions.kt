@@ -23,6 +23,19 @@ object SystemActions {
         }
     }
 
+    /** Opens the quick settings tiles straight away, not the notifications first. */
+    @SuppressLint("WrongConstant")
+    fun expandQuickSettings(context: Context) {
+        runCatching {
+            val service = context.getSystemService("statusbar")
+            Class.forName("android.app.StatusBarManager").getMethod("expandSettingsPanel").invoke(service)
+        }.onFailure { expandNotifications(context) }
+    }
+
+    /** These two go through the same service as locking. False when it hasn't been allowed yet. */
+    fun recents(): Boolean = LockService.act(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS)
+    fun screenshot(): Boolean = LockService.act(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
+
     /** Returns false when the accessibility service hasn't been enabled yet. */
     fun lockScreen(): Boolean = LockService.lock()
 

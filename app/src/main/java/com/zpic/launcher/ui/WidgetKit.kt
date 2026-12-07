@@ -56,9 +56,10 @@ val HomeKind.isBuiltInWidget get() = isZpicWidget
 /** A widget's background. Every one but Clear is drawn from the theme's colours. */
 enum class WidgetLook(val label: String) {
     Tonal("Tonal"),
-    /** A tonal card holding water that tilts with the phone, sloshes as pages turn and ripples under the finger. */
-    Fluid("Fluid"),
-    Glass("Glass"), Solid("Solid"), Accent("Accent"), Vivid("Vivid"), Clear("None"),
+    Glass("Glass"), Solid("Solid"), Accent("Accent"), Vivid("Vivid"),
+    /** A deep card rimmed in its accent, lit from within by a soft halo of the same colour. */
+    Glow("Glow"),
+    Clear("None"),
 }
 
 /** Which of the theme's three accent families a widget's highlights take. */
@@ -69,7 +70,8 @@ fun HomeCell.withOpt(key: String, value: String?): HomeCell = copy(opts = if (va
 
 /** The look chosen, or [default]. Two that were replaced, Zpic's fixed indigo and the drifting gradients, read as Tonal. */
 fun HomeCell.lookOf(default: WidgetLook): WidgetLook = when (look) {
-    "Zpic", "Liquid" -> WidgetLook.Tonal
+    // Fluid held water that sloshed about; widgets stay still now, so it's the same tonal card without it.
+    "Zpic", "Liquid", "Fluid" -> WidgetLook.Tonal
     else -> WidgetLook.entries.firstOrNull { it.name == look } ?: default
 }
 
@@ -79,8 +81,6 @@ fun HomeCell.defaultLook(): WidgetLook = when {
     else -> WidgetLook.Tonal
 }
 
-/** How full a Fluid card's water is, 0 to 1. */
-fun HomeCell.waterLevel(): Float = opts["water"]?.toFloatOrNull()?.coerceIn(.1f, .9f) ?: .3f
 
 fun HomeCell.currentLook() = lookOf(defaultLook())
 fun HomeCell.accent(): WidgetAccent = WidgetAccent.entries.firstOrNull { it.name == opts["accent"] } ?: WidgetAccent.Primary
@@ -111,8 +111,8 @@ data class WidgetColors(
     /** Warnings: a low battery, a timer that's done. */
     val alert: Color,
     val glass: Boolean = false,
-    /** For the Fluid look: the water's colour; null for no water. */
-    val water: Color? = null,
+    /** For the Glow look: the halo and rim's colour; null for none. */
+    val glow: Color? = null,
 )
 
 private fun contrast(c: Color) = if (c.luminance() > .45f) Color(0xFF15161A) else Color.White
@@ -127,15 +127,8 @@ fun widgetColors(cell: HomeCell, ink: Color, scheme: ColorScheme, paint: WidgetP
     }
     val dark = scheme.surface.luminance() < .5f
     var c = when (look) {
-        WidgetLook.Fluid -> {
-            val surface = lerp(scheme.surfaceContainerHigh, box, if (dark) .22f else .34f)
-            WidgetColors(
-                surface, scheme.onSurface, scheme.onSurfaceVariant, acc, onAcc, acc.copy(alpha = .18f), lerp(surface, box, .7f),
-                scheme.onSurface.copy(alpha = .06f), scheme.error, water = acc,
-            )
-        }
         WidgetLook.Tonal -> {
-            val surface = lerp(scheme.surfaceContainerHigh, box, if (dark) .28f else .42f)
+            val surface = tonalSurface(scheme, box)
             WidgetColors(surface, scheme.onSurface, scheme.onSurfaceVariant, acc, onAcc, acc.copy(alpha = .18f), lerp(surface, box, .7f), scheme.onSurface.copy(alpha = .06f), scheme.error)
         }
         // Frosted in the theme's own surface: dark glass in the dark theme, light glass in the light one.
@@ -146,6 +139,11 @@ fun widgetColors(cell: HomeCell, ink: Color, scheme: ColorScheme, paint: WidgetP
         )
         WidgetLook.Solid -> WidgetColors(scheme.surfaceContainer, scheme.onSurface, scheme.onSurfaceVariant, acc, onAcc, scheme.onSurface.copy(alpha = .1f), scheme.surfaceContainerHighest, scheme.outlineVariant.copy(alpha = .4f), scheme.error)
         WidgetLook.Accent -> WidgetColors(box, onBox, onBox.copy(alpha = .72f), acc, onAcc, onBox.copy(alpha = .16f), onBox.copy(alpha = .09f), onBox.copy(alpha = .06f), scheme.error)
+        // Deep, so the rim and halo carry the colour: the theme's darkest surface in the dark, its brightest in the light.
+        WidgetLook.Glow -> {
+            val surface = if (dark) lerp(scheme.surfaceContainerLowest, box, .12f) else lerp(scheme.surfaceBright, box, .1f)
+            WidgetColors(surface, scheme.onSurface, scheme.onSurfaceVariant, acc, onAcc, acc.copy(alpha = .16f), acc.copy(alpha = .1f), Color.Transparent, scheme.error, glow = acc)
+        }
         WidgetLook.Vivid -> WidgetColors(acc, onAcc, onAcc.copy(alpha = .74f), onAcc, acc, onAcc.copy(alpha = .24f), onAcc.copy(alpha = .14f), Color.Transparent, if (dark) scheme.errorContainer else scheme.onError)
         // Straight on the wallpaper, in the colour picked to read on it.
         WidgetLook.Clear -> WidgetColors(Color.Transparent, ink, ink.copy(alpha = .72f), ink, contrast(ink), ink.copy(alpha = .22f), ink.copy(alpha = .12f), Color.Transparent, scheme.error)
@@ -157,22 +155,64 @@ fun widgetColors(cell: HomeCell, ink: Color, scheme: ColorScheme, paint: WidgetP
     }
     paint.tint?.let { t -> c = c.copy(content = t, muted = t.copy(alpha = .72f)) }
     val a = cell.bgAlpha()
-    if (a < 1f) c = c.copy(surface = c.surface.copy(alpha = c.surface.alpha * a), edge = c.edge.copy(alpha = c.edge.alpha * a), water = c.water?.let { it.copy(alpha = it.alpha * a) })
+    if (a < 1f) c = c.copy(surface = c.surface.copy(alpha = c.surface.alpha * a), edge = c.edge.copy(alpha = c.edge.alpha * a), glow = c.glow?.let { it.copy(alpha = it.alpha * a) })
     return c
 }
+
+/**
+ * Material You's tonal card: the theme's raised surface, tinted toward [box] (an accent container). Widgets in the
+ * Tonal look and the notification shelf share it, so they read as one family on home.
+ */
+fun tonalSurface(scheme: ColorScheme, box: Color = scheme.primaryContainer): Color =
+    lerp(scheme.surfaceContainerHigh, box, if (scheme.surface.luminance() < .5f) .28f else .42f)
 
 /** The corners a widget card has at this size: generous, and never so round a small card turns into a blob. */
 fun widgetRadius(w: Dp, h: Dp, paint: WidgetPaint): Dp = paint.radius ?: min(28.dp, min(w, h) * .3f)
 
-fun Modifier.widgetSurface(c: WidgetColors, shape: Shape): Modifier =
+fun Modifier.widgetSurface(c: WidgetColors, shape: Shape, fused: Boolean = false): Modifier =
     if (c.surface.alpha <= 0f) this
+    // Glow: a halo of the accent around the card, and a rim brightest along the top as if lit from above. Fused to an
+    // edge it keeps the halo off that edge's side by keeping it flat: the edge is one surface with the card.
+    else if (c.glow != null) (if (!fused && c.surface.alpha > .95f) shadow(18.dp, shape, clip = false, ambientColor = c.glow, spotColor = c.glow) else this)
+        .clip(shape).background(c.surface)
+        .background(Brush.verticalGradient(0f to c.glow.copy(alpha = c.glow.alpha * .16f), .55f to Color.Transparent))
+        .then(if (!fused) Modifier.border(1.2.dp, Brush.verticalGradient(0f to c.glow.copy(alpha = c.glow.alpha * .85f), 1f to c.glow.copy(alpha = c.glow.alpha * .25f)), shape) else Modifier)
     // Solid cards float a little off the wallpaper on a soft shadow tinted with their accent, like the floating cards
     // of Samsung's Fluid AI concept. Glass and faded cards stay flat: a shadow would show through them as a dark halo.
-    else (if (!c.glass && c.surface.alpha > .95f) shadow(8.dp, shape, clip = false, ambientColor = c.accent.copy(alpha = .3f), spotColor = Color.Black.copy(alpha = .3f)) else this)
+    // A card fused to the screen's edge has neither shadow nor outline: it's part of the edge, not a card on it.
+    else (if (!fused && !c.glass && c.surface.alpha > .95f) shadow(8.dp, shape, clip = false, ambientColor = c.accent.copy(alpha = .3f), spotColor = Color.Black.copy(alpha = .3f)) else this)
         .clip(shape).background(c.surface)
         // Glass catches the light along its top.
         .then(if (c.glass) Modifier.background(Brush.verticalGradient(0f to Color.White.copy(alpha = .1f), .5f to Color.Transparent)) else Modifier)
-        .then(if (c.edge.alpha > 0f) Modifier.border(1.dp, c.edge, shape) else Modifier)
+        .then(if (!fused && c.edge.alpha > 0f) Modifier.border(1.dp, c.edge, shape) else Modifier)
+
+/** Which screen edges this item is fused to (see [meltToEdges]): [FUSED_LEFT], [FUSED_RIGHT], both or neither. */
+internal val LocalFusedSides = staticCompositionLocalOf { 0 }
+internal const val FUSED_LEFT = 1
+internal const val FUSED_RIGHT = 2
+
+/** A card's shape, its outer corners squared on the sides fused to the screen's edges. */
+internal fun fusedShape(radius: Dp, fused: Int, amount: Float = 1f): Shape = if (fused == 0 || amount <= 0f) RoundedCornerShape(radius)
+else {
+    // Part merged (a page turning, arranging starting), the squared corners are part rounded, in step with the join.
+    val sq = radius * (1f - amount.coerceIn(0f, 1f))
+    androidx.compose.foundation.shape.AbsoluteRoundedCornerShape(
+        topLeft = if (fused and FUSED_LEFT != 0) sq else radius, topRight = if (fused and FUSED_RIGHT != 0) sq else radius,
+        bottomRight = if (fused and FUSED_RIGHT != 0) sq else radius, bottomLeft = if (fused and FUSED_LEFT != 0) sq else radius,
+    )
+}
+
+/**
+ * How merged into the screen's edge this item is right now, 0 to 1: 1 while its page rests, falling to 0 as the page
+ * turns away or arranging starts. Read only in draw and layer blocks: it changes every frame of a swipe.
+ */
+internal val LocalFuseAmount = staticCompositionLocalOf<() -> Float> { { 1f } }
+
+/** How merged an item on a page [d] pages from the one showing is: fully at rest, none from a fifth of a page away. */
+internal fun fuseAmount(d: Float): Float {
+    val t = (kotlin.math.abs(d) / .2f).coerceIn(0f, 1f)
+    return 1f - t * t * (3f - 2f * t)
+}
 
 /**
  * The space a widget has, and the layout that suits it. A widget fills whatever it's given: these say which of its
@@ -240,18 +280,16 @@ internal fun WidgetFrame(
     // A long press opens arranging while the finger is still down, which removes the watcher below before it sees the
     // lift: without this the widget stayed sunk until touched again.
     androidx.compose.runtime.LaunchedEffect(enabled) { if (!enabled) pressed = false }
-    // A widget is big: it sinks a third as far as an icon does, which reads the same. With liquid motion it squashes
-    // a little more top to bottom than side to side, and let go it wobbles back like jelly.
+    // A widget is big: it sinks a third as far as an icon does, which reads the same, and comes straight back up:
+    // no wobble, nothing liquid inside a widget.
     val depth = (1f - motion.pressScale) * .4f
-    val press = animateFloatAsState(if (pressed) 1f else 0f, if (pressed || !motion.fluid) motion.fastSpatial() else motion.jelly(), label = "press")
-    // The Fluid look's water, simulated: it settles level, leans with the phone, sloshes as pages turn, ripples under
-    // the finger, and sleeps, drawing nothing, when still.
-    val water = colors.water?.takeIf { LocalWidgetAmbient.current || !enabled }
-    val sim = if (water != null) rememberWaveSurface(n = 22, tension = .24f, spring = .025f, damping = .985f, still = .0004f) else null
-    if (sim != null) WaterDriver(sim, cell.waterLevel())
+    val press = animateFloatAsState(if (pressed) 1f else 0f, motion.settle(), label = "press")
     BoxWithConstraints(modifier.fillMaxSize()) {
         val w = maxWidth; val h = maxHeight
-        val shape = remember(w, h, paint.radius) { RoundedCornerShape(widgetRadius(w, h, paint)) }
+        val fused = LocalFusedSides.current
+        val radius = widgetRadius(w, h, paint)
+        val shape = remember(w, h, paint.radius, fused) { fusedShape(radius, fused) }
+        val amount = LocalFuseAmount.current
         val pad = if (colors.surface.alpha <= 0f) 2.dp else min(maxPadding, min(w, h) * padding)
         val scale = cell.textScale()
         val size = remember(w, h, pad, scale) { WidgetSize(w - pad * 2, h - pad * 2, scale) }
@@ -259,22 +297,18 @@ internal fun WidgetFrame(
             Modifier.fillMaxSize()
                 .graphicsLayer {
                     val v = press.value
-                    if (motion.fluid) { scaleX = 1f - v * depth * .75f; scaleY = 1f - v * depth * 1.25f } else { scaleX = 1f - v * depth; scaleY = 1f - v * depth }
+                    scaleX = 1f - v * depth; scaleY = 1f - v * depth
                 }
-                .widgetSurface(colors, shape)
-                .then(if (sim != null && water != null) Modifier.drawWater(sim, water) else Modifier)
+                // Fused, the corners follow how merged it is, frame by frame, in the layer: nothing recomposes as pages turn.
+                .then(if (fused != 0 && colors.surface.alpha > 0f) Modifier.graphicsLayer { this.shape = fusedShape(radius, fused, amount()); clip = true }.background(colors.surface)
+                else Modifier.widgetSurface(colors, shape, false))
                 .then(if (enabled && motion.press) Modifier.pointerInput(Unit) {
                     // Watches the touch without taking it, so the buttons inside still get their taps.
                     try {
                         awaitPointerEventScope {
                             while (true) {
                                 val e = awaitPointerEvent(PointerEventPass.Initial)
-                                val was = pressed
                                 pressed = e.changes.any { it.pressed }
-                                // A touch dips the water where it lands; lifting lets it spring back up.
-                                if (sim != null && pressed != was) e.changes.firstOrNull()?.let { c ->
-                                    sim.splash(c.position.x / this.size.width.coerceAtLeast(1), if (pressed) -.05f else .03f)
-                                }
                             }
                         }
                     } finally { pressed = false }
@@ -294,50 +328,6 @@ internal fun Modifier.widgetTap(onClick: () -> Unit): Modifier {
 }
 
 /**
- * Keeps a Fluid card's water at [level] (a share of the card's height), leaning with gravity as the phone tilts and
- * thrown about as home's pages are swiped. The water's heights are shares of the card's height, so one simulation
- * suits any card size.
- */
-@Composable
-internal fun WaterDriver(sim: WaveSurface, level: Float) {
-    val tilt = LocalTilt.current
-    val pages = LocalPageFling.current
-    LaunchedEffect(sim, level, tilt) {
-        androidx.compose.runtime.snapshotFlow { tilt?.value ?: 0f }.collect { t ->
-            // Water stays level with the ground: tilting the phone tilts the surface the other way, across the card.
-            sim.aim { i -> level + (i / (sim.n - 1f) - .5f) * t * .7f }
-        }
-    }
-    LaunchedEffect(sim, pages) {
-        var last = Float.NaN
-        androidx.compose.runtime.snapshotFlow { pages?.value ?: 0f }.collect { at ->
-            if (!last.isNaN()) {
-                val moved = (at - last).coerceIn(-.3f, .3f)
-                // The pages move one way, so the water runs up the other side.
-                if (kotlin.math.abs(moved) > .001f) sim.slosh(moved * .12f) { x -> (x - .5f) * 2f }
-            }
-            last = at
-        }
-    }
-}
-
-/** Draws [sim]'s water at the bottom of the card, with a brighter line along its surface. */
-internal fun Modifier.drawWater(sim: WaveSurface, color: Color): Modifier = drawBehind {
-    sim.frame.intValue
-    val path = androidx.compose.ui.graphics.Path()
-    val h = size.height
-    path.moveTo(0f, h)
-    sim.outline(path, size.width) { a, level -> androidx.compose.ui.geometry.Offset(a, h - level * h) }
-    path.lineTo(size.width, h); path.close()
-    val top = h * (1f - (sim.h.maxOrNull() ?: 0f))
-    drawPath(path, Brush.verticalGradient(listOf(color.copy(alpha = color.alpha * .3f), color.copy(alpha = color.alpha * .14f)), top, h))
-    val line = androidx.compose.ui.graphics.Path()
-    line.moveTo(0f, h - sim.h[0] * h)
-    sim.outline(line, size.width) { a, level -> androidx.compose.ui.geometry.Offset(a, h - level * h) }
-    drawPath(line, color.copy(alpha = color.alpha * .55f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
-}
-
-/**
  * A shape that morphs, Material 3 Expressive style, from what it was to [target] whenever [target] changes: a
  * circle flowing into a cookie, a cookie into a pill. [spin] turns it as it morphs.
  */
@@ -347,7 +337,7 @@ internal fun Modifier.morphingShape(target: androidx.graphics.shapes.RoundedPoly
     val from = remember { arrayOf(target, target) }
     val t = remember { androidx.compose.animation.core.Animatable(1f) }
     androidx.compose.runtime.LaunchedEffect(target) {
-        if (target !== from[1]) { from[0] = from[1]; from[1] = target; t.snapTo(0f); t.animateTo(1f, motion.spatial()) }
+        if (target !== from[1]) { from[0] = from[1]; from[1] = target; t.snapTo(0f); t.animateTo(1f, motion.settle()) }
     }
     val morph = remember(from[0], from[1]) { androidx.graphics.shapes.Morph(from[0].normalized(), from[1].normalized()) }
     return graphicsLayer {

@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.ToggleOn
+import androidx.compose.material.icons.outlined.ViewCarousel
+import androidx.compose.material.icons.outlined.Screenshot
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Lock
@@ -77,6 +80,9 @@ fun Gesture.title(app: String? = null): String = when (this) {
     Gesture.Lock -> "Lock screen"
     Gesture.Settings -> "Customize"
     Gesture.App -> app ?: "Open an app"
+    Gesture.QuickSettings -> "Quick settings"
+    Gesture.Recents -> "Recent apps"
+    Gesture.Screenshot -> "Screenshot"
 }
 
 val Gesture.icon: ImageVector get() = when (this) {
@@ -87,6 +93,9 @@ val Gesture.icon: ImageVector get() = when (this) {
     Gesture.Lock -> Icons.Outlined.Lock
     Gesture.Settings -> Icons.Outlined.Tune
     Gesture.App -> Icons.AutoMirrored.Outlined.OpenInNew
+    Gesture.QuickSettings -> Icons.Outlined.ToggleOn
+    Gesture.Recents -> Icons.Outlined.ViewCarousel
+    Gesture.Screenshot -> Icons.Outlined.Screenshot
 }
 
 /**
@@ -145,8 +154,9 @@ class SwipeFeedback {
     private fun rubber(v: Float, limit: Float): Float = v.sign * limit * (1f - 1f / (abs(v) / limit * .6f + 1f))
 
     /** How far home moves sideways with the finger, px. Read in layer blocks. */
-    fun pullX(follows: Boolean = true): Float = if (follows && (dir == 1 || dir == -1)) rubber(travel.floatValue, fire * .5f) else 0f
-    fun pullY(follows: Boolean = true): Float = if (follows && dir == 2) rubber(travel.floatValue, fire * .5f) else 0f
+    // A small give, a quarter of the firing distance at most: home sliding further read as too much.
+    fun pullX(follows: Boolean = true): Float = if (follows && (dir == 1 || dir == -1)) rubber(travel.floatValue, fire * .22f) else 0f
+    fun pullY(follows: Boolean = true): Float = if (follows && dir == 2) rubber(travel.floatValue, fire * .22f) else 0f
 }
 
 /**
@@ -276,19 +286,20 @@ fun GestureDemo(kind: GestureKind, action: Gesture, modifier: Modifier = Modifie
 }
 
 /**
- * The fluid hint: the screen's edge is a water surface. The finger draws a swell of it out from the edge, level with
- * where the swipe started, that grows and widens as the swipe goes on; the moment the swipe would fire it fills with
- * the theme's colour and the action's icon rises in its crest. Let go and the swell falls back, sending small waves
- * along the edge that spread and settle. One surface throughout: nothing separates. Simulated (see [WaveSurface]),
- * and asleep, drawing nothing, while the edge is still.
+ * The fluid hint, kept small: the screen's edge rises a little, level with where the swipe started, around a small
+ * circle carrying the action's icon, the circle and the edge reading as one surface, the way a card's edge flows
+ * around a camera hole. It grows only slightly as the swipe goes on, fills with the theme's colour the moment letting
+ * go would run it, and sinks back into the edge, rippling once, when let go. Simulated ([WaveSurface]), and asleep,
+ * drawing nothing, while the edge is still.
  */
 @Composable
 private fun EdgeWaveHint(swipe: SwipeFeedback, apps: List<AppEntry>, s: Settings) {
     val scheme = MaterialTheme.colorScheme
     val motion = LocalMotion.current
     val density = androidx.compose.ui.platform.LocalDensity.current
-    // Stiff enough to follow the finger closely, loose enough to ripple when let go.
-    val wave = rememberWaveSurface(n = 44, tension = .3f, spring = .07f, damping = .925f)
+    // Fine enough that a narrow swell spans plenty of columns, with tension balanced against the pull: with few columns
+    // and strong tension the water flattened a narrow swell to a sliver.
+    val wave = rememberWaveSurface(n = 120, tension = .12f, spring = .16f, damping = .86f)
     // The last swipe's side and action, kept while its swell settles after the swipe has ended.
     val last = remember { arrayOf<Any?>(0, null) }
     if (swipe.dir != 0) last[0] = swipe.dir
@@ -296,18 +307,19 @@ private fun EdgeWaveHint(swipe: SwipeFeedback, apps: List<AppEntry>, s: Settings
     val dir = last[0] as Int
     val b = last[1] as GestureBinding?
     val armed = swipe.armed
-    val goo by animateColorAsState(if (armed) scheme.primary else scheme.primaryContainer, motion.effects(), label = "goo")
-    val ink by animateColorAsState(if (armed) scheme.onPrimary else scheme.onPrimaryContainer, motion.effects(), label = "gooInk")
+    val fill by animateColorAsState(if (armed) scheme.primary else scheme.secondaryContainer, motion.effects(), label = "fill")
+    val ink by animateColorAsState(if (armed) scheme.onPrimary else scheme.onSecondaryContainer, motion.effects(), label = "ink")
     val icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(b?.action?.icon ?: Icons.Outlined.Block)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = constraints.maxWidth.toFloat(); val hgt = constraints.maxHeight.toFloat()
         val length = if (dir == 2) w else hgt
-        // The finger's pull becomes the swell's target: a bell around where the swipe started, taller and wider as it goes.
         LaunchedEffect(wave, dir) {
             androidx.compose.runtime.snapshotFlow { swipe.progress to swipe.armed }.collect { (p, on) ->
-                val reach = with(density) { (64.dp.toPx() * FastOutSlowInEasing.transform(p.coerceAtMost(1f)) + (if (on) 14.dp.toPx() else 0f) + (p - 1f).coerceAtLeast(0f) * 30.dp.toPx()) }
+                // A fingertip's height at most: subtle is the point.
+                val reach = with(density) { 20.dp.toPx() * FastOutSlowInEasing.transform(p.coerceAtMost(1f)) + (if (on) 6.dp.toPx() else 0f) }
                 val at = (if (dir == 2) swipe.origin.x else swipe.origin.y) / length.coerceAtLeast(1f)
-                val sigma = .07f + .05f * p.coerceAtMost(1.2f)
+                // A narrow swell, about two fingers wide along the edge, whatever the screen's size.
+                val sigma = with(density) { 30.dp.toPx() } / length.coerceAtLeast(1f)
                 wave.aim { i -> val d = (i / (wave.n - 1f) - at) / sigma; if (p <= .001f) 0f else reach * kotlin.math.exp(-d * d) }
             }
         }
@@ -324,38 +336,22 @@ private fun EdgeWaveHint(swipe: SwipeFeedback, apps: List<AppEntry>, s: Settings
             val start = toPoint(0f, 0f); path.moveTo(start.x, start.y)
             wave.outline(path, length, toPoint)
             val end = toPoint(length, 0f); path.lineTo(end.x, end.y); path.close()
-            drawPath(path, goo)
-            // The action's icon rides in the crest once there's room for it.
+            drawPath(path, fill)
+            // The circle sits in the crest, standing a little proud of it, in the same colour: one shape with the edge.
             var peak = 0
             for (i in 1 until wave.n) if (wave.h[i] > wave.h[peak]) peak = i
             val top = wave.h[peak]
-            val k = 22.dp.toPx()
-            val shown = ((top - 30.dp.toPx()) / 22.dp.toPx()).coerceIn(0f, 1f)
-            if (shown > 0f && b != null) {
-                val c = toPoint(peak * length / (wave.n - 1), top - k * .95f)
+            // A fixed, small circle, growing in only over the first part of the swell.
+            val grow = (top / 12.dp.toPx()).coerceIn(0f, 1f)
+            val r = 13.dp.toPx() * (.4f + .6f * grow)
+            if (top > 2.dp.toPx() && b != null) {
+                val c = toPoint(peak * length / (wave.n - 1), top - r * .6f)
+                drawCircle(fill, r, c)
+                val k = r * 1.15f
                 translate(c.x - k / 2, c.y - k / 2) {
-                    with(icon) { draw(Size(k, k), alpha = shown, colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(ink)) }
+                    with(icon) { draw(Size(k, k), alpha = grow, colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(ink)) }
                 }
             }
-        }
-        // Its name, just beyond the crest, while letting go would run it.
-        if (armed && b != null) {
-            val name = b.action.title(apps.firstOrNull { it.key == b.app }?.label(s))
-            Text(
-                name,
-                Modifier.align(if (dir == -1) Alignment.TopEnd else Alignment.TopStart).graphicsLayer {
-                    wave.frame.intValue
-                    var peak = 0
-                    for (i in 1 until wave.n) if (wave.h[i] > wave.h[peak]) peak = i
-                    val along = peak * length / (wave.n - 1); val out = wave.h[peak] + 10.dp.toPx()
-                    when (dir) {
-                        1 -> { translationX = out; translationY = along - size.height / 2 }
-                        -1 -> { translationX = -out; translationY = along - size.height / 2 }
-                        else -> { translationX = (along - size.width / 2).coerceIn(0f, w - size.width); translationY = out }
-                    }
-                }.clip(CircleShape).background(scheme.inverseSurface).padding(horizontal = 12.dp, vertical = 6.dp),
-                color = scheme.inverseOnSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-            )
         }
     }
 }

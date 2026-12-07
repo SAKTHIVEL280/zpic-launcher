@@ -17,6 +17,9 @@ import com.zpic.launcher.ui.builtInMinimum
 import com.zpic.launcher.ui.cityOf
 import com.zpic.launcher.ui.currentLook
 import com.zpic.launcher.ui.filtered
+import com.zpic.launcher.ui.fuseAmount
+import com.zpic.launcher.ui.fusedSidesOf
+import com.zpic.launcher.ui.shelfPill
 import com.zpic.launcher.ui.metaballPoints
 import com.zpic.launcher.ui.widgetColors
 import com.zpic.launcher.ui.withOpt
@@ -68,9 +71,10 @@ class WidgetsAndMotionTest {
         assertEquals(WidgetLook.Tonal, cell(HomeKind.Agenda).currentLook())
     }
 
-    @Test fun fluidCardsCarryWater() {
-        assertNotNull(widgetColors(cell(HomeKind.Note, "Fluid"), Color.White, light).water)
-        assertNull(widgetColors(cell(HomeKind.Note, "Tonal"), Color.White, light).water)
+    @Test fun fluidCardsAreTonalNow() {
+        // Widgets hold no liquid any more: a card saved as Fluid reads as the plain tonal card.
+        assertEquals(WidgetLook.Tonal, cell(HomeKind.Note, "Fluid").currentLook())
+        assertEquals(widgetColors(cell(HomeKind.Note, "Tonal"), Color.White, light), widgetColors(cell(HomeKind.Note, "Fluid"), Color.White, light))
     }
 
     @Test fun theShelfShrinksToHalfASpace() {
@@ -147,5 +151,33 @@ class WidgetsAndMotionTest {
         val m = ZpicMotion(MotionLevel.Reduced, fluid = true, widgets = true)
         assertTrue(!m.fluid && !m.ambient)
         assertEquals(1f, m.pressScale, 0f)
+    }
+
+    @Test fun edgesMergeOnlyWhileThePageRests() {
+        assertEquals(1f, fuseAmount(0f), 0f)
+        assertEquals(0f, fuseAmount(.2f), 0f)
+        assertEquals(0f, fuseAmount(-1f), 0f)
+        // Both ways, the same: swiping back redoes exactly what swiping away undid.
+        assertEquals(fuseAmount(.07f), fuseAmount(-.07f), 0f)
+        assertTrue(fuseAmount(.05f) > fuseAmount(.1f))
+    }
+
+    @Test fun aForcedShelfLayoutNeverCrashes() {
+        // A row forced onto a tall strip, and a column onto a wide one, used to throw while laying out the pill.
+        val tall = shelfPill(100f, 300f, 1, horizontal = true, align = 0f, density = 2.75f)
+        assertTrue(tall.width > 0f && tall.width <= 100f)
+        val wide = shelfPill(300f, 100f, 2, horizontal = false, align = 1f, density = 2.75f)
+        assertTrue(wide.height > 0f && wide.height <= 100f)
+    }
+
+    @Test fun seeThroughAndPhotoCardsDontMerge() {
+        val s = com.zpic.launcher.data.Settings(homeColumns = 10, homeRows = 20)
+        fun at(kind: HomeKind, look: String = "", opts: Map<String, String> = emptyMap()) = HomeCell("x", kind, col = 0, row = 0, spanX = 4, spanY = 2, look = look, opts = opts)
+        assertTrue(fusedSidesOf(at(HomeKind.Note), s) != 0)
+        assertEquals(0, fusedSidesOf(at(HomeKind.Note, "Glass"), s))
+        assertEquals(0, fusedSidesOf(at(HomeKind.Note, "Glow"), s))
+        assertEquals(0, fusedSidesOf(at(HomeKind.Note, opts = mapOf("alpha" to ".6")), s))
+        assertEquals(0, fusedSidesOf(at(HomeKind.Photo), s))
+        assertEquals(0, fusedSidesOf(at(HomeKind.Note), s.copy(edgeMelt = false)))
     }
 }

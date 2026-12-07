@@ -132,22 +132,39 @@ fun Modifier.dropletIn(radius: Dp = 32.dp): Modifier {
 }
 
 /**
- * The water above the app pages' top edge ([top], px): the swell of [wave] drawn in the sheet's [color] at the sheet's
- * [alpha]. Draws nothing while the water is still.
+ * The app pages' outline: a sheet whose top edge, [crest] px down from the top of its layout, rises where [wave]
+ * swells and rounds off by [corner] at its two ends. One outline for the whole sheet, so the swell and the sheet can
+ * never come apart. Without a wave it's a plain sheet with rounded top corners.
  */
-@Composable
-fun SheetWave(wave: WaveSurface, top: () -> Float, alpha: () -> Float, color: Color) {
-    val path = remember { Path() }
-    Canvas(Modifier.fillMaxSize()) {
-        wave.frame.intValue
-        if (wave.h.max() < .5f && wave.h.min() > -.5f) return@Canvas
-        val y = top()
-        path.reset()
-        // Ends exactly on the sheet's edge: overlapping it by even a pixel showed as a darker line, both being see-through.
-        path.moveTo(0f, y)
-        wave.outline(path, size.width) { a, out -> Offset(a, y - out) }
-        path.lineTo(size.width, y); path.close()
-        drawPath(path, color.copy(alpha = color.alpha * alpha()))
+class SheetShape(private val wave: WaveSurface?, private val corner: Float, private val crest: Float, private val strength: Float = 1f) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val w = size.width; val h = size.height
+        val still = wave == null || strength <= .01f || (wave.h.max() < .5f && wave.h.min() > -.5f)
+        if (still) return Outline.Rounded(RoundRect(Rect(0f, crest, w, h), topLeft = CornerRadius(corner), topRight = CornerRadius(corner)))
+        val p = Path()
+        val top = { x: Float -> crest - (sample(wave!!, x / w) * strength).coerceIn(-crest * .3f, crest) }
+        val r = corner.coerceAtMost(w / 4f)
+        p.moveTo(0f, h)
+        p.lineTo(0f, top(0f) + r)
+        p.quadraticTo(0f, top(0f), r, top(r))
+        // Along the top: the wave's own outline, column by column, between the two corners.
+        val steps = 48
+        for (i in 1..steps) {
+            val x = r + (w - 2 * r) * i / steps
+            p.lineTo(x, top(x))
+        }
+        p.quadraticTo(w, top(w), w, top(w) + r)
+        p.lineTo(w, h)
+        p.close()
+        return Outline.Generic(p)
+    }
+
+    /** The wave's height at [f] (0 to 1 across), between its columns. */
+    private fun sample(wave: WaveSurface, f: Float): Float {
+        val x = f.coerceIn(0f, 1f) * (wave.n - 1)
+        val i = x.toInt().coerceAtMost(wave.n - 2)
+        val t = x - i
+        return wave.h[i] * (1 - t) + wave.h[i + 1] * t
     }
 }
 
@@ -187,23 +204,56 @@ fun LiquidDots(pages: Int, position: () -> Float, color: Color, modifier: Modifi
  * clinging to a glass's rim. The neck's curves leave the wall and meet the card's side tangent to both, so the card
  * and the screen's edge read as one surface.
  */
-fun DrawScope.meltToEdges(card: Rect, radius: Float, color: Color, reach: Float) {
-    if (reach <= 0f) return
-    val w = size.width; val h = size.height
-    // Left and right walls: the card's side runs top to bottom.
-    neck(card.left, card.top, card.bottom, radius, reach, color) { gap, along -> Offset(card.left - gap, along) }
-    neck(w - card.right, card.top, card.bottom, radius, reach, color) { gap, along -> Offset(card.right + gap, along) }
-    neck(card.top, card.left, card.right, radius, reach, color) { gap, along -> Offset(along, card.top - gap) }
-    neck(h - card.bottom, card.left, card.right, radius, reach, color) { gap, along -> Offset(along, card.bottom + gap) }
+fun DrawScope.meltToEdges(card: Rect, radius: Float, color: Color, reach: Float, amount: Float = 1f) {
+    if (reach <= 0f || amount <= .001f) return
+    val w = size.width
+    neck(card.left, card.top, card.bottom, radius, reach, amount, color) { gap, along -> Offset(card.left - gap, along) }
+    neck(w - card.right, card.top, card.bottom, radius, reach, amount, color) { gap, along -> Offset(card.right + gap, along) }
+    // Only the sides: the top and bottom of the screen hold the status bar and navigation, which nothing should merge into.
 }
 
 /**
  * One neck across a [gap] between a wall and a card side running from [a] to [b]. [at] maps (distance out from the
- * card toward the wall, place along the side) to the screen.
+ * card toward the wall, place along the side) to the screen. [amount] is how merged it is, 0 to 1: as a page turns
+ * the join draws back into the card from the wall while the card's corners round, and comes back as the page settles.
  */
-private inline fun DrawScope.neck(gap: Float, a: Float, b: Float, radius: Float, reach: Float, color: Color, at: (Float, Float) -> Offset) {
+private inline fun DrawScope.neck(gap: Float, a: Float, b: Float, radius: Float, reach: Float, amount: Float, color: Color, at: (Float, Float) -> Offset) {
     if (gap >= reach || b - a <= 0f) return
     val g = gap.coerceAtLeast(0f)
+    // Close to the edge, the card and the screen's edge are one container: the card reaches all the way out, its outer
+    // corners squared into the join, and small inward curves carry it onto the edge above and below. (A see-through
+    // card keeps its corners, since covering them would show the overlap.)
+    if (g <= reach * .6f) {
+        // Small curves onto the edge: big ones from two cards nearly met in the gap between them and left slivers.
+        val f = minOf(radius, 4f * density)
+        val e = amount.coerceIn(0f, 1f)
+        // Part merged, the card's corners on this side are rounded by radius * (1 - e) (see fusedShape): the join runs
+        // along the straight part between them, reaches e of the way to the wall, and rounds its own free end.
+        val r2 = radius * (1f - e)
+        val a2 = a + r2; val b2 = b - r2
+        if (b2 - a2 <= 1f) return
+        val end = g * e
+        // The curves onto the wall come in only over the last stretch, as the join arrives there.
+        val onto = ((e - .85f) / .15f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+        val round = minOf(f, end / 2f, (b2 - a2) / 2f) * (1f - e)
+        // One signed corner: outward onto the wall when merged, inward rounding the free end while it isn't.
+        val d = f * onto - round
+        val ad = kotlin.math.abs(d)
+        // The card squares its own corners on this side (see fusedShape), so the join only needs to meet it.
+        val inner = -1f * density
+        val p = Path()
+        var q = at(inner, a2); p.moveTo(q.x, q.y)
+        q = at(end - ad, a2); p.lineTo(q.x, q.y)
+        var c = at(end, a2); q = at(end, a2 - d); p.quadraticTo(c.x, c.y, q.x, q.y)
+        q = at(end, b2 + d); p.lineTo(q.x, q.y)
+        c = at(end, b2); q = at(end - ad, b2); p.quadraticTo(c.x, c.y, q.x, q.y)
+        q = at(inner, b2); p.lineTo(q.x, q.y)
+        p.close()
+        drawPath(p, color)
+        return
+    }
+    @Suppress("NAME_SHADOWING") val reach = reach * amount
+    if (gap >= reach) return
     // Within half the reach the card is fused to the edge along its whole side; past that the join thins to a neck and
     // parts. Measured: a neck narrower than the card, all the way, read as a row of teeth down the screen's edge.
     val s = ((reach - g) / (reach * .5f)).coerceIn(0f, 1f)

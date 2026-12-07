@@ -150,7 +150,7 @@ import kotlin.math.sin
  */
 
 enum class MusicStyle(val label: String) { Disc("Record"), Card("Album art"), Bar("Bar"), Minimal("Minimal") }
-enum class BatteryStyle(val label: String) { Ring("Ring"), Liquid("Liquid"), Bar("Bar"), Number("Number") }
+enum class BatteryStyle(val label: String) { Ring("Ring"), Liquid("Capsule"), Bar("Bar"), Number("Number") }
 enum class DateStyle(val label: String) { Big("Big date"), Agenda("Next event"), Month("Month") }
 
 fun HomeCell.musicStyle() = MusicStyle.entries.firstOrNull { it.name == style } ?: MusicStyle.Disc
@@ -204,6 +204,8 @@ fun BuiltInWidget(cell: HomeCell, box: DpSize, ink: Color, s: Settings, preview:
                 HomeKind.Countdown -> CountdownWidget(cell, ink)
                 HomeKind.Actions -> ActionsWidget(cell, ink)
                 HomeKind.Glance -> GlanceWidget(cell, ink, s)
+                HomeKind.Storage -> StorageWidget(cell, ink)
+                HomeKind.Photo -> PhotoWidget(cell, ink)
                 else -> Unit
             }
         }
@@ -450,7 +452,7 @@ fun MusicWidget(cell: HomeCell, ink: Color, s: Settings, preview: Boolean = fals
 @Composable
 private fun PlayButton(ui: MusicUi, actions: MusicActions, colors: WidgetColors, size: Dp, fill: Color = colors.accent, ink: Color = colors.onAccent) {
     val motion = LocalMotion.current
-    val corner = animateFloatAsState(if (ui.playing) .3f else .5f, motion.spatial(), label = "shape")
+    val corner = animateFloatAsState(if (ui.playing) .3f else .5f, motion.settle(), label = "shape")
     Box(
         Modifier.size(size).graphicsLayer {
             shape = RoundedCornerShape(percent = (corner.value * 100).roundToInt())
@@ -460,7 +462,7 @@ private fun PlayButton(ui: MusicUi, actions: MusicActions, colors: WidgetColors,
     ) {
         AnimatedContent(
             ui.playing,
-            transitionSpec = { (fadeIn(tween(200)) + scaleIn(motion.spatial(), .5f)) togetherWith (fadeOut(tween(120)) + scaleOut(tween(120), .5f)) },
+            transitionSpec = { (fadeIn(tween(200)) + scaleIn(motion.settle(), .5f)) togetherWith (fadeOut(tween(120)) + scaleOut(tween(120), .5f)) },
             label = "play",
         ) { playing ->
             Icon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playing) "Pause" else "Play", Modifier.size(size * .54f), tint = ink)
@@ -740,8 +742,11 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
     // The number climbs with the entrance's sweep; read here only while the entrance runs.
     val shown = (level * FastOutSlowInEasing.transform(intro().coerceIn(0f, 1f))).roundToInt()
     val pct = if (level < 0) "–" else "$shown%"
-    // The charging motion runs only while charging: running all the time, it kept home drawing frames for nothing.
-    val wave = rememberLoop(2400, running = charging)
+    // The charging motion plays for a few seconds when charging starts or home comes into view, then rests, wavy but
+    // still. Left running for as long as the phone charged, home drew 28 frames a second all night on the charger.
+    val onScreen = rememberOnScreen()
+    val moving = rememberBriefly(charging && onScreen, 6_000)
+    val wave = rememberLoop(2400, running = moving)
     fun swept() = fill.value.coerceAtLeast(0f) * FastOutSlowInEasing.transform(intro().coerceIn(0f, 1f))
     val openBattery = { SystemActions.start(context, Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) ; Unit }
     WidgetFrame(cell, colors, onClick = openBattery) { ws ->
@@ -750,7 +755,7 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
             BatteryStyle.Ring -> {
                 // Wide: the ring at the start, the number and the word beside it.
                 if (ws.wide && !ws.tiny) Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                    Ring(swept = ::swept, color = bar, track = colors.track, wave = wave, modifier = Modifier.size(ws.height)) {
+                    Ring(swept = ::swept, color = bar, track = colors.track, wave = wave, charging = charging, modifier = Modifier.size(ws.height)) {
                         if (charging) Icon(Icons.Outlined.Bolt, "Charging", Modifier.fillMaxSize(.42f), tint = colors.content)
                     }
                     Column(Modifier.padding(start = 14.dp)) {
@@ -758,7 +763,7 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
                         Text(label, color = colors.muted, fontSize = ws.textByHeight(.17f, 11f, 16f), maxLines = 1)
                     }
                 } else Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    Ring(swept = ::swept, color = bar, track = colors.track, wave = wave, modifier = Modifier.size(ws.min)) {
+                    Ring(swept = ::swept, color = bar, track = colors.track, wave = wave, charging = charging, modifier = Modifier.size(ws.min)) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             if (charging && !ws.tiny) Icon(Icons.Outlined.Bolt, "Charging", Modifier.size(ws.min * .14f), tint = colors.content)
                             Text(percent(pct), color = colors.content, fontSize = ws.text(.24f, 11f), fontWeight = FontWeight.SemiBold, letterSpacing = (-.5).sp, maxLines = 1)
@@ -800,13 +805,23 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
     }
 }
 
+/** True for [ms] each time [on] becomes true, then false: for motion that plays once and rests. */
+@Composable
+internal fun rememberBriefly(on: Boolean, ms: Long): Boolean {
+    val state = androidx.compose.runtime.produceState(false, on) {
+        value = on
+        if (on) { delay(ms); value = false }
+    }
+    return state.value
+}
+
 /** The level round a ring, filling from twelve o'clock; while charging a bright crest travels round the fill. */
 @Composable
-private fun Ring(swept: () -> Float, color: Color, track: Color, wave: State<Float>?, modifier: Modifier, center: @Composable () -> Unit) {
+private fun Ring(swept: () -> Float, color: Color, track: Color, wave: State<Float>?, charging: Boolean, modifier: Modifier, center: @Composable () -> Unit) {
     // Material 3 Expressive's wavy ring: it ripples while charging, the way Android's own controls show something in
     // progress, and lies smooth otherwise.
     BoxWithConstraints(modifier, Alignment.Center) {
-        WavyRing(swept, color, track, active = wave != null, side = min(maxWidth, maxHeight))
+        WavyRing(swept, color, track, active = charging, side = min(maxWidth, maxHeight), still = wave == null)
         center()
     }
 }
@@ -826,47 +841,20 @@ internal fun WavyRing(progress: () -> Float, color: Color, track: Color, active:
 }
 
 /**
- * A capsule that fills like a glass: the level is simulated water (see [WaveSurface]). It stays level as the phone
- * tilts, sloshes as pages turn, and while charging small bubbles rise and ripple its surface.
+ * A capsule filled to the battery's level: a flat, calm fill, nothing sloshing about. Stored as "Liquid", the name
+ * it had when it held water, so layouts that use it keep it.
  */
 @Composable
-private fun LiquidBattery(swept: () -> Float, pct: String, label: String, charging: Boolean, bar: Color, colors: WidgetColors, wave: State<Float>?, ws: WidgetSize) {
-    val sim = rememberWaveSurface(n = 20, tension = .26f, spring = .03f, damping = .982f, still = .0004f)
-    val tilt = LocalTilt.current
-    val pages = LocalPageFling.current
-    val ambient = LocalWidgetAmbient.current
-    LaunchedEffect(sim, tilt) {
-        androidx.compose.runtime.snapshotFlow { swept() to (tilt?.value ?: 0f) }.collect { (level, t) ->
-            sim.aim { i -> level + (i / (sim.n - 1f) - .5f) * t * .6f }
-        }
-    }
-    LaunchedEffect(sim, pages) {
-        var last = Float.NaN
-        androidx.compose.runtime.snapshotFlow { pages?.value ?: 0f }.collect { at ->
-            if (!last.isNaN()) (at - last).coerceIn(-.3f, .3f).takeIf { kotlin.math.abs(it) > .001f }?.let { m -> sim.slosh(m * .1f) { x -> (x - .5f) * 2f } }
-            last = at
-        }
-    }
-    // Bubbles while charging, at an unhurried, uneven pace, for a while after home comes into view: then the water
-    // rests. Bubbling for as long as the phone charged kept home drawing frames all the while.
-    val onScreen = rememberOnScreen()
-    LaunchedEffect(charging, ambient, onScreen) {
-        if (charging && ambient && onScreen) repeat(10) { delay(700L + (Math.random() * 900).toLong()); sim.splash(Math.random().toFloat(), .012f, 1.6f) }
-    }
+private fun LiquidBattery(swept: () -> Float, pct: String, label: String, charging: Boolean, bar: Color, colors: WidgetColors, @Suppress("UNUSED_PARAMETER") wave: State<Float>?, ws: WidgetSize) {
     Box(Modifier.fillMaxSize(), Alignment.Center) {
-        val path = remember { Path() }
         Canvas(Modifier.fillMaxSize()) {
-            sim.frame.intValue
             val r = CornerRadius(minOf(size.width, size.height) * .22f)
             drawRoundRect(colors.track, cornerRadius = r)
             val clip = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, r)) }
             clipPath(clip) {
                 val h = size.height
-                path.reset(); path.moveTo(0f, h)
-                sim.outline(path, size.width) { a, level -> Offset(a, h - level * h) }
-                path.lineTo(size.width, h); path.close()
-                val top = h * (1f - (sim.h.maxOrNull() ?: 0f))
-                drawPath(path, Brush.verticalGradient(listOf(lerp(bar, Color.White, .18f), bar), top, h))
+                val top = h * (1f - swept().coerceIn(0f, 1f))
+                drawRect(bar, Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, h - top))
             }
         }
         // The text sits over both the liquid and the empty part, so it takes whichever colour suits the middle.

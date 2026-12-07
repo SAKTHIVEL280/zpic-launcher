@@ -46,7 +46,7 @@ enum class DrawerEffect(val title: String) { Rise("Rise"), Fade("Fade"), Slide("
 enum class GlyphInk { Theme, White }
 enum class IconOverride { Auto, Glyph, Monogram, Original, Custom }
 enum class IconShape { Circle, Squircle, Square, Cookie, Clover, Sunny, Arch }
-enum class Gesture { None, Notifications, Drawer, Search, Lock, Settings, App }
+enum class Gesture { None, Notifications, Drawer, Search, Lock, Settings, App, QuickSettings, Recents, Screenshot }
 
 /**
  * Marks a setting as this person's own: their apps, habits, permissions and what was measured on this phone.
@@ -79,14 +79,12 @@ data class Settings(
     val motion: MotionLevel = MotionLevel.Expressive,
     val animSpeed: Float = 1f,
     val animBounce: Float = .5f,
-    /** Liquid motion: swipes that pull a drop from the edge, a sheet edge that flows, backgrounds that drift, jelly presses. */
+    /** Liquid motion: the screen's edge swells as you swipe and the app pages' sheet rises on a gentle wave. Never inside widgets. */
     val motionFluid: Boolean = true,
-    /** With liquid motion: water in widgets stays level as the phone tilts. Uses the accelerometer while home is on screen. */
-    val liquidTilt: Boolean = true,
+    /** Home blurs behind the app pages, folders and notification cards. Off by default: it's heavy on slower phones. */
+    val blurBackdrop: Boolean = false,
     /** Zpic's widgets and the shelf near the screen's edges melt into them. */
     val edgeMelt: Boolean = true,
-    /** How close to an edge, dp, a widget starts to melt into it. */
-    val edgeMeltReach: Int = 36,
     /** Home follows the finger on a swipe left, right or down, and springs back. */
     val motionGestures: Boolean = true,
     /** While swiping on home, a small label says what letting go will do. */
@@ -154,6 +152,8 @@ data class Settings(
     @Personal val showDock: Boolean = false,
     @Personal val dock: List<String> = emptyList(),
     val dockStyle: DockStyle = DockStyle.Plain,
+    /** A search button at the dock's end, opening Zpic's search. */
+    val dockSearch: Boolean = false,
     /** The dock's background colour; null uses the theme's. */
     val dockColor: Int? = null,
     val homeLabels: Boolean = true,
@@ -231,7 +231,8 @@ data class Settings(
     @Personal val musicApp: String? = null,
     /** Brightness of the wallpaper Zpic last set, region by region, so text can pick a readable colour. */
     @Personal val wallLuma: com.zpic.launcher.system.WallLuma? = null,
-    val shelfAlign: HomeAlign = HomeAlign.Center,
+    /** Start by default, so a shelf across the page sits against its left edge, melted into it. */
+    val shelfAlign: HomeAlign = HomeAlign.Start,
     @Personal val iconOverrides: Map<String, IconOverride> = emptyMap(),
     @Personal val launchCounts: Map<String, Int> = emptyMap(),
     @Personal val recents: List<RecentUse> = emptyList(),
@@ -304,7 +305,7 @@ fun Settings.sane(): Settings = copy(
     homePages = homePages.coerceIn(1, 64), homeMain = homeMain.coerceAtLeast(0),
     columns = columns.coerceIn(3, 6), customRows = customRows.coerceIn(4, 8), iconSize = iconSize.coerceIn(40, 72),
     drawerTextSize = drawerTextSize.coerceIn(16, 34), drawerOpacity = drawerOpacity.coerceIn(.5f, 1f),
-    animSpeed = animSpeed.coerceIn(.5f, 2f), animBounce = animBounce.coerceIn(0f, 1f), gestureReach = gestureReach.coerceIn(.5f, 2f), pressDepth = pressDepth.coerceIn(.8f, 1f), edgeMeltReach = edgeMeltReach.coerceIn(8, 96),
+    animSpeed = animSpeed.coerceIn(.5f, 2f), animBounce = animBounce.coerceIn(0f, 1f), gestureReach = gestureReach.coerceIn(.5f, 2f), pressDepth = pressDepth.coerceIn(.8f, 1f),
     wallpaperDim = wallpaperDim.coerceIn(0f, .7f), homeLabelSize = homeLabelSize.coerceIn(9, 18), backToPagesSeconds = backToPagesSeconds.coerceIn(3, 60), pauseSeconds = pauseSeconds.coerceIn(3, 20), openNudge = openNudge.coerceIn(0, 30),
 )
 

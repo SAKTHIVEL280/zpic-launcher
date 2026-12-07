@@ -80,6 +80,8 @@ fun HomeKind.widgetName(): String = when (this) {
     HomeKind.Countdown -> "Countdown"
     HomeKind.Actions -> "Quick actions"
     HomeKind.Glance -> "Glance"
+    HomeKind.Storage -> "Storage"
+    HomeKind.Photo -> "Photo"
     else -> "Widget"
 }
 
@@ -184,9 +186,7 @@ fun WidgetStyleSheet(cell: HomeCell, box: DpSize, s: Settings, ink: Color, onDis
                         Box(
                             Modifier.size(30.dp, 22.dp).clip(tile)
                                 .background(if (l == WidgetLook.Clear) Color.Transparent else sample.surface)
-                                // The Fluid look's water, as a band along the swatch's bottom.
-                                .then(if (sample.water != null) Modifier.background(Brush.verticalGradient(.55f to Color.Transparent, .56f to sample.water.copy(alpha = .32f))) else Modifier)
-                                .border(1.dp, scheme.outline.copy(alpha = if (l == WidgetLook.Clear) .8f else .35f), tile),
+                                .border(1.dp, sample.glow ?: scheme.outline.copy(alpha = if (l == WidgetLook.Clear) .8f else .35f), tile),
                             Alignment.BottomStart,
                         ) { Box(Modifier.padding(start = 5.dp, bottom = 5.dp).size(12.dp, 3.dp).clip(CircleShape).background(sample.accent)) }
                     }) { save(draft.copy(look = l.name, bg = null)) }
@@ -203,8 +203,6 @@ fun WidgetStyleSheet(cell: HomeCell, box: DpSize, s: Settings, ink: Color, onDis
             Spacer(Modifier.height(18.dp))
             if (draft.currentLook() != WidgetLook.Clear) LabeledSlider("Background strength", draft.bgAlpha(), .1f..1f, { "${(it * 100).roundToInt()}%" },
                 onLive = { draft = draft.withOpt("alpha", "%.2f".format(java.util.Locale.ROOT, it)) }) { save(draft.withOpt("alpha", if (it > .99f) null else "%.2f".format(java.util.Locale.ROOT, it))) }
-            if (draft.currentLook() == WidgetLook.Fluid) LabeledSlider("Water level", draft.waterLevel(), .1f..9f / 10f, { "${(it * 100).roundToInt()}%" },
-                onLive = { draft = draft.withOpt("water", "%.2f".format(java.util.Locale.ROOT, it)) }) { save(draft.withOpt("water", "%.2f".format(java.util.Locale.ROOT, it))) }
             LabeledSlider("Text size", draft.textScale(), .75f..1.4f, { "${(it * 100).roundToInt()}%" },
                 onLive = { draft = draft.withOpt("scale", "%.2f".format(java.util.Locale.ROOT, it)) }) { save(draft.withOpt("scale", if (kotlin.math.abs(it - 1f) < .02f) null else "%.2f".format(java.util.Locale.ROOT, it))) }
             SectionTitle("Corners")
@@ -301,6 +299,11 @@ private fun KindOptions(cell: HomeCell, s: Settings, save: (HomeCell) -> Unit, o
         HomeKind.Note -> {
             SectionTitle("Note")
             SettingRow(if (cell.noteStyle() == NoteStyle.Checklist) "Items" else "Text", cell.opts["text"]?.ifBlank { null }?.lines()?.take(2)?.joinToString(" · ") ?: "Empty", "Edit", onNote)
+        }
+        HomeKind.Photo -> {
+            SectionTitle("Photo")
+            val pick = rememberPhotoPicker { uri -> save(cell.withOpt("uri", uri.toString())) }
+            SettingRow("Photo", if (cell.opts["uri"] == null) "None yet" else "Shown edge to edge", if (cell.opts["uri"] == null) "Choose" else "Change", pick)
         }
         HomeKind.Countdown -> {
             SectionTitle("Counting down to")

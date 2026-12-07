@@ -934,11 +934,10 @@ private fun MotionGroups(s: Settings, up: Up) {
         }
     }
     if (!reduced) Group("Effects") {
-        Toggle("Liquid motion", "The screen's edge swells like water as you swipe, the app pages rise on a wave, widgets wobble like jelly", s.motionFluid) { v -> up { it.copy(motionFluid = v) } }
-        if (s.motionFluid) Toggle("Water tilts with the phone", "Water in Fluid widgets and the liquid battery stays level as you tilt. Uses the motion sensor only while home is on screen", s.liquidTilt) { v -> up { it.copy(liquidTilt = v) } }
+        Toggle("Liquid motion", "The screen's edge swells softly as you swipe and the app pages rise on a gentle wave. Widgets stay still", s.motionFluid) { v -> up { it.copy(motionFluid = v) } }
+        Toggle("Blur behind", "Home frosts behind the app pages, folders and notification cards. Heavier on older phones", s.blurBackdrop) { v -> up { it.copy(blurBackdrop = v) } }
         Toggle("Melt into screen edges", "Widgets and the notification shelf near an edge flow into it, as if part of the screen", s.edgeMelt) { v -> up { it.copy(edgeMelt = v) } }
-        if (s.edgeMelt) Range("Melt distance", s.edgeMeltReach.toFloat(), 8f..96f, format = { "${it.roundToInt()} dp" }) { v -> up { it.copy(edgeMeltReach = v.roundToInt()) } }
-        Toggle("Living widgets", "Records turn, rings fill, a charging wave rolls, backgrounds flow. Only while home is on screen", s.motionWidgets) { v -> up { it.copy(motionWidgets = v) } }
+        Toggle("Living widgets", "Records turn, rings fill, a charging ring ripples. Only while home is on screen", s.motionWidgets) { v -> up { it.copy(motionWidgets = v) } }
         Toggle("Settle in on return", "Home's widgets and clock arrive each time you come home", s.motionEntrance) { v -> up { it.copy(motionEntrance = v) } }
         Toggle("Home moves with apps", "Home eases back as an app opens and settles in when you return", s.motionReturn) { v -> up { it.copy(motionReturn = v) } }
         Choice("Home pages", com.zpic.launcher.data.PageEffect.entries, s.pageEffect, { it.title }, hint = "How pages move as you swipe between them", onPick = { v -> up { it.copy(pageEffect = v) } })
@@ -1123,6 +1122,7 @@ private fun HomePage(s: Settings, up: Up) {
         Note("Dock apps", "Up to $DOCK_MAX. Icons shrink a little to fit; past about seven the dock scrolls sideways. You can also add or remove an app from its long-press menu.") {
             FilledTonalButton({ picking = true }) { Text(if (s.dock.isEmpty()) "Choose apps" else "Edit apps") }
         }
+        if (s.showDock && s.dock.isNotEmpty()) Toggle("Search button", "A search button at the end of the dock", s.dockSearch) { v -> up { it.copy(dockSearch = v) } }
         if (s.showDock && s.dock.isNotEmpty()) Choice("Background", DockStyle.entries, s.dockStyle, { when (it) { DockStyle.Plain -> "None"; DockStyle.Pill -> "Pill"; DockStyle.Bar -> "Card" } }, onPick = { v -> up { it.copy(dockStyle = v) } })
         if (s.showDock && s.dock.isNotEmpty() && s.dockStyle != DockStyle.Plain) ColorRow("Dock colour", s.dockColor, autoText = "From your theme", withAlpha = true) { c -> up { it.copy(dockColor = c) } }
         if (picking) DockSheet(allApps, s, { picking = false }) { keys -> up { it.copy(dock = keys, showDock = keys.isNotEmpty()) }; picking = false }
@@ -1493,7 +1493,10 @@ private fun WallpaperTarget.screens() = when (this) { WallpaperTarget.Both -> "B
 private fun effective(target: WallpaperTarget, s: Settings) =
     if (s.lockFollowsHome && target == WallpaperTarget.Lock) WallpaperTarget.Both else target
 
-private val gestureChoices = listOf(Gesture.None, Gesture.Notifications, Gesture.Drawer, Gesture.Search, Gesture.Lock, Gesture.Settings, Gesture.App)
+/** What goes through the accessibility service, and so needs it allowed. */
+private val serviceGestures = setOf(Gesture.Lock, Gesture.Recents, Gesture.Screenshot)
+
+private val gestureChoices = listOf(Gesture.None, Gesture.Notifications, Gesture.QuickSettings, Gesture.Drawer, Gesture.Search, Gesture.Recents, Gesture.Screenshot, Gesture.Lock, Gesture.Settings, Gesture.App)
 
 @Composable
 private fun GesturesPage(s: Settings, up: Up) {
@@ -1515,9 +1518,9 @@ private fun GesturesPage(s: Settings, up: Up) {
         Toggle("Home follows your finger", "Home gives a little as you swipe, then springs back", s.motionGestures) { v -> up { it.copy(motionGestures = v) } }
         Range("Swipe distance", s.gestureReach, .5f..2f, format = { when { it < .8f -> "Short"; it > 1.3f -> "Long"; else -> "Normal" } }) { v -> up { it.copy(gestureReach = v) } }
     }
-    val uses = listOf(s.swipeDown, s.swipeLeft, s.swipeRight, s.doubleTap).any { it.action == Gesture.Lock }
+    val uses = listOf(s.swipeDown, s.swipeLeft, s.swipeRight, s.doubleTap).any { it.action in serviceGestures }
     if (uses && !SystemActions.isLockServiceOn(context)) Group("Permission") {
-        Note("Locking needs one permission", "Turn on Zpic screen lock in Accessibility. It only locks the screen and reads nothing.") {
+        Note("Needs one permission", "Turn on Zpic screen lock in Accessibility. It only locks, shows recent apps or takes a screenshot when you ask, and reads nothing.") {
             FilledTonalButton({ SystemActions.start(context, Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Accessibility") }
         }
     }
@@ -1535,7 +1538,7 @@ private fun GestureRow(title: String, kind: GestureKind, binding: GestureBinding
     var choosing by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     val appName = apps.firstOrNull { it.key == binding.app }?.label(s)
-    val needsLock = binding.action == Gesture.Lock && !SystemActions.isLockServiceOn(LocalContext.current)
+    val needsLock = binding.action in serviceGestures && !SystemActions.isLockServiceOn(LocalContext.current)
     RowSurface(if (fixed == null) Modifier.clickable { haptics?.tick(); choosing = true } else Modifier, key = title) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             GestureDemo(kind, binding.action, Modifier.size(width = 52.dp, height = 84.dp))

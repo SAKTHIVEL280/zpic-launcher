@@ -7,7 +7,10 @@ import android.view.accessibility.AccessibilityEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** Exists only to reach GLOBAL_ACTION_LOCK_SCREEN, the one lock API that keeps fingerprint unlock working. */
+/**
+ * Exists only to reach Android's global actions: locking (the one lock API that keeps fingerprint unlock working),
+ * recent apps and a screenshot, each only when a gesture you chose asks for it.
+ */
 class LockService : AccessibilityService() {
     override fun onServiceConnected() { instance = this }
     override fun onUnbind(intent: android.content.Intent?): Boolean { instance = null; return super.onUnbind(intent) }
@@ -16,7 +19,9 @@ class LockService : AccessibilityService() {
 
     companion object {
         private var instance: LockService? = null
-        fun lock(): Boolean = instance?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) == true
+        fun lock(): Boolean = act(GLOBAL_ACTION_LOCK_SCREEN)
+        /** Any of Android's own global actions, as the gesture asked: recent apps, a screenshot. */
+        fun act(action: Int): Boolean = instance?.performGlobalAction(action) == true
     }
 }
 

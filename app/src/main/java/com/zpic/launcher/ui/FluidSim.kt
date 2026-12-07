@@ -1,22 +1,13 @@
 package com.zpic.launcher.ui
 
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
@@ -133,40 +124,3 @@ fun rememberWaveSurface(n: Int = 32, tension: Float = .22f, spring: Float = .02f
     LaunchedEffect(s) { s.run() }
     return s
 }
-
-// ---------------------------------------------------------------- Gravity
-
-/**
- * Which way is down, as the phone is held: the sideways lean, -1 (left side down) to 1, smoothed. Only measured
- * while something on home holds liquid and home is on screen; null otherwise.
- */
-internal val LocalTilt = staticCompositionLocalOf<State<Float>?> { null }
-
-/** Listens to the accelerometer while [on], at the rate the UI needs, and provides [LocalTilt]. */
-@Composable
-fun TiltProvider(on: Boolean, content: @Composable () -> Unit) {
-    val context = LocalContext.current
-    val tilt = remember { mutableFloatStateOf(0f) }
-    DisposableEffect(on) {
-        val sm = context.getSystemService(SensorManager::class.java)
-        val sensor = sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        val listener = object : SensorEventListener {
-            override fun onSensorChanged(e: SensorEvent) {
-                // x is positive when the phone's left side is up; a low-pass keeps hand tremor out of the liquid.
-                val raw = (-e.values[0] / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f)
-                val next = tilt.floatValue + (raw - tilt.floatValue) * .18f
-                if (abs(next - tilt.floatValue) > .002f) tilt.floatValue = next
-            }
-            override fun onAccuracyChanged(s: Sensor?, a: Int) {}
-        }
-        if (on && sensor != null) sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
-        onDispose { runCatching { sm?.unregisterListener(listener) } }
-    }
-    androidx.compose.runtime.CompositionLocalProvider(LocalTilt provides if (on) tilt else null, content = content)
-}
-
-/**
- * How fast home's pages are moving sideways, in pages a second, for liquid to slosh with: a swipe between pages
- * throws the water in every widget the other way, as a glass carried and stopped would.
- */
-internal val LocalPageFling = staticCompositionLocalOf<State<Float>?> { null }

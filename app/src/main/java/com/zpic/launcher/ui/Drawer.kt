@@ -147,6 +147,8 @@ fun AppDrawer(
     onSettings: () -> Unit,
     focusSearch: Boolean,
     onSearchFocused: () -> Unit,
+    /** False when the sheet around it paints the background (so the sheet can fade in before its contents). */
+    backdrop: Boolean = true,
 ) = DrawerColours(settings) {
     val colors = MaterialTheme.colorScheme
     // Glyph icons here sit on the drawer surface, not the wallpaper, so they take its ink.
@@ -298,7 +300,7 @@ fun AppDrawer(
     // It also moves with a drag up or down on anything that doesn't scroll (the search bar, the gaps, sideways pages),
     // measured on the same axis as the list, so a scroll in the list always stays the list's.
     Box(
-        Modifier.fillMaxSize().background((settings.drawerColor?.let { Color(it) } ?: colors.surface).copy(alpha = settings.drawerOpacity))
+        Modifier.fillMaxSize().then(if (backdrop) Modifier.background((settings.drawerColor?.let { Color(it) } ?: colors.surface).copy(alpha = settings.drawerOpacity)) else Modifier)
             .draggable(
                 androidx.compose.foundation.gestures.rememberDraggableState { d -> controller.drag(-d) }, androidx.compose.foundation.gestures.Orientation.Vertical,
                 enabled = !arrangingGroup, onDragStopped = { v -> controller.settle(-v) },

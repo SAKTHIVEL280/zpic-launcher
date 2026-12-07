@@ -421,7 +421,8 @@ fun TimerWidget(cell: HomeCell, ink: Color) {
     }
     val reset = { set { it.withOpt("end", null).withOpt("rem", null) } }
     val ringColor by animateColorAsState(if (done) colors.alert else colors.accent, tween(400), label = "done")
-    val pulse = rememberLoop(1200, running = done)
+    // A finished timer pulses for half a minute to be noticed, then rests red until tapped.
+    val pulse = rememberLoop(1200, running = rememberBriefly(done && rememberOnScreen(), 30_000))
     WidgetFrame(cell, colors, onClick = { if (done) reset() else if (running) pause() else start() }) { ws ->
         val text = if (done) "Done" else clockText(shownSecs * 1000)
         val ring: @Composable (Modifier) -> Unit = { m ->
@@ -454,7 +455,7 @@ fun TimerWidget(cell: HomeCell, ink: Color) {
 @Composable
 private fun TimerButtons(colors: WidgetColors, running: Boolean, resettable: Boolean, size: androidx.compose.ui.unit.Dp, start: () -> Unit, pause: () -> Unit, reset: () -> Unit) {
     val motion = LocalMotion.current
-    val corner = animateFloatAsState(if (running) .3f else .5f, motion.spatial(), label = "shape")
+    val corner = animateFloatAsState(if (running) .3f else .5f, motion.settle(), label = "shape")
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(size).graphicsLayer { shape = RoundedCornerShape(percent = (corner.value * 100).toInt()); clip = true }.background(colors.accent).widgetTap { if (running) pause() else start() }, Alignment.Center) {
             Icon(if (running) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (running) "Pause" else "Start", Modifier.size(size * .52f), tint = colors.onAccent)
@@ -469,14 +470,19 @@ private fun TimerButtons(colors: WidgetColors, running: Boolean, resettable: Boo
 private fun Presets(cell: HomeCell, colors: WidgetColors, running: Boolean, onPick: (Long) -> Unit) {
     if (running) return
     val dur = cell.opts["dur"]?.toLongOrNull() ?: 300_000L
+    // Only as many chips as fit whole: squeezed into too little width, the last ones were crushed into slivers.
+    androidx.compose.foundation.layout.BoxWithConstraints {
+    val fit = ((maxWidth.value + 6f) / 52f).toInt().coerceIn(0, 4)
+    if (fit < 2) return@BoxWithConstraints
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf(1, 5, 10, 25).forEach { m ->
+        listOf(1, 5, 10, 25).take(fit).forEach { m ->
             val on = dur == m * 60_000L
             Text(
                 "${m}m", Modifier.clip(CircleShape).background(if (on) colors.accent else colors.soft).widgetTap { onPick(m * 60_000L) }.padding(horizontal = 10.dp, vertical = 5.dp),
-                color = if (on) colors.onAccent else colors.content, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                color = if (on) colors.onAccent else colors.content, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false,
             )
         }
+    }
     }
 }
 
@@ -601,6 +607,7 @@ private fun offsetLabel(zone: TimeZone, now: Long): String {
 
 @Composable
 fun WorldClockWidget(cell: HomeCell, ink: Color, s: Settings) {
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val context = LocalContext.current
     val colors = rememberWidgetColors(cell, ink)
     val minute by produceState(System.currentTimeMillis() / 60_000) {
@@ -615,7 +622,7 @@ fun WorldClockWidget(cell: HomeCell, ink: Color, s: Settings) {
         val analog = cell.worldStyle() == WorldStyle.Analog
         if (shown.size == 1 || ws.slim && !ws.wide) {
             val z = TimeZone.getTimeZone(shown.first())
-            val f = SimpleDateFormat(if (h24) "HH:mm" else "h:mm", context.resources.configuration.locales[0]).apply { timeZone = z }
+            val f = SimpleDateFormat(if (h24) "HH:mm" else "h:mm", locale).apply { timeZone = z }
             if (analog && !ws.wide) Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Dial(z, now, colors, Modifier.weight(1f).fillMaxWidth())
                 if (!ws.tiny) Text(cityOf(z.id), color = colors.content, fontSize = ws.text(.09f, 11f, 16f), fontWeight = FontWeight.Medium, maxLines = 1)
@@ -632,7 +639,7 @@ fun WorldClockWidget(cell: HomeCell, ink: Color, s: Settings) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
             shown.forEach { id ->
                 val z = TimeZone.getTimeZone(id)
-                val f = SimpleDateFormat(if (h24) "HH:mm" else "h:mm", context.resources.configuration.locales[0]).apply { timeZone = z }
+                val f = SimpleDateFormat(if (h24) "HH:mm" else "h:mm", locale).apply { timeZone = z }
                 // The dial tells the time in the analog design, so its row keeps the room for the city's name; the
                 // digital one gives the time the end of the row, sized to the width.
                 Row(verticalAlignment = Alignment.CenterVertically) {

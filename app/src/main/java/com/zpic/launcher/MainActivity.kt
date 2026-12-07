@@ -54,6 +54,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.layout
 import com.zpic.launcher.data.AppEntry
 import com.zpic.launcher.data.AppVisibility
 import com.zpic.launcher.data.Surface
@@ -252,12 +255,13 @@ class MainActivity : ComponentActivity() {
         val ripple = remember { com.zpic.launcher.ui.TapRipple() }
         val density = androidx.compose.ui.platform.LocalDensity.current
         // The app pages' top edge as water: stiff enough to track the finger, loose enough to ripple when let go.
-        val sheetWave = com.zpic.launcher.ui.rememberWaveSurface(n = 40, tension = .26f, spring = .06f, damping = .93f)
+        val sheetWave = com.zpic.launcher.ui.rememberWaveSurface(n = 40, tension = .24f, spring = .12f, damping = .88f)
         LaunchedEffect(sheetWave) {
             androidx.compose.runtime.snapshotFlow { drawer.edge.value to drawer.fingerX }.collect { (pull, x) ->
                 val w = window.decorView.width.coerceAtLeast(1).toFloat()
                 val at = x / w
-                val height = 44f * density.density * pull
+                // Subtle: a gentle rise toward the finger, never more than a fingertip's height.
+                val height = 26f * density.density * pull
                 sheetWave.aim { i -> val d = (i / (sheetWave.n - 1f) - at) / .17f; height * kotlin.math.exp(-d * d) }
             }
         }
@@ -344,6 +348,9 @@ class MainActivity : ComponentActivity() {
                 Gesture.Drawer -> drawer.open()
                 Gesture.Search -> { drawer.open(); focusSearch = true }
                 Gesture.Lock -> if (!SystemActions.lockScreen()) lockHelp = true
+                Gesture.QuickSettings -> SystemActions.expandQuickSettings(this)
+                Gesture.Recents -> if (!SystemActions.recents()) lockHelp = true
+                Gesture.Screenshot -> if (!SystemActions.screenshot()) lockHelp = true
                 Gesture.Settings -> openSettings()
                 Gesture.App -> apps.firstOrNull { it.key == binding.app }?.let { open(it, null) }
             }
@@ -492,14 +499,15 @@ class MainActivity : ComponentActivity() {
                     val shrink = when (effect) { com.zpic.launcher.data.DrawerEffect.Rise -> .08f; com.zpic.launcher.data.DrawerEffect.Fade -> .05f; com.zpic.launcher.data.DrawerEffect.Slide -> .03f }
                     val s = (1f - p * shrink) * leaving.value
                     scaleX = s; scaleY = s
-                    alpha = 1f - (p * if (effect == com.zpic.launcher.data.DrawerEffect.Slide) 1.1f else 1.6f).coerceIn(0f, 1f)
+                    alpha = 1f - (p * if (effect == com.zpic.launcher.data.DrawerEffect.Slide) 1.4f else 2.4f).coerceIn(0f, 1f)
                     translationY = if (effect == com.zpic.launcher.data.DrawerEffect.Rise) -p * 64.dp.toPx() else 0f
                     // The pull of a swipe on home, eased so it gives a little and then resists.
                     translationX = swipe.pullX(motion.gestures)
                     if (effect != com.zpic.launcher.data.DrawerEffect.Rise || p == 0f) translationY += swipe.pullY(motion.gestures)
                     // Home blurs as the app pages come over it, a heavy frosted backdrop while it's moving. Only while
                     // home can still be seen: once it has faded out, the blur would cost a pass for nothing.
-                    renderEffect = if (Build.VERSION.SDK_INT >= 31 && motion.fluid && p > .01f && p < .64f)
+                    // Off unless chosen: a full-screen blur every frame of a pull was the heaviest thing on slower phones.
+                    renderEffect = if (Build.VERSION.SDK_INT >= 31 && settings.blurBackdrop && p > .01f && p < .64f)
                         androidx.compose.ui.graphics.BlurEffect(p * 36.dp.toPx(), p * 36.dp.toPx(), androidx.compose.ui.graphics.TileMode.Decal) else null
                     transformOrigin = TransformOrigin(.5f, .35f)
                 },
@@ -507,16 +515,20 @@ class MainActivity : ComponentActivity() {
             }
             if (motion.hints) com.zpic.launcher.ui.GestureHint(swipe, apps, settings)
             if (motion.fluid) com.zpic.launcher.ui.TapRippleLayer(ripple, ink)
-            // The app pages' water: while the sheet is pulled up, its top edge swells toward the finger and, let go, ripples
-            // flat. Drawn above the sheet in the sheet's own colour, so the sheet itself keeps its whole shape: carving the
-            // swell out of the sheet left a gap at the corners.
-            if (drawerShown && motion.fluid) com.zpic.launcher.ui.SheetWave(
-                sheetWave, { val p = drawer.value; sheetTop(effect, p, heightPx.toFloat(), density.density) },
-                { sheetAlpha(effect, drawer.value) },
-                (settings.drawerColor?.let { Color(it) } ?: androidx.compose.material3.MaterialTheme.colorScheme.surface).copy(alpha = settings.drawerOpacity),
-            )
+            // The app pages are one shape: a sheet whose top edge is the water. It's laid out a little taller than the
+            // screen, the extra strip above it painted in the sheet's colour, and clipped to an outline whose top follows
+            // the wave and whose corners round off at its ends. One outline, so nothing can open between a swell and the
+            // sheet: drawing the swell as a separate layer on top left a gap at the corners and a seam along the edge.
+            val crest = with(density) { 36.dp.roundToPx() }
+            val sheetColor = (settings.drawerColor?.let { Color(it) } ?: androidx.compose.material3.MaterialTheme.colorScheme.surface).copy(alpha = settings.drawerOpacity)
             if (drawerShown) Box(
-                Modifier.fillMaxSize().graphicsLayer {
+                Modifier.fillMaxSize()
+                    .layout { m, c ->
+                        val h = c.maxHeight + crest
+                        val placeable = m.measure(c.copy(minHeight = h, maxHeight = h))
+                        layout(c.maxWidth, c.maxHeight) { placeable.place(0, -crest) }
+                    }
+                    .graphicsLayer {
                     val p = drawer.value
                     // Past 1 the spring stretches the sheet from its base, so overshoot never bares the wallpaper below it.
                     when (effect) {
@@ -530,23 +542,27 @@ class MainActivity : ComponentActivity() {
                     alpha = sheetAlpha(effect, p)
                     scaleY = (if (effect == com.zpic.launcher.data.DrawerEffect.Fade) .94f + .06f * p.coerceIn(0f, 1f) else 1f) + (p - 1f).coerceAtLeast(0f) * .04f
                     transformOrigin = TransformOrigin(.5f, 1f)
-                    // While its water swells, the sheet's corners square off underneath, so the swell meets the sheet
-                    // everywhere along its edge, the corners included.
                     sheetWave.frame.intValue
-                    val swell = if (motion.fluid) (sheetWave.h.max() / 10.dp.toPx()).coerceIn(0f, 1f) else 0f
-                    val corner = (1f - p).coerceIn(0f, 1f) * 36.dp.toPx() * (1f - swell)
-                    shape = RoundedCornerShape(corner, corner, 0f, 0f)
+                    val corner = (1f - p).coerceIn(0f, 1f) * 36.dp.toPx()
+                    // The swell flattens as the sheet opens, and is gone once it's open: left to settle on its own it
+                    // lingered, the top edge still slanting, a sliver of wallpaper showing at the top of the screen.
+                    shape = com.zpic.launcher.ui.SheetShape(if (motion.fluid) sheetWave else null, corner, crest.toFloat(), (1f - p).coerceIn(0f, 1f))
                     clip = true
-                },
+                }
+                    // The sheet's colour, strip and all: the clip shows only the part of the strip the wave lifts.
+                    .drawBehind { drawRect(sheetColor) },
             ) {
-                AppDrawer(
-                    apps, settings, visibility, dots, drawer, haptics, open,
-                    onMenu = { haptics.longPress(); menu = it },
-                    onSearchWeb = { SystemActions.webSearch(this@MainActivity, it) },
-                    onSettings = { openSettings() },
-                    focusSearch = focusSearch,
-                    onSearchFocused = { focusSearch = false },
-                )
+                // The sheet arrives first and its contents follow, so the list never floats over home's widgets mid-pull.
+                Box(Modifier.padding(top = with(density) { crest.toDp() }).graphicsLayer { alpha = ((drawer.value - .28f) / .32f).coerceIn(0f, 1f) }) {
+                    AppDrawer(backdrop = false,
+                        apps = apps, settings = settings, visibility = visibility, dots = dots, controller = drawer, haptics = haptics, onLaunch = open,
+                        onMenu = { haptics.longPress(); menu = it },
+                        onSearchWeb = { SystemActions.webSearch(this@MainActivity, it) },
+                        onSettings = { openSettings() },
+                        focusSearch = focusSearch,
+                        onSearchFocused = { focusSearch = false },
+                    )
+                }
             }
             pending?.let { (entry, bounds) ->
                 PauseOverlay(
@@ -561,8 +577,8 @@ class MainActivity : ComponentActivity() {
         // both ways forward, rather than open a settings page out of nowhere.
         if (lockHelp) androidx.compose.material3.AlertDialog(
             onDismissRequest = { lockHelp = false },
-            title = { androidx.compose.material3.Text("Lock the screen with a gesture?") },
-            text = { androidx.compose.material3.Text("Zpic needs its screen lock turned on in Accessibility. It only locks the screen and reads nothing. Or choose another gesture for this.") },
+            title = { androidx.compose.material3.Text("Allow this gesture?") },
+            text = { androidx.compose.material3.Text("Zpic needs its screen lock turned on in Accessibility. It only locks, shows recent apps or takes a screenshot when you ask, and reads nothing. Or choose another gesture for this.") },
             confirmButton = {
                 androidx.compose.material3.TextButton({
                     lockHelp = false
@@ -696,8 +712,9 @@ internal fun sheetTop(effect: com.zpic.launcher.data.DrawerEffect, p: Float, hei
 }
 
 internal fun sheetAlpha(effect: com.zpic.launcher.data.DrawerEffect, p: Float): Float = when (effect) {
-    com.zpic.launcher.data.DrawerEffect.Rise -> (p * 2.2f).coerceIn(0f, 1f)
-    com.zpic.launcher.data.DrawerEffect.Slide -> (p * 4f).coerceIn(0f, 1f)
+    // Solid early, so home doesn't show through the sheet while the list arrives.
+    com.zpic.launcher.data.DrawerEffect.Rise -> (p * 3.5f).coerceIn(0f, 1f)
+    com.zpic.launcher.data.DrawerEffect.Slide -> (p * 5f).coerceIn(0f, 1f)
     com.zpic.launcher.data.DrawerEffect.Fade -> p.coerceIn(0f, 1f)
 }
 
