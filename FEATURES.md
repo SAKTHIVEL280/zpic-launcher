@@ -1,8 +1,8 @@
 # Everything in Zpic, and where to find it
 
 Every option is a search away: type its name in Customize's search, or in the app pages' search, and it opens
-at that row. Paths below are in **Customize**: open Zpic from the app pages, the app pages' settings button, or a
-gesture set to Customize.
+at that row. Paths below are in **Customize**: hold empty space on home and tap Customize, open Zpic from the app
+pages or their settings button, or set a gesture to Customize.
 Rows marked *(More options)* are folded at first; tap More options in their group, or turn on **Show every
 option** at the bottom of Customize.
 
