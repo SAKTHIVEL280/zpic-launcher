@@ -141,6 +141,7 @@ fun GroupsPage(
     val groups = remember(inputs, s.groupOverrides, s.customGroups, s.groupOrder, s.groupSort, s.groupAppOrder) { groupsFor(inputs, s) }
     val closed = closedGroups
     val state = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     var naming by remember { mutableStateOf<GroupView?>(null) }
     var creating by remember { mutableStateOf(false) }
     // A group just made is scrolled to, so you see it appear: it's added at the top, far from the button at the bottom.
@@ -148,7 +149,7 @@ fun GroupsPage(
     androidx.compose.runtime.LaunchedEffect(justMade, groups) {
         val id = justMade ?: return@LaunchedEffect
         val i = groups.indexOfFirst { it.id == id }
-        if (i >= 0) { state.animateScrollToItem(1 + i); justMade = null }
+        if (i >= 0) { state.animateScrollToItem((if (s.groupChips && groups.size > 1) 2 else 1) + i); justMade = null }
     }
     var deleting by remember { mutableStateOf<GroupView?>(null) }
     // The group being arranged in place, and its apps in their new order while you drag them.
@@ -165,6 +166,10 @@ fun GroupsPage(
         closedGroups[id] = false
     }
     var choosing by remember { mutableStateOf<GroupView?>(null) }
+    // The group the chips have picked, shown on its own and open; null shows them all.
+    var only by remember { mutableStateOf<String?>(null) }
+    if (only != null && groups.none { it.id == only }) only = null
+    val shownGroups = if (only == null) groups else groups.filter { it.id == only }
     val direction = LocalLayoutDirection.current
     val listPad = PaddingValues(
         start = pad.calculateStartPadding(direction) + ScrollbarRoom, top = pad.calculateTopPadding(),
@@ -174,10 +179,13 @@ fun GroupsPage(
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state, listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item(key = "header") { Dimmed(arranging != null) { header() } }
-            items(groups, key = { it.id }) { g ->
+            if (s.groupChips && groups.size > 1) item(key = "chips") {
+                Dimmed(arranging != null) { GroupChips(groups, only) { id -> only = id; scope.launch { state.animateScrollToItem(0) } } }
+            }
+            items(shownGroups, key = { it.id }) { g ->
                 Dimmed(arranging != null && arranging != g.id) {
                     GroupCard(
-                        g, byKey, s, dots, colors, closed[g.id] == true && arranging != g.id, Modifier.animateItem(),
+                        g, byKey, s, dots, colors, closed[g.id] == true && arranging != g.id && only != g.id, Modifier.animateItem(),
                         onToggle = { closed[g.id] = closed[g.id] != true },
                         onSort = { sort -> repo.update { setGroupSort(it, g.id, sort) } },
                         // Starts from your own order, when there is one, whatever the group is sorted by now: starting from
@@ -201,7 +209,7 @@ fun GroupsPage(
                     )
                 }
             }
-            item(key = "new") {
+            if (only == null) item(key = "new") {
                 Dimmed(arranging != null) {
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).clickable { creating = true }.padding(horizontal = CardInset + 4.dp, vertical = 16.dp),
@@ -213,7 +221,7 @@ fun GroupsPage(
                 }
             }
         }
-        if (arranging == null) GroupScrollbar(state, groups, firstGroupItem = 1, Modifier.fillMaxSize().padding(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding()))
+        if (arranging == null && only == null) GroupScrollbar(state, groups, firstGroupItem = if (s.groupChips && groups.size > 1) 2 else 1, Modifier.fillMaxSize().padding(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding()))
     }
 
     if (creating) NameDialog("New group", "") { name ->
@@ -236,6 +244,31 @@ fun GroupsPage(
             // Out of a group made by hand, an app goes back to its own group; out of a built-in one, to Other.
             repo.update { moveToGroup(moveToGroup(it, added, g.id), removed, if (g.custom) null else AppGroup.Other.name) }
             choosing = null
+        }
+    }
+}
+
+/** The category chips: All, then each group with how many apps it holds. The one picked is filled. */
+@Composable
+private fun GroupChips(groups: List<GroupView>, only: String?, onPick: (String?) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val haptics = com.zpic.launcher.ui.LocalHaptics.current
+    val chips = remember(groups) { listOf<Triple<String?, String, Int>>(Triple(null, "All", groups.sumOf { it.keys.size })) + groups.map { Triple(it.id, it.title, it.keys.size) } }
+    androidx.compose.foundation.lazy.LazyRow(
+        Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = CardInset),
+    ) {
+        items(chips, key = { it.first ?: "all" }) { (id, title, count) ->
+            val on = only == id
+            val fill by androidx.compose.animation.animateColorAsState(if (on) scheme.primary else scheme.surfaceContainerHigh, LocalMotion.current.effects(), label = "chip")
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(fill).clickable { haptics?.tick(); onPick(if (on && id != null) null else id) }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(title, style = MaterialTheme.typography.labelLarge, color = if (on) scheme.onPrimary else scheme.onSurface, maxLines = 1)
+                if (count > 0) Text(" $count", style = MaterialTheme.typography.labelLarge, color = (if (on) scheme.onPrimary else scheme.onSurfaceVariant).copy(alpha = .7f))
+            }
         }
     }
 }

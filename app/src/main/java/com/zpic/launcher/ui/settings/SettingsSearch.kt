@@ -36,6 +36,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Background colour", "Icons", "icon colour color background tonal", shownWhen = "Style isn't full colour"),
     SettingEntry("Symbol colour", "Icons", "icon colour color glyph symbol", shownWhen = "Style isn't full colour"),
     SettingEntry("Background colour", "App pages", "drawer background colour color"),
+    SettingEntry("Category chips", "App pages", "category selector filter groups chips tabs smart groups drawer", shownWhen = "App page is Smart groups"),
     SettingEntry("Back to the app pages", "App pages", "return come back reopen drawer app pages home seconds mistake accidental"),
     SettingEntry("Typeface", "Look and feel", "font text type"),
     SettingEntry("Motion", "Look and feel", "animations reduce motion expressive calm"),

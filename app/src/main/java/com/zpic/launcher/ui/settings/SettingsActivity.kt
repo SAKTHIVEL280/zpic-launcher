@@ -1253,6 +1253,7 @@ private fun AppsPage(s: Settings, up: Up) {
             Choice("A to Z rail", RailSide.entries, s.rail, { when (it) { RailSide.End -> "Right"; RailSide.Start -> "Left"; RailSide.Off -> "Off" } }, onPick = { v -> up { it.copy(rail = v) } })
         }
         if (s.drawerMode == DrawerMode.Groups) Note("Grouped by what apps are for", "Always in the same order. Long-press an app to move it to another group.")
+        if (s.drawerMode == DrawerMode.Groups) Toggle("Category chips", "A row of chips above the groups: tap one to see only that group", s.groupChips) { v -> up { it.copy(groupChips = v) } }
         if (s.drawerMode == DrawerMode.Custom) Note("Hold and drag an app to any cell", "Hold at the edge to change page.") {
             FilledTonalButton({ up { it.copy(customSlots = emptyMap()) } }) { Text("Sort A to Z") }
         }

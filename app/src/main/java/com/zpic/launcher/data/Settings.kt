@@ -181,6 +181,8 @@ data class Settings(
     /** Group ids in the order they were arranged; groups not in it follow in their default order. */
     @Personal val groupOrder: List<String> = emptyList(),
     @Personal val groupSort: Map<String, GroupSort> = emptyMap(),
+    /** A row of chips above the smart groups that shows one group at a time. */
+    val groupChips: Boolean = true,
     /** For groups ordered by hand: their apps, in order. */
     @Personal val groupAppOrder: Map<String, List<String>> = emptyMap(),
     val drawerTextSize: Int = 24,
