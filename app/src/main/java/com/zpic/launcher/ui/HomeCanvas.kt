@@ -1289,7 +1289,7 @@ fun HomePages(
                 }
                 in com.zpic.launcher.data.ZPIC_WIDGETS -> {
                     add(Triple(Icons.Outlined.Palette, "Style") { styling = c })
-                    if (c.kind == HomeKind.Note) add(Triple(Icons.Outlined.Edit, "Write") { noting = c })
+                    if (c.kind == HomeKind.Note && c.noteStyle() != NoteStyle.Voice) add(Triple(Icons.Outlined.Edit, "Write") { noting = c })
                     if (c.kind == HomeKind.Countdown) add(Triple(Icons.Outlined.Edit, "Date") { counting = c })
                 }
                 HomeKind.Folder -> add(Triple(Icons.Outlined.DriveFileRenameOutline, "Rename") { renaming = c })

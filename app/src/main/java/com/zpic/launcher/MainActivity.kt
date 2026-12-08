@@ -246,6 +246,11 @@ class MainActivity : ComponentActivity() {
             if (launchCount > 0 && motion.returns) leaving.animateTo(1.05f, motion.settle())
         }
         LaunchedEffect(resume) {
+            // Voice notes whose widget is gone for good lose their clips; one that can still be undone keeps them.
+            launch(kotlinx.coroutines.Dispatchers.IO) {
+                val live = app.home.items.map { it.id }.toSet() + listOfNotNull(app.home.undoable.value?.id)
+                com.zpic.launcher.ui.pruneVoiceNotes(this@MainActivity, live)
+            }
             if (leaving.value == 1f) return@LaunchedEffect
             if (motion.returns) { leaving.snapTo(.95f); leaving.animateTo(1f, motion.settle()) } else leaving.snapTo(1f)
         }

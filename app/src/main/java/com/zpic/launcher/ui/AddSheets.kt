@@ -4,6 +4,7 @@ import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.HourglassBottom
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -155,6 +156,7 @@ fun zpicWidgets(s: Settings, items: List<HomeCell>): List<ZpicWidget> {
         ZpicWidget(Icons.Outlined.Timer, "Timer", "Count down, with presets. Rings with your Clock app", HomeKind.Timer, sx(2), sy(2), TimerStyle.Timer.name),
         ZpicWidget(Icons.Outlined.AvTimer, "Stopwatch", "Start, pause, reset", HomeKind.Timer, sx(2), sy(1), TimerStyle.Stopwatch.name),
         ZpicWidget(Icons.Outlined.StickyNote2, "Note", "A note or a checklist, right on home", HomeKind.Note, sx(2), sy(2)),
+        ZpicWidget(Icons.Outlined.Mic, "Voice notes", "Record short voice notes and play them back. Kept on your phone", HomeKind.Note, sx(2), sy(2), NoteStyle.Voice.name),
         ZpicWidget(Icons.Outlined.Public, "World clock", "Up to four cities", HomeKind.WorldClock, sx(2), sy(1)),
         ZpicWidget(Icons.Outlined.HourglassTop, "Countdown", "Days to go until a day that matters", HomeKind.Countdown, sx(2), sy(1)),
         ZpicWidget(Icons.Outlined.FlashlightOn, "Quick actions", "Torch, camera, alarms and more", HomeKind.Actions, sx(4), sy(1)),

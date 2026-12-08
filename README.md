@@ -53,8 +53,8 @@ Apps open with the phone's own animation. Android lets only the phone's built-in
 
 ## Permissions
 
-Off until you enable them: **Accessibility** (only to lock the screen), **notification access** (for dots, the shelf and the music player), **contacts** (for search) and **calendar** (for the next event line).
-Usage access is optional, for showing apps opened outside Zpic in Recent. `QUERY_ALL_PACKAGES` reads icon packs. `EXPAND_STATUS_BAR` uses a hidden API, so swipe-down could fail on a heavily modified ROM.
+Off until you enable them: **Accessibility** (only to lock the screen), **notification access** (for dots, the shelf and the music player), **contacts** (for search), **calendar** (for the next event line) and the **microphone** (only while recording a voice note).
+Usage access is optional, for showing apps opened outside Zpic in Recent and for the Screen time widget. `QUERY_ALL_PACKAGES` reads icon packs. `EXPAND_STATUS_BAR` uses a hidden API, so swipe-down could fail on a heavily modified ROM.
 
 ## Research behind the design
 

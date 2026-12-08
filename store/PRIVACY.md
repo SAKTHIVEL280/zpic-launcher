@@ -12,8 +12,9 @@ Optional permissions, each off until you turn it on:
 
 - **Accessibility:** only to lock the screen with your gesture. Zpic reads nothing on screen.
 - **Notification access:** to count waiting notifications per app, for dots and the shelf, and to show a notification's title and text when you open it from the shelf. This is read on your phone while shown and is never saved or sent anywhere.
-- **Usage access:** only to list recently used apps.
+- **Usage access:** only to list recently used apps and to show today's screen time in the Screen time widget, worked out on your phone.
 - **Contacts:** only to find people when you turn on contact search.
 - **Calendar:** only to show your next event on the home screen.
+- **Microphone:** only while you record a voice note, which you start and stop yourself. Clips are saved in Zpic's own storage on your phone, never sent anywhere, and deleted with their widget.
 
 Notification access also lets Zpic show the music player. Contacts and calendar data are read on your phone and never stored or sent anywhere.

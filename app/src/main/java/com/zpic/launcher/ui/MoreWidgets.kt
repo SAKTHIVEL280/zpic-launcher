@@ -121,7 +121,7 @@ import kotlin.math.sin
 
 enum class SearchStyle(val label: String) { Pill("Pill"), Bar("With voice"), Minimal("Minimal") }
 enum class TimerStyle(val label: String) { Timer("Timer"), Stopwatch("Stopwatch") }
-enum class NoteStyle(val label: String) { Plain("Note"), Paper("Lined"), Checklist("Checklist") }
+enum class NoteStyle(val label: String) { Plain("Note"), Paper("Lined"), Checklist("Checklist"), Voice("Voice") }
 enum class WorldStyle(val label: String) { Digital("Digital"), Analog("Analog") }
 
 fun HomeCell.searchStyle() = SearchStyle.entries.firstOrNull { it.name == style } ?: SearchStyle.Pill
@@ -532,6 +532,7 @@ private const val DONE = "✓ "
 
 @Composable
 fun NoteWidget(cell: HomeCell, ink: Color) {
+    if (cell.noteStyle() == NoteStyle.Voice) { VoiceNoteWidget(cell, ink); return }
     val colors = rememberWidgetColors(cell, ink)
     val edit = LocalNoteEditor.current
     val update = LocalWidgetUpdate.current
