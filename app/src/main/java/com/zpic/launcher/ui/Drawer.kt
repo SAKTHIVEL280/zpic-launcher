@@ -212,6 +212,7 @@ fun AppDrawer(
     LaunchedEffect(fullyClosed) {
         if (fullyClosed) {
             query = ""
+            openFolder = null; touched = null
             focusManager.clearFocus()
             keyboard?.hide()
             listState.scrollToItem(0); gridState.scrollToItem(0)

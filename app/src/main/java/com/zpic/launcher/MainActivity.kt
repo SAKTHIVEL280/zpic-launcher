@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.onSizeChanged
@@ -554,8 +555,15 @@ class MainActivity : ComponentActivity() {
             if (motion.hints) com.zpic.launcher.ui.GestureHint(swipe, apps, settings)
             // The app pages are one plain sheet with rounded top corners that straighten as it opens.
             val sheetColor = (settings.drawerColor?.let { Color(it) } ?: androidx.compose.material3.MaterialTheme.colorScheme.surface).copy(alpha = settings.drawerOpacity * if (settings.surfaceStyle == com.zpic.launcher.data.SurfaceStyle.Blur) .86f else 1f)
-            if (drawerShown) Box(
-                Modifier.fillMaxSize()
+            // Built once, a moment after home first shows, and kept: building the app pages on the first frame of a swipe
+            // was the hitch as they opened. While closed they're kept measured but not placed, so they draw nothing and
+            // take no touches.
+            var drawerBuilt by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { kotlinx.coroutines.delay(1500); drawerBuilt = true }
+            if (drawerShown || drawerBuilt) Box(
+                Modifier
+                    .then(if (drawerShown) Modifier else Modifier.layout { m, c -> m.measure(c); layout(0, 0) {} })
+                    .fillMaxSize()
                     .graphicsLayer {
                     val p = drawer.value
                     // Past 1 the spring stretches the sheet from its base, so overshoot never bares the wallpaper below it.
