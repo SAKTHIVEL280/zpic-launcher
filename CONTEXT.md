@@ -22,15 +22,11 @@ The words the code and its reviews use for Zpic's concepts. Architecture terms (
 
 **Clock design**: one of the three looks each clock style comes in (`clockDesigns`), such as the Nothing style's pixel blocks, dot matrix and hollow dots. **Clock motion** is how its digits change: roll, flip, fade, pixels or none.
 
+**Motion**: springs that move and stop, with at most one overshoot set by the bounce slider. Nothing in Zpic moves like liquid: no water, waves, melting, drops or wobble.
+
 **Entrance**: the short animation a clock or Zpic widget plays each time home comes back. Skipped with reduced motion, or with Settle in on return off.
 
 **Zpic widget**: one of Zpic's own home items drawn by Zpic (music, battery, date, search, agenda, timer, note, world clock, countdown, quick actions). It has no minimum size and lays itself out for any cell, takes its colours from the theme (`WidgetKit`), and keeps its own options and content in its item's `opts` (a note's text, a timer's end, a world clock's cities). Different from an Android widget, which keeps the size limits its app declares.
-
-**Liquid motion**: Zpic's fluid effects, simulated as a water surface (`FluidSim.kt`): a row of columns with heights and speeds coupled like water, which waves, settles and then sleeps. It drives only the swipe hint at the screen's edge and the app pages' rising edge; nothing inside widgets moves like liquid. One switch; off with reduced motion.
-
-**Edge merge**: widgets and the shelf against a screen edge merge into it (`fusedSidesOf`, `meltToEdges`). How merged they are (`fuseAmount`) follows how far their page is from resting, and drops to none while arranging, so the join draws back and returns smoothly as pages turn. See-through, Glow and photo cards never merge.
-
-**Edge melt**: a Zpic widget or the shelf within a set distance of a screen edge is joined to it by a neck in its own colour (`meltToEdges`), thinning and parting as it moves away.
 
 **Focus mode**: a named set of apps hidden by hand or on a daily schedule.
 
