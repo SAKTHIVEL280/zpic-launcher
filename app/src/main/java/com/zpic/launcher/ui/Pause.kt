@@ -88,7 +88,7 @@ fun PauseOverlay(label: String, seconds: Int, opensToday: Int, onOpen: () -> Uni
         if (opensToday > 0) Text(if (opensToday == 1) "Opened once today" else "Opened $opensToday times today", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium, color = colors.primary)
         Spacer(Modifier.height(48.dp))
         Button(onCancel, Modifier.fillMaxWidth()) { Text("Not now") }
-        TextButton(onOpen, Modifier.fillMaxWidth(), enabled = left == 0) { Text(if (left > 0) "Open in ${left}s" else "Open $label") }
+        androidx.compose.material3.FilledTonalButton(onOpen, Modifier.fillMaxWidth(), enabled = left == 0) { Text(if (left > 0) "Open in ${left}s" else "Open $label") }
     }
     }
 }

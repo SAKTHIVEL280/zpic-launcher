@@ -102,7 +102,9 @@ internal fun DockPanelArea(panel: DockPanel?, s: Settings, onClose: () -> Unit) 
 private fun PanelTitle(text: String, action: String, onAction: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text(action, Modifier.clip(CircleShape).clickable(onClick = onAction).padding(horizontal = 10.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+        // A filled pill, so it reads as a button and not a label.
+        Text(action, Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer).clickable(onClick = onAction).padding(horizontal = 14.dp, vertical = 8.dp),
+            color = MaterialTheme.colorScheme.onSecondaryContainer, style = MaterialTheme.typography.labelLarge)
     }
 }
 

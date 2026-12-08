@@ -225,7 +225,7 @@ fun WidgetStyleSheet(cell: HomeCell, box: DpSize, s: Settings, ink: Color, onDis
             // What this widget alone has.
             KindOptions(draft, s, ::save, onMusic = { pickingMusic = true }, onZone = { pickingZone = true }, onNote = { editingNote = true }, onCountdown = { editingCountdown = true })
             val home = app.home
-            TextButton({
+            androidx.compose.material3.FilledTonalButton({
                 home.updateAll { c -> if (c.kind.isBuiltInWidget && c.id != cell.id) c.copy(look = draft.look, tint = draft.tint, bg = draft.bg, radius = draft.radius, opts = c.opts + draft.opts.filterKeys { it in SHARED_OPTS } - SHARED_OPTS.filter { it !in draft.opts }.toSet()) else c }
                 SystemActions.toast(context, "Applied to all your Zpic widgets")
             }, Modifier.padding(start = 12.dp, top = 16.dp)) { Text("Use this look on all Zpic widgets") }
@@ -257,7 +257,7 @@ private fun SettingRow(title: String, value: String?, action: String, onClick: (
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        TextButton(onClick) { Text(action) }
+        androidx.compose.material3.FilledTonalButton(onClick) { Text(action) }
     }
 }
 
@@ -338,7 +338,7 @@ private fun KindOptions(cell: HomeCell, s: Settings, save: (HomeCell) -> Unit, o
                     if (zones.size > 1) IconButton({ save(cell.withOpt("zones", (zones - z).joinToString(","))) }) { Icon(Icons.Outlined.Close, "Remove ${cityOf(z)}") }
                 }
             }
-            if (zones.size < 4) TextButton(onZone, Modifier.padding(start = 12.dp)) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(6.dp)); Text("Add a city") }
+            if (zones.size < 4) androidx.compose.material3.FilledTonalButton(onZone, Modifier.padding(start = 12.dp)) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(6.dp)); Text("Add a city") }
         }
         HomeKind.Actions -> {
             SectionTitle("Buttons")

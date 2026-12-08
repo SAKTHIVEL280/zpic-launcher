@@ -91,6 +91,7 @@ import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Palette
@@ -892,7 +893,7 @@ private fun Permissions(up: Up) {
                         "Greyed out, or says “Restricted setting”? Open Zpic's App info, tap ⋮ at the top, choose Allow restricted settings, then try again.",
                         style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                     )
-                    TextButton({ SystemActions.start(context, Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) }, contentPadding = PaddingValues(0.dp)) { Text("Open App info") }
+                    androidx.compose.material3.OutlinedButton({ SystemActions.start(context, Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) }) { Text("Open App info") }
                 }
             }
         }
@@ -1005,7 +1006,7 @@ private fun Look(s: Settings, up: Up) {
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton({ up { if (dark) it.copy(darkColours = set.colours) else it.withColours(set.colours) } }) { Text("Use") }
-                        TextButton({ up { it.copy(colourSets = it.colourSets.filter { x -> x.name != set.name }) } }) { Text("Delete") }
+                        androidx.compose.material3.OutlinedButton({ up { it.copy(colourSets = it.colourSets.filter { x -> x.name != set.name }) } }) { Text("Delete") }
                     }
                 }
             }
@@ -1158,7 +1159,11 @@ private fun ClockPage(s: Settings, up: Up) {
         ) {
             FitBox(Modifier.fillMaxSize(), maxScale = 1f, alignX = alignOf(s.clockAlignment())) { ClockFace(s, s.homeTextColor?.let { Color(it) } ?: if (light) Color.Black else Color.White, replay, s.clockAlignment().horizontal()) }
         }
-        if (s.clockIntro) RowSurface(Modifier.clickable { replay++ }) { Text("Replay entrance", color = colors.primary, style = MaterialTheme.typography.titleSmall) }
+        if (s.clockIntro) RowSurface {
+            androidx.compose.material3.FilledTonalButton({ replay++ }) {
+                Icon(Icons.Outlined.Replay, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Replay entrance")
+            }
+        }
     }
     Group("Style") {
         // Every style shown as itself, live, on your wallpaper's colours: picked by looking, not by reading names.
@@ -1591,7 +1596,7 @@ private fun ArtEditor(design: ArtDesign, target: WallpaperTarget, onTarget: (Wal
                 }
             }
             Button({ onApply(spec) }, Modifier.fillMaxWidth()) { Text("Set wallpaper") }
-            TextButton({ onSystem(spec) }, Modifier.fillMaxWidth()) { Text("Set with my phone's wallpaper app") }
+            androidx.compose.material3.OutlinedButton({ onSystem(spec) }, Modifier.fillMaxWidth()) { Text("Set with my phone's wallpaper app") }
         }
     }
 }
@@ -1666,7 +1671,7 @@ private fun WallpaperPage(s: Settings, up: Up) {
             if (v) run { app.wallpaper.makeLockFollowHome() }
         }
         if (!s.lockFollowsHome && separate) Note("Lock screen has its own wallpaper") {
-            TextButton({ run { app.wallpaper.makeLockFollowHome() } }, enabled = !busy) { Text("Use home wallpaper once") }
+            androidx.compose.material3.FilledTonalButton({ run { app.wallpaper.makeLockFollowHome() } }, enabled = !busy) { Text("Use home wallpaper once") }
         }
     }
     Group("Adjust") {
@@ -2023,7 +2028,7 @@ private fun UpdatesPage(s: Settings, up: Up) {
             "Zpic goes online only for this: to read the list of releases at github.com/${Updates.REPO} and, when you choose, to download one. " +
                 "Nothing about you or your phone is sent. Each download is checked against the file GitHub published before Android installs it.",
         ) {
-            TextButton({ open(Updates.RELEASES_PAGE) }, contentPadding = PaddingValues(0.dp)) { Text("All releases") }
+            androidx.compose.material3.OutlinedButton({ open(Updates.RELEASES_PAGE) }) { Text("All releases") }
         }
     }
 }
@@ -2046,7 +2051,7 @@ private fun FeedbackPage() {
             FilledTonalButton({ go(Feedback.url(Feedback.Kind.Feature, device)) }) { Text("Request a feature") }
         }
         Note("See what others asked for", "A thumbs-up on a bug or an idea you care about helps the most wanted get done first.") {
-            TextButton({ go(Feedback.ISSUES_PAGE) }, contentPadding = PaddingValues(0.dp)) { Text("Open bugs and ideas") }
+            androidx.compose.material3.OutlinedButton({ go(Feedback.ISSUES_PAGE) }) { Text("Open bugs and ideas") }
         }
     }
     Group("Free, and private") {
@@ -2054,7 +2059,7 @@ private fun FeedbackPage() {
             "Zpic sends nothing",
             "Posting needs a free GitHub account. You see every word before you post it; Zpic fills in only its version and your phone model (${device.summary}).",
         ) {
-            TextButton({
+            androidx.compose.material3.FilledTonalButton({
                 haptics?.tick()
                 context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Zpic details", device.text))
                 // Android 13 and later say so themselves.
@@ -2078,7 +2083,7 @@ private fun ReleaseNotes(markdown: String) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         shown.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface) }
         if (lines.size > shown.size || all && lines.size > 6) {
-            TextButton({ all = !all }, contentPadding = PaddingValues(0.dp)) { Text(if (all) "Show less" else "Show all ${lines.size} lines") }
+            androidx.compose.material3.OutlinedButton({ all = !all }) { Text(if (all) "Show less" else "Show all ${lines.size} lines") }
         }
     }
 }

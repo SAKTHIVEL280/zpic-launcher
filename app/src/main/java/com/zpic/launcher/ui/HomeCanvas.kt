@@ -482,7 +482,7 @@ internal fun NotificationPeek(app: AppEntry, w: WaitingApp, s: Settings, colors:
                 Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     AppIcon(app, s, 36, colors)
                     Text(app.label(s), Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    TextButton({ onLaunch(app, null); onClose() }) { Text("Open app") }
+                    androidx.compose.material3.FilledTonalButton({ onLaunch(app, null); onClose() }) { Text("Open app") }
                 }
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     notes.forEach { n ->
@@ -503,7 +503,7 @@ internal fun NotificationPeek(app: AppEntry, w: WaitingApp, s: Settings, colors:
                         }
                     }
                 }
-                if (notes.size > 1) TextButton({ notes.forEach { DotsService.dismiss(it.key) }; onClose() }, Modifier.align(Alignment.End).padding(end = 12.dp, top = 8.dp)) { Text("Clear all") }
+                if (notes.size > 1) androidx.compose.material3.OutlinedButton({ notes.forEach { DotsService.dismiss(it.key) }; onClose() }, Modifier.align(Alignment.End).padding(end = 12.dp, top = 8.dp)) { Text("Clear all") }
             }
         }
     }
@@ -1755,7 +1755,7 @@ private fun QuickSheet(kind: HomeKind, apps: List<AppEntry>, s: Settings, onMore
                 }
                 else -> Unit
             }
-            TextButton(onMore, Modifier.padding(top = 8.dp)) { Text("More settings") }
+            androidx.compose.material3.FilledTonalButton(onMore, Modifier.padding(top = 8.dp)) { Text("More settings") }
         }
     }
 }
