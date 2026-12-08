@@ -6,6 +6,9 @@ import com.zpic.launcher.data.colours
 import com.zpic.launcher.data.colourOf
 import com.zpic.launcher.data.ColourSlot
 import androidx.compose.foundation.border
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
 import androidx.core.net.toUri
@@ -307,10 +310,14 @@ private fun SettingsRoot(settings: Settings, direct: String?, finish: () -> Unit
         label = "route",
     ) { current ->
         val bar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+        // The page's groups, as they lay themselves out, for the section bar under the title.
+        val sections = remember(current) { androidx.compose.runtime.mutableStateListOf<Section>() }
+        val scroll = rememberScrollState()
         Scaffold(
             Modifier.fillMaxSize().nestedScroll(bar.nestedScrollConnection),
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             topBar = {
+                Column {
                 LargeFlexibleTopAppBar(
                     title = { Text(current ?: "Customize") },
                     navigationIcon = {
@@ -324,10 +331,12 @@ private fun SettingsRoot(settings: Settings, direct: String?, finish: () -> Unit
                     ),
                     scrollBehavior = bar,
                 )
+                if (current != null) SectionBar(sections, scroll)
+                }
             },
         ) { inner ->
             Column(
-                Modifier.fillMaxSize().padding(inner).verticalScroll(rememberScrollState()).navigationBarsPadding()
+                Modifier.fillMaxSize().padding(inner).verticalScroll(scroll).navigationBarsPadding()
                     .padding(horizontal = 16.dp).padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -340,7 +349,7 @@ private fun SettingsRoot(settings: Settings, direct: String?, finish: () -> Unit
                     owner.lifecycle.addObserver(observer)
                     onDispose { owner.lifecycle.removeObserver(observer) }
                 }
-                CompositionLocalProvider(LocalFound provides found, LocalResumes provides resumes) { when (current) {
+                CompositionLocalProvider(LocalFound provides found, LocalResumes provides resumes, LocalSections provides sections) { when (current) {
                     null -> if (settings.onboarded) Index(query, { query = it }) { page, row -> found = row; route = page } else Welcome(settings, update)
                     "Look and feel" -> Look(settings, update)
                     "Clock" -> ClockPage(settings, update)
@@ -364,7 +373,11 @@ private fun SettingsRoot(settings: Settings, direct: String?, finish: () -> Unit
 /** Rows joined by hairline gaps with a large outer radius: the grouped list of Android's own Settings. */
 @Composable
 private fun Group(title: String? = null, content: @Composable () -> Unit) {
-    Column {
+    // A titled group puts itself in the page's section bar, in the order the page shows it.
+    val sections = LocalSections.current
+    val section = if (title == null || sections == null) null else remember(title) { Section(title, BringIntoViewRequester()) }
+    if (section != null) DisposableEffect(section) { sections?.add(section); onDispose { sections?.remove(section) } }
+    Column(if (section == null) Modifier else Modifier.bringIntoViewRequester(section.requester).onGloballyPositioned { section.y = it.positionInParent().y }) {
         val found = rememberFound(title)
         if (title != null) Text(
             title, (if (found == null) Modifier else Modifier.bringIntoViewRequester(found.requester).graphicsLayer { alpha = 1f - found.flash.value * .6f }).padding(start = 16.dp, bottom = 8.dp),
@@ -381,6 +394,42 @@ private fun RowSurface(modifier: Modifier = Modifier, key: String? = null, conte
     val tint = MaterialTheme.colorScheme.primaryContainer
     val flash = if (found == null) Modifier else Modifier.bringIntoViewRequester(found.requester).drawBehind { drawRect(tint.copy(alpha = found.flash.value)) }
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceBright).then(flash).then(modifier).padding(horizontal = 20.dp, vertical = 16.dp)) { content() }
+}
+
+/** One titled group on a page, for the section bar: where it is, and how to scroll to it. */
+private class Section(val title: String, val requester: BringIntoViewRequester) { var y by mutableFloatStateOf(0f) }
+
+private val LocalSections = compositionLocalOf<androidx.compose.runtime.snapshots.SnapshotStateList<Section>?> { null }
+
+/**
+ * Under a page's title: a chip for each of its groups, in the page's order, that scrolls straight to it. A long page
+ * is then a list of places rather than a wall of rows. Shown only when a page has a few groups to choose between.
+ */
+@Composable
+private fun SectionBar(sections: List<Section>, scroll: androidx.compose.foundation.ScrollState) {
+    val ordered = sections.sortedBy { it.y }.distinctBy { it.title }
+    if (ordered.size < 3) return
+    // The section scrolled to: the last one whose title has reached the top, or the last of all at the very bottom.
+    val density = LocalDensity.current
+    val here = if (scroll.value >= scroll.maxValue - 1 && scroll.maxValue > 0) ordered.last()
+        else ordered.lastOrNull { it.y <= scroll.value + with(density) { 48.dp.toPx() } } ?: ordered.first()
+    val scope = rememberCoroutineScope()
+    val scheme = MaterialTheme.colorScheme
+    val haptics = LocalHaptics.current
+    Row(
+        Modifier.fillMaxWidth().background(scheme.surfaceContainer).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ordered.forEach { s ->
+            val on = s === here
+            Text(
+                s.title,
+                Modifier.clip(CircleShape).background(if (on) scheme.secondaryContainer else scheme.surfaceBright).clickable { haptics?.tick(); scope.launch { s.requester.bringIntoView() } }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.labelLarge, color = if (on) scheme.onSecondaryContainer else scheme.onSurface, maxLines = 1,
+            )
+        }
+    }
 }
 
 /** The row opened from a search result: the title of the row to scroll to and flash, while it's showing. */
