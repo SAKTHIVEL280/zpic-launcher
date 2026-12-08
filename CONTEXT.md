@@ -22,6 +22,12 @@ The words the code and its reviews use for Zpic's concepts. Architecture terms (
 
 **Clock design**: one of the three looks each clock style comes in (`clockDesigns`), such as the Nothing style's pixel blocks, dot matrix and hollow dots. **Clock motion** is how its digits change: roll, flip, fade, pixels or none.
 
+**Style**: one choice for every surface at once (`SurfaceStyle`): Standard, or Blur, where widgets are frosted, the dock, folders, notification cards and app pages see-through, and home blurs behind what opens over it.
+
+**Widget look for all**: the look a Zpic widget takes when it hasn't been given its own (`baseWidgetLook`): the one picked in Look and feel, else the style's (Blur: Frosted, else Tonal). A widget's own look, then its own colours, win over it.
+
+**More options**: fine-tuning folded under one row in a settings group (`More`), named by what's inside. Show every option keeps every fold open, and opening a folded row from search opens its fold.
+
 **Motion**: springs that move and stop, with at most one overshoot set by the bounce slider. Nothing in Zpic moves like liquid: no water, waves, melting, drops or wobble.
 
 **Entrance**: the short animation a clock or Zpic widget plays each time home comes back. Skipped with reduced motion, or with Settle in on return off.
