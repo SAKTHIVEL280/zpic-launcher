@@ -468,7 +468,7 @@ private fun NotificationShelf(waiting: List<Pair<AppEntry, WaitingApp>>, s: Sett
 internal fun NotificationPeek(app: AppEntry, w: WaitingApp, s: Settings, colors: IconColors, onLaunch: Launch, onClose: () -> Unit) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val appear = entrance(.9f, 1f)
+    val appear by entrance(.9f, 1f)
     BackHandler(onBack = onClose)
     val notes = if (s.shelfNewestFirst) w.notes else w.notes.reversed()
     Box(
@@ -1127,7 +1127,7 @@ internal fun FolderPopup(
     val motion = LocalMotion.current
     val haptics = LocalHaptics.current
     var renaming by remember { mutableStateOf(false) }
-    val appear = entrance(.9f, 1f)
+    val appear by entrance(.9f, 1f)
     BackHandler(onBack = onClose)
     val inside = remember(cell.apps, apps) { cell.apps.mapNotNull { k -> apps.firstOrNull { it.key == k } } }
     Box(
@@ -1464,7 +1464,7 @@ fun HomePages(
                         val cw = constraints.maxWidth.toFloat() / s.homeColumns; val ch = constraints.maxHeight.toFloat() / s.homeRows
                         val density = LocalDensity.current
                         val size = with(density) { DpSize((d.spanX * cw).toDp(), (d.spanY * ch).toDp()) }
-                        val lift = entrance(1f, 1.06f)
+                        val lift by entrance(1f, 1.06f)
                         Box(
                             Modifier.offset { IntOffset((d.col * cw + editor.dragOffset.x).roundToInt(), (d.row * ch + editor.dragOffset.y).roundToInt()) }
                                 .size(size).graphicsLayer { scaleX = lift; scaleY = lift; alpha = .92f },

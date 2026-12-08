@@ -311,7 +311,7 @@ fun CustomPages(
             }
             val lifted = dragging?.let { k -> apps.firstOrNull { it.key == k } }
             if (lifted != null) {
-                val grow = entrance(1f, 1.14f)
+                val grow by entrance(1f, 1.14f)
                 val size = with(density) { iconDp.dp.toPx() }
                 Box(Modifier.offset { IntOffset((pointer.x - gridOrigin.x - size / 2).roundToInt(), (pointer.y - gridOrigin.y - size / 2).roundToInt()) }.graphicsLayer { scaleX = grow; scaleY = grow }) {
                     AppIcon(lifted, s, iconDp, colors)

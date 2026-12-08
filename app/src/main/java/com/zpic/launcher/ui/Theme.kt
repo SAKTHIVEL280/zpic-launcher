@@ -121,13 +121,17 @@ class ZpicMotion(
     val stagger: Boolean get() = !reduced && entrances
 }
 
-/** A value that springs once from start to end as it appears. */
+/**
+ * A value that springs once from start to end as it appears. It's a State, to be read where it's drawn (with `by`, in a
+ * layer block): read while composing, every frame of the spring rebuilt whatever read it, which for an item lifted on
+ * home was the whole home screen.
+ */
 @Composable
-fun entrance(from: Float, to: Float): Float {
+fun entrance(from: Float, to: Float): androidx.compose.runtime.State<Float> {
     val motion = LocalMotion.current
     val value = remember { androidx.compose.animation.core.Animatable(if (motion.reduced) to else from) }
     androidx.compose.runtime.LaunchedEffect(Unit) { value.animateTo(to, motion.settle()) }
-    return value.value
+    return value.asState()
 }
 
 val LocalMotion = staticCompositionLocalOf { ZpicMotion(MotionLevel.Expressive) }
