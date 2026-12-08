@@ -67,6 +67,7 @@ import com.zpic.launcher.data.HomeKind
 import com.zpic.launcher.data.Settings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 /**
  * The widget as its app shows it in a picker. Since Android 12 most widgets ship a preview layout rather than
@@ -217,22 +218,44 @@ fun WidgetSheet(s: Settings, zpic: List<ZpicWidget>, onDismiss: () -> Unit, onZp
         PickerSearchField(query, { query = it }, "Search widgets", Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp))
         val ours = matching(listOf("Zpic" to zpic.map { it to it.title }), query).firstOrNull()?.second.orEmpty()
         val apps = matching(loaded.orEmpty(), query)
-        LazyColumn(Modifier.navigationBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (ours.isNotEmpty()) item(key = "zpic") {
-                Section("Zpic") {
-                    items(ours, key = { it.first.title }) { (w, _) ->
-                        PickerCard(if (w.onHome) "${w.title} \u00b7 on home" else w.title, dim = w.onHome, onPick = { onZpic(w) }) { ZpicPreview(w, s) { onZpic(w) } }
-                    }
+        // Two pages: Zpic's own widgets, and the ones your apps bring. Swipe between them or tap a tab; each tab says
+        // how many match while searching, so a match on the other page is never missed.
+        val pager = androidx.compose.foundation.pager.rememberPagerState(pageCount = { 2 })
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val appCount = apps.sumOf { it.second.size }
+        val searching = query.isNotBlank()
+        androidx.compose.material3.PrimaryTabRow(pager.currentPage, containerColor = androidx.compose.ui.graphics.Color.Transparent) {
+            listOf(("Zpic" to ours.size), ("Android" to appCount)).forEachIndexed { i, (name, n) ->
+                androidx.compose.material3.Tab(pager.currentPage == i, { scope.launch { pager.animateScrollToPage(i) } },
+                    text = { Text(if (searching || (i == 1 && loaded != null)) "$name · $n" else name, style = MaterialTheme.typography.titleSmall) })
+            }
+        }
+        androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize().padding(top = 12.dp)) { page ->
+            // Zpic's own fill their page as a grid of cards; apps' widgets come app by app, a row for each.
+            if (page == 0) androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                androidx.compose.foundation.lazy.grid.GridCells.Adaptive(164.dp), Modifier.fillMaxSize().navigationBarsPadding().imePadding(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (ours.isEmpty()) item(key = "nozpic", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Text("No Zpic widget matches “${query.trim()}”.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            }
-            if (loaded == null) item(key = "loading") { Text("Loading your apps' widgets\u2026", Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            else if (apps.isEmpty() && (query.isBlank() || ours.isEmpty())) item(key = "none") {
-                Text(if (query.isBlank()) "None of your apps has a widget." else "No widget matches \u201c${query.trim()}\u201d.", Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            items(apps, key = { it.first }) { (name, list) ->
-                Section(name) {
-                    items(list, key = { it.first.provider.flattenToString() + "#" + it.first.profile.hashCode() }) { (p, label) ->
-                        PickerCard(label, onPick = { onPick(p) }) { Preview(p) { onPick(p) } }
+                items(ours.size, key = { ours[it].first.title }) { i ->
+                    val w = ours[i].first
+                    PickerCard(if (w.onHome) "${w.title} · on home" else w.title, dim = w.onHome, onPick = { onZpic(w) }) { ZpicPreview(w, s) { onZpic(w) } }
+                }
+            } else LazyColumn(Modifier.fillMaxSize().navigationBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                run {
+                    if (loaded == null) item(key = "loading") { Text("Loading your apps' widgets…", Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    else if (apps.isEmpty()) item(key = "none") {
+                        Text(if (!searching) "None of your apps has a widget." else "No app widget matches “${query.trim()}”.", Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    items(apps, key = { it.first }) { (name, list) ->
+                        Section(name) {
+                            items(list, key = { it.first.provider.flattenToString() + "#" + it.first.profile.hashCode() }) { (p, label) ->
+                                PickerCard(label, onPick = { onPick(p) }) { Preview(p) { onPick(p) } }
+                            }
+                        }
                     }
                 }
             }
