@@ -300,6 +300,8 @@ private fun SettingsRoot(settings: Settings, direct: String?, directRow: String?
     val update: Up = { app.settings.update(it) }
     val motion = LocalMotion.current
     var route by rememberSaveable { mutableStateOf(direct) }
+    // Customize's own list keeps its place while a page is open, so Back returns to where you left it.
+    val rootScroll = rememberScrollState()
     // Search stays typed while a result's page is open, so Back returns to the same results.
     var query by rememberSaveable { mutableStateOf("") }
     var found by remember { mutableStateOf(directRow) }
@@ -318,7 +320,7 @@ private fun SettingsRoot(settings: Settings, direct: String?, directRow: String?
         val bar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
         // The page's groups, as they lay themselves out, for the section bar under the title.
         val sections = remember(current) { androidx.compose.runtime.mutableStateListOf<Section>() }
-        val scroll = rememberScrollState()
+        val scroll = if (current == null) rootScroll else rememberScrollState()
         Scaffold(
             Modifier.fillMaxSize().nestedScroll(bar.nestedScrollConnection),
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -438,10 +440,15 @@ private val LocalSections = compositionLocalOf<androidx.compose.runtime.snapshot
 private fun SectionBar(sections: List<Section>, scroll: androidx.compose.foundation.ScrollState) {
     val ordered = sections.sortedBy { it.y }.distinctBy { it.title }
     if (ordered.size < 3) return
-    // The section scrolled to: the last one whose title has reached the top, or the last of all at the very bottom.
+    // A chip tapped stays lit while the page sits where the tap put it, even when the page can't scroll that section
+    // all the way to the top; scrolling by hand hands the bar back to wherever the page is.
+    var pinned by remember { mutableStateOf<Pair<Section, Int>?>(null) }
+    var moving by remember { mutableStateOf<Section?>(null) }
+    // Otherwise the section scrolled to: the last one whose title has reached the top, or the last at the very bottom.
     val density = LocalDensity.current
-    val here = if (scroll.value >= scroll.maxValue - 1 && scroll.maxValue > 0) ordered.last()
-        else ordered.lastOrNull { it.y <= scroll.value + with(density) { 48.dp.toPx() } } ?: ordered.first()
+    val here = moving ?: pinned?.takeIf { it.second == scroll.value }?.first
+        ?: if (scroll.value >= scroll.maxValue - 1 && scroll.maxValue > 0) ordered.last()
+        else ordered.lastOrNull { it.y <= scroll.value + with(density) { 8.dp.toPx() } } ?: ordered.first()
     val scope = rememberCoroutineScope()
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalHaptics.current
@@ -451,9 +458,19 @@ private fun SectionBar(sections: List<Section>, scroll: androidx.compose.foundat
     ) {
         ordered.forEach { s ->
             val on = s === here
+            // The lit chip slides into view along the bar when the page scrolls to a section whose chip is off its edge.
+            val chip = remember { BringIntoViewRequester() }
+            LaunchedEffect(on) { if (on) chip.bringIntoView() }
             Text(
                 s.title,
-                Modifier.clip(CircleShape).background(if (on) scheme.secondaryContainer else scheme.surfaceBright).clickable { haptics?.tick(); scope.launch { s.requester.bringIntoView() } }
+                Modifier.bringIntoViewRequester(chip).clip(CircleShape).background(if (on) scheme.secondaryContainer else scheme.surfaceBright).clickable {
+                    haptics?.tick()
+                    // Its title to the very top of the page, not just into view.
+                    scope.launch {
+                        moving = s
+                        try { scroll.animateScrollTo(s.y.roundToInt().coerceIn(0, scroll.maxValue)) } finally { moving = null; pinned = s to scroll.value }
+                    }
+                }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.labelLarge, color = if (on) scheme.onSecondaryContainer else scheme.onSurface, maxLines = 1,
             )
