@@ -1149,6 +1149,9 @@ private fun HomePage(s: Settings, up: Up) {
     Group("Pinned apps") {
         Choice("Align", HomeAlign.entries, s.align, onPick = { v -> up { it.copy(align = v) } })
         Choice("Show as", FavStyle.entries, s.favStyle, { when (it) { FavStyle.Text -> "Names"; FavStyle.IconText -> "Both"; FavStyle.Icons -> "Icons" } }, hint = "Both puts each app's icon beside its name", onPick = { v -> up { it.copy(favStyle = v) } })
+        if (s.favStyle == FavStyle.IconText) Choice("Icon side", com.zpic.launcher.data.IconSide.entries, s.favIconSide, { it.title },
+            hint = if (s.favIconSide == com.zpic.launcher.data.IconSide.Auto) "On the side the list is aligned to, so the icons line up along its edge" else null,
+            onPick = { v -> up { it.copy(favIconSide = v) } })
         Note("Size follows the area", "Hold the pinned apps on your home screen and pull a corner. To pin an app, hold it anywhere and choose Add to pinned list.")
     }
     PinnedOrder(s, up)

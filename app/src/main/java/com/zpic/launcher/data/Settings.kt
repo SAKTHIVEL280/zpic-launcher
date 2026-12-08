@@ -38,6 +38,8 @@ enum class ShelfLayout(val title: String) { Auto("By its shape"), Row("Row"), Co
 enum class DockStyle { Plain, Pill, Bar }
 enum class SearchPosition { Bottom, Top }
 enum class FavStyle { Text, IconText, Icons }
+/** Which side of its name a pinned app's icon sits: Automatic puts it on the side the list is aligned to. */
+enum class IconSide(val title: String) { Auto("Automatic"), Left("Left"), Right("Right") }
 enum class DrawerMode { Text, Icons, Custom, Groups }
 enum class RailSide { End, Start, Off }
 enum class IconStyle { System, Tonal, Surface, TwoTone, Ghost, Monogram }
@@ -145,6 +147,7 @@ data class Settings(
     @Personal val intention: String = "",
     val align: HomeAlign = HomeAlign.Start,
     val favStyle: FavStyle = FavStyle.Text,
+    val favIconSide: IconSide = IconSide.Auto,
     @Personal val favorites: List<String> = emptyList(),
     @Personal val widgetId: Int = -1,
     val grid: List<HomeCell>? = null,

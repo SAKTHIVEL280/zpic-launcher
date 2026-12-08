@@ -125,6 +125,13 @@ private fun PinnedRow(
     app: AppEntry, settings: Settings, dot: Boolean, ink: Color, colors: IconColors, textSp: Float, icon: Int,
     horizontal: Arrangement.Horizontal, onLaunch: Launch,
 ) {
+    // The icon after the name puts every icon of a right-aligned list in one straight column along its edge.
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val iconAfter = textSp > 0f && when (settings.favIconSide) {
+        com.zpic.launcher.data.IconSide.Auto -> settings.align == HomeAlign.End
+        com.zpic.launcher.data.IconSide.Left -> rtl
+        com.zpic.launcher.data.IconSide.Right -> !rtl
+    }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -133,12 +140,13 @@ private fun PinnedRow(
             .clickable(source, null, enabled = !LocalHomeEditing.current) { onLaunch(app, coords[0]?.toRect()) },
         horizontalArrangement = horizontal, verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon > 0) AppIcon(app, settings, icon, colors, pressed = pressed, named = textSp <= 0f)
+        if (icon > 0 && !iconAfter) AppIcon(app, settings, icon, colors, pressed = pressed, named = textSp <= 0f)
         if (textSp > 0f) Text(
-            app.label(settings), Modifier.padding(start = if (icon > 0) 12.dp else 0.dp),
+            app.label(settings), Modifier.weight(1f, fill = false).padding(start = if (icon > 0 && !iconAfter) 12.dp else 0.dp, end = if (iconAfter) 12.dp else 0.dp),
             style = inkStyle(ink).copy(fontSize = textSp.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        if (dot) Spacer(Modifier.padding(start = 8.dp).size(6.dp).clip(CircleShape).background(ink))
+        if (dot) Spacer(Modifier.padding(start = if (iconAfter) 0.dp else 8.dp, end = if (iconAfter) 8.dp else 0.dp).size(6.dp).clip(CircleShape).background(ink))
+        if (icon > 0 && iconAfter) AppIcon(app, settings, icon, colors, pressed = pressed, named = false)
     }
 }
 

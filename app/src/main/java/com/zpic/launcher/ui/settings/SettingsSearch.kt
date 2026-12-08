@@ -97,6 +97,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Today's intention", "Home screen", "intention goal focus text note"),
     SettingEntry("Align", "Home screen", "pinned apps alignment left right"),
     SettingEntry("Show as", "Home screen", "pinned apps text icons favourites favorites"),
+    SettingEntry("Icon side", "Home screen", "pinned apps icon logo left right side position both", shownWhen = "Show as is Both"),
     SettingEntry("Pinned order", "Home screen", "pinned apps favourites favorites order reorder", shownWhen = "you have pinned apps"),
     SettingEntry("Reset home screen", "Home screen", "start over default layout", row = "Start over"),
     // App pages
