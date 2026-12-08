@@ -41,7 +41,7 @@ A free, open-source alternative to launchers like Nova, Niagara, Lawnchair and O
 | Search | Apps, contacts, Zpic's own settings (opened at the row), phone settings, app shortcuts if you switch them on, a calculator, and web fallback |
 | App pages | Names A to Z, icons with labels, custom pages (drag apps to any cell), smart groups you can add to, rename, rearrange and sort (by name, use, recency or by hand), with a scroll bar that jumps group by group and category chips that show one group at a time. A separate Recent card with how long ago each app was used |
 | Icons | Full colour, Tonal, Surface, Two-tone, Glyph only, Monogram; icons that match your widgets; 7 shapes; Nova/ADW icon packs |
-| Wallpaper | 60 original designs, 10 in the spirit of each of Pixel, Nothing, One UI, iOS, OxygenOS and HyperOS. Tap one to set its colours, detail and light version. Or use a photo; apply to Home, Lock or both; keep the lock screen matched; dim |
+| Wallpaper | 8 original scenes that change as you unlock: Daybreak, Eclipse, Bloom, Aperture, Doorway, Orbit, Paper and Signal, each in 3 colour sets. Set one moving and the lock screen's moment turns into home's as the phone unlocks (it draws nothing at rest); set it still and the lock screen gets the first moment, home the second. Each plays its unlock in the picker. Or use a photo; apply to Home, Lock or both; keep the lock screen matched; dim |
 | Focus | Focus modes with schedules, a pause before distracting apps, daily open counts, hidden apps, notification dots |
 | Backup | Save and restore the whole setup as one JSON file |
 
@@ -49,7 +49,7 @@ Icons drawn as flat PNG or JPG images are converted too: the logo is lifted off 
 
 Smart groups use the app's name, what it can do (an app that handles `upi://pay` is a payment app) and its declared category. Their order never changes with use, so muscle memory holds. Long-press an app to move it. Any single icon can be changed from its long-press menu.
 
-Wallpapers are written to home and lock separately, and can be handed to the phone's own wallpaper app.
+Still wallpapers are written to home and lock separately, and can be handed to the phone's own wallpaper app. The moving wallpaper is set through Android's own live-wallpaper preview.
 
 Apps open with the phone's own animation. Android lets only the phone's built-in launcher run the shared icon-to-window transition, and since Android 13 it ignores other launchers' custom ones, so Zpic offers none; home eases back with it instead.
 

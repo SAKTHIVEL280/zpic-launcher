@@ -44,6 +44,8 @@ The words the code and its reviews use for Zpic's concepts. Architecture terms (
 
 **Launch gate**: the decision, on tapping an app, between opening it now and showing the pause first (`LaunchGate`). A distracting app always gets the pause; any app gets it once it reaches the daily open limit.
 
+**Scene**: one of Zpic's wallpapers (`Scenes`), drawn at an unlock progress from 0 (the lock screen's moment) to 1 (home's), in one of its **colour sets** (`Tones`). Set **moving**, `MotionWallpaper` shows 0 while locked and plays to 1 as the phone unlocks, drawing nothing at rest; set **still**, the lock screen gets 0 and home 1. Nothing in a scene moves like liquid.
+
 **Wallpaper facts**: what Zpic knows about the home wallpaper on screen: its id, accent colour, the system's dark-text hint and primary luminance (`WallpaperFacts`). Text colour and protection are decided from these, plus Zpic's own brightness map when it set the wallpaper itself.
 
 **Your colours**: colours a person picks instead of the automatic ones: the clock (Custom clock tint), the text on the wallpaper, the date lines, icon background and symbol, the dock and the app pages. Null means automatic, chosen to suit the wallpaper and theme.
