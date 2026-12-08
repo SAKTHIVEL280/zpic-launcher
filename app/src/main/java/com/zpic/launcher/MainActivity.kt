@@ -422,6 +422,9 @@ class MainActivity : ComponentActivity() {
                     if (editor.editing) return@pointerInput
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        // Over the open app pages or the pause screen the touch is theirs: not even watched, so two fingers
+                        // can still scroll there.
+                        if (drawer.isShown || pending != null) return@awaitEachGesture
                         var two = false
                         var startDist = 0f; var startY = 0f; var lastDist = 0f; var lastY = 0f
                         while (true) {
@@ -446,7 +449,8 @@ class MainActivity : ComponentActivity() {
                                 dy > slop -> settings.twoFingerDown
                                 else -> null
                             }
-                            if (b != null && b.action != Gesture.None) { haptics.tick(); latestGesture(b) }
+                            // Home's alone: a pinch over the open app pages or the pause screen is theirs, not home's.
+                            if (b != null && b.action != Gesture.None && !drawer.isShown && pending == null) { haptics.tick(); latestGesture(b) }
                         }
                     }
                 }
