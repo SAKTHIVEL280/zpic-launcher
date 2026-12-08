@@ -135,7 +135,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     // Wallpaper
     SettingEntry("Set wallpapers on", "Wallpaper", "photos apply wallpaper home lock both"),
     SettingEntry("Choose a photo", "Wallpaper", "photos picture image gallery wallpaper", row = "Your photos"),
-    SettingEntry("Moving wallpaper", "Wallpaper", "live animated moving unlock lock screen daybreak eclipse bloom aperture doorway orbit paper signal designs scenes"),
+    SettingEntry("Moving wallpaper", "Wallpaper", "live animated moving unlock lock screen aura dunes desert daybreak mountains horizon planet fold paper forms clay eclipse signal dots designs scenes"),
     SettingEntry("Keep lock screen matched", "Wallpaper", "lock screen wallpaper same"),
     SettingEntry("Dim wallpaper", "Wallpaper", "darken dim brightness"),
     // Gestures

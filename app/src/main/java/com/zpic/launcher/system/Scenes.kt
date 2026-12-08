@@ -30,11 +30,33 @@ class Tones(val name: String, vararg colors: Long) {
 }
 
 /**
- * A wallpaper drawn at two moments: [Stage.p] 0 is the lock screen, 1 the home screen. Set still, the lock screen
- * shows the first and home the last; set moving, the one turns into the other as the phone unlocks.
- * [swatch] names the three colours that best show a colour set at a glance.
+ * A wallpaper at two moments: 0 is the lock screen, 1 the home screen. Set still, the lock screen shows the first
+ * and home the second; set moving, the one turns into the other as the phone unlocks. [swatch] names the three
+ * colours that best show a colour set at a glance.
+ *
+ * A lit scene is painted by the pixel ([lit] gives its shader for each moment), so its light, shadows and haze are
+ * real; the two frames are rendered once, kept, and blended by [reveal] as the phone unlocks. [paint] draws what
+ * moves or must stay sharp, over the frames (or, for a scene that isn't lit, all of it). [grain] is the film grain
+ * laid over everything.
  */
-class Scene(val id: String, val name: String, val about: String, val tones: List<Tones>, val swatch: IntArray, val paint: Stage.() -> Unit)
+class Scene(
+    val id: String, val name: String, val about: String, val tones: List<Tones>, val swatch: IntArray,
+    val lit: Lit? = null, val reveal: Reveal = Reveal.Fade, val grain: Float = .045f, val paint: Stage.() -> Unit = {},
+)
+
+/** A lit scene's shader for one colour set at one moment. [aspect] is the screen's height over its width. */
+fun interface Lit { fun shader(t: Tones, home: Boolean, aspect: Float): Raster.Shader }
+
+/** How home's frame takes over from the lock screen's as the phone unlocks. */
+sealed interface Reveal {
+    /** The one dissolves into the other. */
+    data object Fade : Reveal
+    /** Home's light spreads out from a point ([x], [y] as fractions of the screen) until it covers everything. */
+    data class From(val x: Float, val y: Float) : Reveal
+}
+
+/** A lit scene's two frames, at the size they were rendered. */
+class Frames(val lock: Bitmap, val home: Bitmap)
 
 /** How long unlocking takes to turn the lock screen's frame into home's. */
 const val UNLOCK_MS = 1500L
@@ -183,48 +205,375 @@ private fun lerp(a: Float, b: Float, f: Float) = a + (b - a) * f
 
 // ---------------------------------------------------------------- The scenes
 
-private val daybreak = Scene(
-    "daybreak", "Daybreak", "Night lifts and the sun clears the hills",
-    listOf(
-        // Night sky top, middle, horizon; day sky top, middle, horizon; sun; far hill and near hill at night, then by day.
-        Tones("Coast", 0xFF060A1C, 0xFF121A3A, 0xFF2E2C55, 0xFF2A5482, 0xFF86A4C6, 0xFFF4C7A0, 0xFFFFEDCB, 0xFF262852, 0xFF070A1A, 0xFF7088AC, 0xFF1C2B46),
-        Tones("Desert", 0xFF0D0716, 0xFF2A1430, 0xFF4E2340, 0xFF5E3C70, 0xFFD5827A, 0xFFF8C38F, 0xFFFFE6B6, 0xFF3C1C36, 0xFF120812, 0xFFA65E69, 0xFF3D1E30),
-        Tones("Alpine", 0xFF04101A, 0xFF0C2433, 0xFF1F3A48, 0xFF3F7696, 0xFFADC9D5, 0xFFF4DFC8, 0xFFFFF5E4, 0xFF183442, 0xFF061219, 0xFF809FB0, 0xFF21424F),
-    ),
-    intArrayOf(3, 5, 10),
-) {
-    val q = ease(p)
-    val horizon = h * .7f
-    vertical(intArrayOf(at(0, 3), at(1, 4), at(2, 5)), floatArrayOf(0f, .6f, 1f), 0f, horizon + h * .06f)
-    stars(110, 11, horizon * .9f, 1f - seg(0f, .55f))
-    val sunR = w * .068f
-    val sx = w * .66f
-    val sy = lerp(horizon + sunR * 1.8f, horizon - h * .11f, q)
-    // The glow along the horizon comes up before the sun does.
-    c.save(); c.scale(1f, .34f, sx, horizon)
-    glow(sx, horizon, w * 1.15f, t[5], .16f + .5f * ease(seg(0f, .7f)))
-    c.restore()
-    glow(sx, sy, w * .6f, t[6], .08f + .55f * q)
-    disc(sx, sy, sunR, mixOk(t[5], t[6], q))
-    for (i in 0..3) {
-        val f = i / 3f
-        val base = horizon - h * .03f + i * h * .042f
-        val amp = h * (.075f - i * .013f)
-        val color = mixOk(at(7, 9), at(8, 10), f)
-        val a = i * 1.9f + .4f
-        land(color) { x ->
-            val v = x / w
-            // Far ridges are peaked like mountains, the near ones round like hills.
-            val peaked = .6f * (1f - abs(sin(v * 3.4f + a))) + .28f * (1f - abs(sin(v * 7.9f + a * 1.3f))) + .12f * (.5f + .5f * sin(v * 19f + a))
-            val round = .55f * (.5f + .5f * sin(v * 4.1f + a)) + .3f * (.5f + .5f * sin(v * 9.7f + a * 2.3f)) + .15f * (.5f + .5f * sin(v * 21f + a * .7f))
-            base - amp * lerp(peaked, round, f).pow(1.35f)
-        }
-        // Haze settles in the valley in front of each far ridge, which is what makes the distance read.
-        if (i < 3) vertical(intArrayOf(alpha(at(2, 5), 0f), alpha(at(2, 5), .2f - i * .05f)), null, base - amp * .4f, base + h * .05f)
-    }
-    grain(.05f)
-}
+private fun lit(c: Int) = Raster.lin(c)
+private fun Tones.lit() = c.map { Raster.lin(it) }
 
+/** Colour that pools low in the dark and, unlocked, rises and blooms: soft fields of light over a deep ground. */
+private val aura = Scene(
+    "aura", "Aura", "Colour pooled in the dark rises and blooms",
+    listOf(
+        // Ground, then five fields of colour.
+        Tones("Dusk", 0xFF0B0916, 0xFF6A4CFF, 0xFFFF7A59, 0xFFFF4F8B, 0xFF2C2380, 0xFFFFC08A),
+        Tones("Lagoon", 0xFF03101A, 0xFF19C2C9, 0xFF2D63FF, 0xFF0B8F9E, 0xFF113068, 0xFF8FE3FF),
+        Tones("Moss", 0xFF0A100B, 0xFF93B864, 0xFF3D7A4C, 0xFFD8C176, 0xFF24492F, 0xFFF0E2AE),
+    ),
+    intArrayOf(0, 1, 2),
+    lit = Lit { t, home, aspect ->
+        val c = t.lit()
+        // x, y (as a fraction of the height), radius across, radius down, strength.
+        val fields = if (home) listOf(
+            floatArrayOf(.18f, .74f, .62f, .30f, .95f), floatArrayOf(.86f, .64f, .55f, .26f, .9f), floatArrayOf(.52f, .93f, .7f, .24f, .9f),
+            floatArrayOf(.32f, .50f, .5f, .22f, .55f), floatArrayOf(.78f, .99f, .45f, .2f, .75f),
+        ) else listOf(
+            floatArrayOf(.22f, .98f, .42f, .16f, .7f), floatArrayOf(.82f, 1.02f, .38f, .14f, .6f), floatArrayOf(.5f, 1.06f, .55f, .14f, .65f),
+            floatArrayOf(.3f, .9f, .3f, .1f, .25f), floatArrayOf(.74f, 1.08f, .3f, .1f, .4f),
+        )
+        Raster.Shader { x, y, out ->
+            val yn = y / aspect
+            // A slow wander in where each field reaches, so the edges are organic rather than perfect ellipses.
+            val wx = .05f * Raster.fbm(x * 1.4f, yn * 1.4f, 3); val wy = .04f * Raster.fbm(x * 1.4f + 7f, yn * 1.4f, 3)
+            out[0] = c[0][0]; out[1] = c[0][1]; out[2] = c[0][2]
+            fields.forEachIndexed { i, f ->
+                val dx = (x + wx - f[0]) / f[2]; val dy = (yn + wy - f[1]) / f[3]
+                val k = f[4] * kotlin.math.exp(-(dx * dx + dy * dy))
+                val col = c[1 + i]
+                for (j in 0..2) out[j] += (col[j] - out[j]) * k
+            }
+            // A soft vignette keeps the eye in the middle and the corners quiet.
+            val v = 1f - .28f * Raster.smooth(.45f, 1.15f, hypot(x - .5f, (yn - .62f) * 1.3f) * 1.4f)
+            for (j in 0..2) out[j] *= v
+        }
+    },
+    reveal = Reveal.From(.5f, 1.08f), grain = .07f,
+)
+
+/** A desert from just above the sand: dunes running to the horizon, by moonlight, then in low golden sun. */
+private val dunes = Scene(
+    "dunes", "Dunes", "Moonlit dunes warm into golden hour",
+    listOf(
+        // Night sky top and low, moonlight; day sky top and low, sunlight; the sand.
+        Tones("Sahara", 0xFF040714, 0xFF1A2140, 0xFF8EA6E0, 0xFF3A6EA8, 0xFFF3C79B, 0xFFFFD6A0, 0xFFD69A5E),
+        Tones("Gypsum", 0xFF05070C, 0xFF1A1E28, 0xFFA8B8D8, 0xFF7FA8D0, 0xFFEEF1F2, 0xFFFFF2DE, 0xFFE6E0D4),
+        Tones("Rose", 0xFF090611, 0xFF2A1F38, 0xFFB4A2E0, 0xFF8A6FA8, 0xFFF6C4B0, 0xFFFFCDB4, 0xFFD49080),
+    ),
+    intArrayOf(3, 4, 6),
+    lit = Lit { t, home, aspect ->
+        val c = t.lit()
+        val top = c[if (home) 3 else 0]; val low = c[if (home) 4 else 1]; val light = c[if (home) 5 else 2]; val sand = c[6]
+        // A low sun from the right and ahead; the moon higher, from the left.
+        val (lx, ly, lz) = (if (home) floatArrayOf(.36f, .13f, .92f) else floatArrayOf(-.34f, .15f, .93f)).let { v -> val l = Raster.length(v[0], v[1], v[2]); floatArrayOf(v[0] / l, v[1] / l, v[2] / l) }
+        val intensity = if (home) 1.35f else .32f
+        val ambient = if (home) .3f else .09f
+        // Camera: just above the sand, looking a little down toward the horizon.
+        val ey = 2.4f; val pitch = -.07f
+        val cp = kotlin.math.cos(pitch); val sp = kotlin.math.sin(pitch)
+        val focal = 2.2f
+        fun dune(v: Float) = .5f + .5f * sin(v + .9f * sin(v))
+        fun height(x: Float, z: Float): Float {
+            val w = Raster.fbm(x * .05f, z * .05f, 2) * 2.2f
+            return 1.25f * dune((x * .86f + z * .5f) * .42f + w) + .45f * dune((x * -.3f + z * .95f) * .9f + w * 1.4f)
+        }
+        // The sun's place in the sky, for the glow, as it would appear on screen.
+        val sunU = lx / lz * focal; val sunV = (ly - sp * lz) / lz * focal
+        Raster.Shader { x, y, out ->
+            val u = (x - .5f) * 2f; val v = (aspect * .5f - y) * 2f + .25f * aspect
+            // Ray from the camera: forward is +z, pitched down a little.
+            var dx = u; var dy = v * cp + focal * sp; var dz = focal * cp - v * sp
+            val dl = Raster.length(dx, dy, dz); dx /= dl; dy /= dl; dz /= dl
+            fun sky(out: FloatArray) {
+                val k = (dy * 3f + .1f).coerceIn(0f, 1f)
+                Raster.mix(low, top, k.pow(.7f), out)
+                val g = hypot(u - sunU, v - sunV)
+                if (home) {
+                    val glow = .7f * kotlin.math.exp(-g / .9f) + .9f * kotlin.math.exp(-g / .14f)
+                    for (j in 0..2) out[j] += light[j] * glow * .6f
+                    if (g < .07f) Raster.mix(out, floatArrayOf(light[0] * 1.6f, light[1] * 1.6f, light[2] * 1.6f), Raster.smooth(.07f, .06f, g), out)
+                } else {
+                    for (j in 0..2) out[j] += light[j] * .2f * kotlin.math.exp(-g / .45f)
+                    if (g < .045f) Raster.mix(out, floatArrayOf(.85f, .88f, .96f), Raster.smooth(.045f, .038f, g), out)
+                    val gx = (x * 170f).toInt(); val gy = (y * 170f).toInt()
+                    if (Raster.hash(gx, gy) < .005f) { val b = (.3f + .6f * Raster.hash(gy, gx)) * k; for (j in 0..2) out[j] += b }
+                }
+            }
+            if (dy > .02f) { sky(out); return@Shader }
+            var tt = .3f; var hit = false; var px = 0f; var py = 0f; var pz = 0f
+            for (i in 0 until 140) {
+                px = dx * tt; py = ey + dy * tt; pz = dz * tt
+                val gap = py - height(px, pz)
+                if (gap < .004f * tt) { hit = true; break }
+                tt += (gap * .55f).coerceIn(.02f, 2.5f)
+                if (tt > 140f) break
+            }
+            if (!hit) { sky(out); return@Shader }
+            val e = .03f
+            val h0 = height(px, pz)
+            var nx = -(height(px + e, pz) - h0) / e; var nz = -(height(px, pz + e) - h0) / e
+            // Wind ripples, felt in the light but too fine to change the shape: long lines across the slope.
+            val rip = kotlin.math.cos((px * .8f + pz * .6f) * 9f + Raster.noise(px * .3f, pz * .3f) * 3f) * .09f * kotlin.math.exp(-tt * .03f)
+            nx += rip * .8f; nz += rip * .6f
+            val nl = Raster.length(nx, 1f, nz); val sx = nx / nl; val sy = 1f / nl; val sz = nz / nl
+            val diff = (sx * lx + sy * ly + sz * lz).coerceIn(0f, 1f)
+            // Soft shadow: march toward the light over the sand.
+            var shadow = 1f; var st = .15f
+            for (i in 0 until 24) {
+                val qx = px + lx * st; val qy = h0 + .02f + ly * st; val qz = pz + lz * st
+                val gap = qy - height(qx, qz)
+                shadow = minOf(shadow, 10f * gap / st)
+                if (shadow < .01f) break
+                st += (.18f + st * .12f)
+                if (st > 18f) break
+            }
+            shadow = shadow.coerceIn(0f, 1f)
+            for (j in 0..2) out[j] = sand[j] * (light[j] * intensity * diff * shadow + (low[j] * .6f + top[j] * .4f) * ambient * (.6f + .4f * sy))
+            // Distance fills with the air's colour.
+            // Into the sky's own colour in that direction, sun glow and all, so the far sand meets the horizon without a seam.
+            val air = FloatArray(3); sky(air)
+            Raster.mix(out, air, 1f - kotlin.math.exp(-tt * (if (home) .022f else .026f)), out)
+        }
+    },
+    reveal = Reveal.From(.85f, .45f), grain = .05f,
+)
+
+/** Mountains in layers with real distance in the air between them: night over the range, then dawn. */
+private val daybreak = Scene(
+    "daybreak", "Daybreak", "Night lifts over the range and the sun clears the peaks",
+    listOf(
+        // Sky top and horizon at night, then by day; sun; far and near ridge at night, then by day; haze at night, then by day.
+        Tones("Coast", 0xFF060A1C, 0xFF25284E, 0xFF2B5A8C, 0xFFF3C6A0, 0xFFFFF1D6, 0xFF2A2C57, 0xFF070917, 0xFF7E96B9, 0xFF18263F, 0xFF33355F, 0xFFE8B99C),
+        Tones("Desert", 0xFF0D0716, 0xFF472140, 0xFF5E3C70, 0xFFF8BF8C, 0xFFFFE6B8, 0xFF3C1B36, 0xFF100711, 0xFFA95F6A, 0xFF371B2C, 0xFF542846, 0xFFECA68A),
+        Tones("Alpine", 0xFF04101A, 0xFF1D3846, 0xFF3F7696, 0xFFF3DFC9, 0xFFFFF6E6, 0xFF183441, 0xFF051118, 0xFF85A4B4, 0xFF1D3D4A, 0xFF29485A, 0xFFDAD4C9),
+    ),
+    intArrayOf(2, 3, 8),
+    lit = Lit { t, home, aspect ->
+        val c = t.lit()
+        val top = c[if (home) 2 else 0]; val hor = c[if (home) 3 else 1]; val sun = c[4]
+        val far = c[if (home) 7 else 5]; val near = c[if (home) 8 else 6]; val haze = c[if (home) 10 else 9]
+        val n = 5
+        // Each rendering thread keeps its own: shared, the rows painted in parallel overwrote each other's ridges.
+        val lines = ThreadLocal.withInitial { FloatArray(n) }
+        val sunX = .66f; val sunY = .555f
+        Raster.Shader { x, y, out ->
+            val yn = y / aspect
+            val ridges = lines.get()!!
+            for (i in 0 until n) {
+                val base = .56f + i * .072f
+                val amp = .17f - i * .024f
+                val f = i / (n - 1f)
+                val k = x * (1.6f + i * .3f) + i * 13.7f
+                // Far ranges peak sharply with fine detail; near ones roll, rounder and calmer, as hills do up close.
+                val peak = (1f - kotlin.math.abs(Raster.noise(k, i * 5.1f))).pow(1.7f - .8f * f)
+                val detail = (.3f - .18f * f) * (Raster.fbm(k * (2.7f - f), i * 3.3f, 3 - (f * 1.5f).toInt()) * .5f + .5f)
+                ridges[i] = base - amp * (.75f * peak + detail)
+            }
+            var layer = -1
+            for (i in n - 1 downTo 0) if (yn >= ridges[i]) { layer = i; break }
+            if (layer < 0) {
+                Raster.mix(top, hor, Raster.smooth(0f, .6f, yn).pow(1.3f), out)
+                if (home) {
+                    val d = hypot(x - sunX, yn - sunY)
+                    val glow = .55f * kotlin.math.exp(-d / .2f) + .8f * kotlin.math.exp(-d / .045f)
+                    for (j in 0..2) out[j] += sun[j] * glow
+                    if (d < .03f) for (j in 0..2) out[j] = out[j] + (sun[j] * 1.6f - out[j]) * Raster.smooth(.03f, .026f, d)
+                } else {
+                    val gx = (x * 170f).toInt(); val gy = (yn * 380f).toInt()
+                    val r = Raster.hash(gx, gy)
+                    if (r < .006f) { val b = (.35f + .65f * Raster.hash(gy, gx)) * (1f - yn / .6f).coerceAtLeast(0f) * .9f; for (j in 0..2) out[j] += b }
+                }
+                return@Shader
+            }
+            val f = layer / (n - 1f)
+            Raster.mix(far, near, f.pow(.8f), out)
+            Raster.mix(out, haze, (1f - f).pow(1.4f) * .72f, out)
+            // Lower in each range, a little darker, as the slopes turn away from the sky.
+            val shadeBy = 1f - .2f * Raster.smooth(0f, .22f, yn - ridges[layer])
+            for (j in 0..2) out[j] *= shadeBy
+            // Haze pools at the foot of each range, in front of the next.
+            // Along each range's smooth foot, not its jagged line, so the haze lies level instead of hanging in curtains.
+            if (layer < n - 1) Raster.mix(out, haze, kotlin.math.exp(-((.56f + (layer + 1) * .072f - .05f) - yn).coerceAtLeast(0f) * 24f) * (if (home) .48f else .3f), out)
+        }
+    },
+    reveal = Reveal.From(.66f, .555f), grain = .045f,
+)
+
+/** The curve of a planet from orbit: its night side edged in a thin line of air, then the sun breaking over the rim. */
+private val horizon = Scene(
+    "horizon", "Horizon", "Sunrise breaks over the edge of a planet",
+    listOf(
+        // Space; air; air near the sun; the night side; the day side; the rim.
+        Tones("Earth", 0xFF020309, 0xFF3D8BFF, 0xFFFF9E5A, 0xFF02050B, 0xFF1D3D60, 0xFF9CCBFF),
+        Tones("Mars", 0xFF060304, 0xFFFF7A4D, 0xFFFFC48C, 0xFF0A0505, 0xFF5B2B1F, 0xFFFFB28C),
+        Tones("Aurora", 0xFF010605, 0xFF2EE6B0, 0xFFC4FF8C, 0xFF020807, 0xFF11433A, 0xFF8CFFD9),
+    ),
+    intArrayOf(0, 1, 2),
+    lit = Lit { t, home, aspect ->
+        val c = t.lit()
+        val r = 1.45f
+        val cx = .5f; val cy = aspect * .63f + r
+        val sx = .73f
+        val sy = cy - kotlin.math.sqrt(r * r - (sx - cx) * (sx - cx)) - .004f
+        val lsx = sx - cx; val lsy = sy - cy; val lsz = -.32f * r
+        val ll = Raster.length(lsx, lsy, lsz)
+        Raster.Shader { x, y, out ->
+            val dx = x - cx; val dy = y - cy
+            val d = kotlin.math.sqrt(dx * dx + dy * dy)
+            val alt = d - r
+            val sd = hypot(x - sx, y - sy)
+            val near = kotlin.math.exp(-sd / .38f)
+            if (alt > 0f) {
+                out[0] = c[0][0]; out[1] = c[0][1]; out[2] = c[0][2]
+                val gx = (x * 220f).toInt(); val gy = (y * 220f).toInt()
+                if (Raster.hash(gx, gy) < .0045f) { val b = .25f + .6f * Raster.hash(gy, gx); for (j in 0..2) out[j] += b * (if (home) .5f else 1f) }
+                val glow = .95f * kotlin.math.exp(-alt / .022f) + .28f * kotlin.math.exp(-alt / .11f)
+                val air = FloatArray(3); Raster.mix(c[1], c[2], if (home) near * .85f else 0f, air)
+                val strength = if (home) .55f + 1.5f * near else .32f
+                for (j in 0..2) out[j] += air[j] * glow * strength
+                if (home) for (j in 0..2) out[j] += c[2][j] * (.9f * kotlin.math.exp(-sd / .06f) + .3f * kotlin.math.exp(-sd / .28f))
+            } else {
+                val nz = kotlin.math.sqrt((1f - (d / r) * (d / r)).coerceAtLeast(0f))
+                val lambert = ((dx / r * lsx + dy / r * lsy + nz * lsz) / ll).coerceIn(0f, 1f)
+                Raster.mix(c[3], c[4], if (home) lambert.pow(1.4f) else 0f, out)
+                val rim = kotlin.math.exp(alt / .01f) * (if (home) .45f + 1.2f * near else .35f)
+                for (j in 0..2) out[j] += c[5][j] * rim
+            }
+            if (home && sd < .016f) for (j in 0..2) out[j] = out[j] + (2.4f - out[j]) * Raster.smooth(.016f, .008f, sd)
+        }
+    },
+    reveal = Reveal.From(.73f, .63f), grain = .04f,
+)
+
+/** A sheet of paper folded into crisp creases: in cool dim light when locked, then warm light raking across it. */
+private val fold = Scene(
+    "fold", "Fold", "Folded paper turns to the morning light",
+    listOf(
+        // Paper; its shade; light at night, light by day.
+        Tones("Paper", 0xFFEFE9DF, 0xFF6F6A63, 0xFF7E93C4, 0xFFFFE7C4),
+        Tones("Slate", 0xFFC9D2DC, 0xFF3C4654, 0xFF6F86C0, 0xFFFFF0DC),
+        Tones("Clay", 0xFFE3B49A, 0xFF6B3A2C, 0xFF8A86C4, 0xFFFFE2C0),
+    ),
+    intArrayOf(0, 1, 3),
+    lit = Lit { t, home, aspect ->
+        val c = t.lit()
+        val paper = c[0]; val shade = c[1]; val light = c[if (home) 3 else 2]
+        val (lx, ly, lz) = (if (home) floatArrayOf(.62f, -.5f, .6f) else floatArrayOf(-.55f, -.35f, .76f)).let { v -> val l = Raster.length(v[0], v[1], v[2]); floatArrayOf(v[0] / l, v[1] / l, v[2] / l) }
+        val power = if (home) 1.15f else .3f
+        val amb = if (home) .34f else .1f
+        // A few creases, each a straight line across the sheet with a flat facet either side: x, y (in heights), angle,
+        // depth, and whether it folds up or down. Placed low, so the sheet lies flat behind the clock.
+        val creases = listOf(
+            floatArrayOf(.52f, .7f, 33f, .5f, 1f), floatArrayOf(.18f, .86f, -58f, .38f, -1f),
+            floatArrayOf(.84f, .8f, 74f, .32f, 1f), floatArrayOf(.46f, .96f, 8f, .24f, -1f),
+        ).map { cr -> val a = Math.toRadians(cr[2].toDouble()); floatArrayOf(cr[0], cr[1] * aspect, kotlin.math.cos(a).toFloat(), kotlin.math.sin(a).toFloat(), cr[3], cr[4]) }
+        // A smooth |v|, so a crease is sharp to the eye but never aliased.
+        fun height(px: Float, py: Float, calm: Float): Float {
+            var h = .05f * (px + py * .3f)
+            for (cr in creases) { val d = (px - cr[0]) * cr[3] - (py - cr[1]) * cr[2]; h += cr[5] * cr[4] * kotlin.math.sqrt(d * d + .00012f) }
+            return h * calm
+        }
+        Raster.Shader { x, y, out ->
+            val px = x; val py = y
+            val calm = .35f + .65f * Raster.smooth(.05f, .55f, y / aspect)
+            val h = height(px, py, calm)
+            val e = .0015f
+            val hx = height(px + e, py, calm); val hy = height(px, py + e, calm)
+            val k = 1f
+            val nx = -(hx - h) / e * k; val ny = -(hy - h) / e * k; val nl = Raster.length(nx, ny, 1f)
+            val diff = ((nx * lx + ny * ly + lz) / nl).coerceIn(0f, 1f)
+            // Valleys hold a little shadow; the fine tooth of the paper shows in the light.
+            val lap = height(px - e, py, calm) + hx + height(px, py - e, calm) + hy - 4f * h
+            val valley = (lap / (e * e) * .00025f).coerceIn(0f, .45f)
+            val tooth = 1f + .035f * Raster.fbm(x * 70f, y * 70f, 2)
+            val g = diff * (1f - valley)
+            for (j in 0..2) out[j] = (shade[j] * (1f - g) * amb * 1.6f + paper[j] * light[j] * g * power + paper[j] * amb * .35f) * tooth
+        }
+    },
+    reveal = Reveal.From(1.05f, -.05f), grain = .04f,
+)
+
+/** Soft clay forms on a seamless backdrop, in the near dark and then in daylight, with real soft shadows. */
+private val forms = Scene(
+    "forms", "Forms", "Clay shapes in the dark, then in soft daylight",
+    listOf(
+        // Backdrop; sphere; arch; pill; key light; sky light.
+        Tones("Clay", 0xFFE9E1D6, 0xFFE07A5F, 0xFF3D405B, 0xFFF2CC8F, 0xFFFFF1DD, 0xFFD6E2F0),
+        Tones("Sage", 0xFFDDE3D6, 0xFF8BA888, 0xFFF1E3C8, 0xFFC47F5B, 0xFFFFF6E5, 0xFFDDE6EE),
+        Tones("Indigo", 0xFF1C1F2A, 0xFF6C7BFF, 0xFFFF8F70, 0xFFE8E3D9, 0xFFFFE3C4, 0xFF3A4458),
+    ),
+    intArrayOf(0, 1, 2),
+    lit = Lit { t, home, aspect ->
+        val c = t.lit()
+        // Camera.
+        val ex = 0f; val ey = 1.45f; val ez = -4.8f
+        var fx = 0f - ex; var fy = 1.55f - ey; var fz = 0f - ez
+        val fl0 = Raster.length(fx, fy, fz); fx /= fl0; fy /= fl0; fz /= fl0
+        var rx = fz; var rz = -fx; val rl = Raster.length(rx, 0f, rz); rx /= rl; rz /= rl
+        val ux = -fy * rz; val uy = fz * rx - fx * rz; val uz = fy * rx
+        val focal = 3.1f
+        // Light.
+        val lx: Float; val ly: Float; val lz: Float
+        if (home) { val l = Raster.length(.62f, .95f, -.5f); lx = .62f / l; ly = .95f / l; lz = -.5f / l }
+        else { val l = Raster.length(-.75f, .55f, -.35f); lx = -.75f / l; ly = .55f / l; lz = -.35f / l }
+        val key = if (home) floatArrayOf(c[4][0] * 1.25f, c[4][1] * 1.25f, c[4][2] * 1.25f) else floatArrayOf(.035f, .045f, .075f)
+        val skyK = if (home) .55f else .05f
+        fun smin(a: Float, b: Float, k: Float): Float { val h = (.5f + .5f * (b - a) / k).coerceIn(0f, 1f); return b + (a - b) * h - k * h * (1f - h) }
+        fun sphere(x: Float, y: Float, z: Float) = Raster.length(x + .62f, y - .52f, z - .25f) - .52f
+        fun arch(x: Float, y: Float, z: Float): Float { val q = kotlin.math.sqrt((x - .66f) * (x - .66f) + y * y) - .47f; return kotlin.math.sqrt(q * q + (z - .62f) * (z - .62f)) - .16f }
+        fun pill(x: Float, y: Float, z: Float): Float {
+            val ax = -.1f; val ay = .2f; val az = -.62f; val bx = .55f; val by = .2f; val bz = -.92f
+            val pax = x - ax; val pay = y - ay; val paz = z - az; val bax = bx - ax; val bay = by - ay; val baz = bz - az
+            val h = ((pax * bax + pay * bay + paz * baz) / (bax * bax + bay * bay + baz * baz)).coerceIn(0f, 1f)
+            return Raster.length(pax - bax * h, pay - bay * h, paz - baz * h) - .2f
+        }
+        fun backdrop(y: Float, z: Float) = smin(y, 3.4f - z, 1.1f)
+        fun scene(x: Float, y: Float, z: Float) = minOf(minOf(sphere(x, y, z), arch(x, y, z)), minOf(pill(x, y, z), backdrop(y, z)))
+        Raster.Shader { x, y, out ->
+            val u = (x - .5f) * 2f; val v = (aspect * .5f - y) * 2f
+            var dx = fx * focal + rx * u + ux * v; var dy = fy * focal + uy * v; var dz = fz * focal + rz * u + uz * v
+            val dl = Raster.length(dx, dy, dz); dx /= dl; dy /= dl; dz /= dl
+            var t = 0f; var hit = false
+            for (i in 0 until 90) {
+                val d = scene(ex + dx * t, ey + dy * t, ez + dz * t)
+                if (d < .0009f * (1f + t)) { hit = true; break }
+                t += d; if (t > 16f) break
+            }
+            if (!hit) { for (j in 0..2) out[j] = c[0][j] * skyK * 1.3f; return@Shader }
+            val px = ex + dx * t; val py = ey + dy * t; val pz = ez + dz * t
+            val e = .0015f
+            val nx = scene(px + e, py, pz) - scene(px - e, py, pz)
+            val ny = scene(px, py + e, pz) - scene(px, py - e, pz)
+            val nz = scene(px, py, pz + e) - scene(px, py, pz - e)
+            val nl = Raster.length(nx, ny, nz)
+            val sx = nx / nl; val sy = ny / nl; val sz = nz / nl
+            val ds = sphere(px, py, pz); val da = arch(px, py, pz); val dp = pill(px, py, pz)
+            // Whichever surface is nearest: a hit lands a hair short of the surface, and a fixed threshold let the backdrop's
+            // colour show through in contour lines.
+            val db = backdrop(py, pz)
+            val albedo = when (minOf(minOf(ds, da), minOf(dp, db))) { ds -> c[1]; da -> c[2]; dp -> c[3]; else -> c[0] }
+            // Soft shadow toward the light.
+            // Started a hair off the surface, so a shape doesn't shadow itself in rings.
+            val ox = px + sx * .012f; val oy = py + sy * .012f; val oz = pz + sz * .012f
+            var shadow = 1f; var st = .03f
+            for (i in 0 until 36) {
+                val h = scene(ox + lx * st, oy + ly * st, oz + lz * st)
+                shadow = minOf(shadow, 9f * h / st)
+                st += h.coerceIn(.015f, .22f)
+                if (shadow < .002f || st > 6f) break
+            }
+            shadow = shadow.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+            // Ambient occlusion from a few steps out along the normal.
+            var ao = 0f; var w = 1f
+            for (i in 1..5) { val hh = .04f * i; ao += w * (hh - scene(px + sx * hh, py + sy * hh, pz + sz * hh)); w *= .6f }
+            ao = (1f - 3.2f * ao).coerceIn(0f, 1f)
+            val diff = (sx * lx + sy * ly + sz * lz).coerceIn(0f, 1f)
+            val sky = (.55f + .45f * sy) * ao * skyK
+            for (j in 0..2) out[j] = albedo[j] * (key[j] * diff * shadow + c[5][j] * sky + .015f)
+            // The backdrop fades into one tone far away, so it reads as an endless studio sweep.
+            Raster.mix(out, floatArrayOf(c[0][0] * skyK * 1.3f, c[0][1] * skyK * 1.3f, c[0][2] * skyK * 1.3f), (1f - kotlin.math.exp(-.012f * t * t)), out)
+        }
+    },
+    reveal = Reveal.From(.95f, .15f), grain = .035f,
+)
+
+/** A total eclipse: the corona's streamers around the black moon, then the moon sliding off and day returning. */
 private val eclipse = Scene(
     "eclipse", "Eclipse", "The moon slides off the sun and the sky fills with light",
     listOf(
@@ -234,257 +583,39 @@ private val eclipse = Scene(
         Tones("Ember", 0xFF060203, 0xFF140608, 0xFF210B12, 0xFF5E2632, 0xFFFF9D7C, 0xFFFFEEE4, 0xFF0B0506),
     ),
     intArrayOf(3, 4, 5),
-) {
-    val q = ease(p)
-    val m = ease(seg(.03f, 1f))
-    val cx = w * .5f; val cy = h * .6f; val r = w * .135f
-    vertical(intArrayOf(at(0, 2), at(1, 3)))
-    glow(cx, cy, w * 1.3f, t[4], .05f + .3f * q)
-    // The corona: brightest while the sun is covered, a ring of light around a black disc.
-    glow(cx, cy, r * 3.3f, t[4], .62f - .22f * q)
-    glow(cx, cy, r * 1.75f, t[5], .75f)
-    c.drawCircle(cx, cy, r, pen().apply { shader = RadialGradient(cx, cy, r, intArrayOf(Color.WHITE, t[5], mixOk(t[5], t[4], .35f)), floatArrayOf(0f, .7f, 1f), Shader.TileMode.CLAMP) })
-    // A bead of light where the sun first shows past the moon's edge.
-    val bead = sin(PI.toFloat() * seg(0f, .32f))
-    glow(cx + r * .62f, cy - r * .78f, r * .9f, Color.WHITE, bead * .9f)
-    val mx = cx - r * 2.35f * m; val my = cy + r * 1.3f * m
-    val mr = r * 1.015f
-    // Faintly lit on the side the sun is, as it pulls away.
-    c.drawCircle(mx, my, mr, pen().apply { shader = RadialGradient(mx + (cx - mx) * .25f, my + (cy - my) * .25f, mr * 1.3f, intArrayOf(mixOk(t[6], t[3], .1f + .14f * m), t[6]), null, Shader.TileMode.CLAMP) })
-    // The sun, uncovered, blooms a little past its own edge.
-    glow(cx, cy, r * 1.3f, t[5], .55f * q)
-    grain(.045f)
-}
-
-private val bloom = Scene(
-    "bloom", "Bloom", "A closed bud opens, ring by ring",
-    listOf(
-        // Background top and bottom; light behind; outer petal base and tip; inner petal base and tip; centre; stamens.
-        Tones("Peony", 0xFF1A0E1A, 0xFF2D1528, 0xFFE67AA0, 0xFF8C2D59, 0xFFF5ABC6, 0xFFB43F6C, 0xFFFFD3E0, 0xFFF4BF58, 0xFFFFE8AC),
-        Tones("Lotus", 0xFF06161A, 0xFF0C282D, 0xFF9FD8D0, 0xFF6E9D9A, 0xFFF5F2EA, 0xFF9CBCB7, 0xFFFFFFFF, 0xFFE7C36A, 0xFFFFF1C4),
-        Tones("Marigold", 0xFF190E05, 0xFF2B1708, 0xFFFFB347, 0xFFB2531A, 0xFFFFB849, 0xFFD86F1D, 0xFFFFD580, 0xFF7A3B10, 0xFFFFE2A4),
-    ),
-    intArrayOf(1, 3, 4),
-) {
-    val q = ease(p)
-    val cx = w * .5f; val cy = h * .69f
-    vertical(intArrayOf(t[0], t[1]))
-    glow(cx, cy, w * .95f, t[2], .07f + .22f * q)
-    data class Ring(val n: Int, val len: Float, val wide: Float, val turn: Float, val from: Float, val to: Float, val base: Int, val tip: Int)
-    val rings = listOf(
-        Ring(9, w * .37f, .42f, 0f, 0f, .78f, t[3], t[4]),
-        Ring(7, w * .27f, .46f, 22f, .1f, .9f, t[5], t[6]),
-        Ring(5, w * .135f, .56f, 8f, .22f, 1f, t[6], mixOk(t[6], Color.WHITE, .4f)),
-    )
-    val petal = Path()
-    // A bud's outer petals wrap round the inner ones; an open flower's inner petals lie on top of the outer.
-    for (ring in if (q < .45f) rings.reversed() else rings) {
-        val o = ease(seg(ring.from, ring.to))
-        val mid = (ring.n - 1) / 2f
-        // Side petals in front of the middle ones, so the closed bud wraps like a cup.
-        (0 until ring.n).sortedBy { abs(it - mid) }.forEach { i ->
-            val rel = i - mid
-            // Shut, the petals stand close together, a tall bud; open, they spread all the way round.
-            val angle = lerp(rel * 3.2f, rel * 360f / ring.n, o) + ring.turn * o
-            val len = ring.len * (.68f + .32f * o)
-            val wide = len * ring.wide * (.9f + .1f * o)
-            petal.reset()
-            petal.moveTo(0f, 0f)
-            petal.cubicTo(wide * .95f, -len * .2f, wide * .78f, -len * .84f, 0f, -len)
-            petal.cubicTo(-wide * .78f, -len * .84f, -wide * .95f, -len * .2f, 0f, 0f)
-            c.save(); c.translate(cx, cy); c.rotate(angle)
-            c.drawPath(petal, pen().apply {
-                shader = LinearGradient(0f, 0f, 0f, -len, ring.base, ring.tip, Shader.TileMode.CLAMP)
-                setShadowLayer(len * .07f, 0f, len * .025f, Color.argb(95, 0, 0, 0))
-            })
-            // A faint crease down the middle of each petal.
-            c.drawLine(0f, -len * .14f, 0f, -len * .72f, pen().apply { style = Paint.Style.STROKE; strokeWidth = 2.2f * u; strokeCap = Paint.Cap.ROUND; color = alpha(ring.tip, .28f) })
-            c.restore()
+    lit = Lit { t, home, aspect ->
+        val c = t.lit()
+        val cx = .5f; val cy = aspect * .6f; val r = .135f
+        Raster.Shader { x, y, out ->
+            val yn = y / aspect
+            Raster.mix(c[if (home) 2 else 0], c[if (home) 3 else 1], yn, out)
+            val dx = x - cx; val dy = y - cy; val d = kotlin.math.sqrt(dx * dx + dy * dy); val rr = d / r
+            if (!home) {
+                if (rr > .98f) {
+                    val a = kotlin.math.atan2(dy, dx)
+                    val s = Raster.fbm(kotlin.math.cos(a) * 2.4f + 9f, kotlin.math.sin(a) * 2.4f + rr * 1.1f, 4) * .5f + .5f
+                    val streak = s.pow(2.3f)
+                    val corona = kotlin.math.exp(-(rr - 1f) * 2.2f) * (.18f + 1.5f * streak) + kotlin.math.exp(-(rr - 1f) * 11f) * 1.5f + kotlin.math.exp(-(rr - 1f) * .6f) * .06f
+                    for (j in 0..2) out[j] += c[4][j] * corona * .85f
+                }
+            } else {
+                val glow = kotlin.math.exp(-d / .26f) * .4f + kotlin.math.exp(-d / .075f) * .55f
+                for (j in 0..2) out[j] += c[5][j] * glow
+            }
         }
-    }
-    // The heart shows only as the flower opens.
-    disc(cx, cy, w * .042f * q, t[7])
-    val st = Random(5)
-    repeat(16) { i ->
-        val a = i / 16f * 2f * PI.toFloat() + st.nextFloat() * .3f
-        val d = w * (.022f + .03f * q) * (.75f + .25f * st.nextFloat())
-        disc(cx + cos(a) * d, cy + sin(a) * d, u * 4.2f * q, t[8])
-    }
-    grain(.05f)
-}
-
-private val aperture = Scene(
-    "aperture", "Aperture", "The blades turn and the iris opens onto light",
-    listOf(
-        // Background top and bottom; the light at its brightest and at its edge; blade highlight and shade; bezel light and dark.
-        Tones("Graphite", 0xFF131416, 0xFF060607, 0xFFFFE4B4, 0xFFC0662C, 0xFF4D4F55, 0xFF18191C, 0xFF8F929A, 0xFF2A2C31),
-        Tones("Steel", 0xFF0D131A, 0xFF04070A, 0xFFDAF1FF, 0xFF2D6B98, 0xFF48545F, 0xFF151B21, 0xFF94A4B4, 0xFF26303A),
-        Tones("Brass", 0xFF16110A, 0xFF070503, 0xFFFFF2D2, 0xFF7C4C1C, 0xFF6D5B3D, 0xFF221A0F, 0xFFCBAA6B, 0xFF3D2F18),
-    ),
-    intArrayOf(1, 6, 2),
-) {
-    val q = ease(p)
-    val cx = w * .5f; val cy = h * .6f; val r = w * .4f
-    vertical(intArrayOf(t[0], t[1]))
-    glow(cx, cy, w * 1.05f, t[3], .04f + .16f * q)
-    // The barrel: a brushed ring, then a dark lip just outside the blades.
-    c.drawCircle(cx, cy, r * 1.15f, pen().apply { shader = SweepGradient(cx, cy, intArrayOf(t[6], t[7], mixOk(t[6], t[7], .3f), t[7], t[6]), null) })
-    disc(cx, cy, r * 1.035f, mixOk(t[7], Color.BLACK, .5f))
-    c.save()
-    val lens = Path().apply { addCircle(cx, cy, r, Path.Direction.CW) }
-    c.clipPath(lens)
-    // The light behind the blades: barely there while shut, full once open.
-    c.drawCircle(cx, cy, r, pen().apply { shader = RadialGradient(cx, cy - r * .12f, r * 1.05f, intArrayOf(mixOk(t[5], t[2], .2f + .8f * q), mixOk(t[5], t[3], .25f + .75f * q), mixOk(t[5], Color.BLACK, .3f)), floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP) })
-    val n = 7
-    val hole = r * .84f * q
-    val twist = (1f - q) * 52f
-    val far = r * 2.4f
-    val blade = Path()
-    for (k in 0 until n) {
-        val a0 = Math.toRadians((360.0 * k / n) + twist).toFloat()
-        val a1 = Math.toRadians((360.0 * (k + 1) / n) + twist).toFloat()
-        val v0x = cx + cos(a0) * hole; val v0y = cy + sin(a0) * hole
-        val v1x = cx + cos(a1) * hole; val v1y = cy + sin(a1) * hole
-        val mid = (a0 + a1) / 2f
-        // Along the aperture's edge (from the next corner back to this one), and straight out from it.
-        val ex = cos(mid - PI.toFloat() / 2f); val ey = sin(mid - PI.toFloat() / 2f)
-        val nx = cos(mid); val ny = sin(mid)
-        blade.reset()
-        blade.moveTo(v1x, v1y)
-        blade.lineTo(v0x, v0y)
-        blade.lineTo(v0x + ex * far, v0y + ey * far)
-        blade.lineTo(v0x + ex * far + nx * far, v0y + ey * far + ny * far)
-        blade.lineTo(v1x + nx * far, v1y + ny * far)
-        blade.close()
-        val mx = (v0x + v1x) / 2f; val my = (v0y + v1y) / 2f
-        c.drawPath(blade, pen().apply {
-            shader = LinearGradient(mx, my, mx + nx * r * .9f, my + ny * r * .9f, t[4], t[5], Shader.TileMode.CLAMP)
-            setShadowLayer(r * .045f, 0f, 0f, Color.argb(150, 0, 0, 0))
-        })
-        // The blade's leading edge catches the light.
-        c.drawLine(v1x, v1y, v0x + ex * far, v0y + ey * far, pen().apply { style = Paint.Style.STROKE; strokeWidth = 1.6f * u; color = Color.argb(34, 255, 255, 255) })
-    }
-    c.restore()
-    // A highlight on the barrel's upper left, where a lamp would catch it.
-    c.drawArc(cx - r * 1.1f, cy - r * 1.1f, cx + r * 1.1f, cy + r * 1.1f, 200f, 55f, false, pen().apply { style = Paint.Style.STROKE; strokeWidth = r * .022f; strokeCap = Paint.Cap.ROUND; color = Color.argb(70, 255, 255, 255) })
-    grain(.05f)
-}
-
-private val orbit = Scene(
-    "orbit", "Orbit", "Planets in a line swing out to their own orbits",
-    listOf(
-        // Background top and bottom; star; starlight; orbit lines; four planets.
-        Tones("Midnight", 0xFF03050C, 0xFF0B1024, 0xFFFFF4DC, 0xFFFFC27A, 0xFF8EA2D8, 0xFF9FB4FF, 0xFFE8B07C, 0xFF7FD1C3, 0xFFD58FB0),
-        Tones("Dusk", 0xFF0E0712, 0xFF28122C, 0xFFFFF0E0, 0xFFFF9A6E, 0xFFE3A6C4, 0xFFF2C6A0, 0xFF9A86D9, 0xFFFFB4A0, 0xFF7AB8D8),
-        Tones("Mono", 0xFF060606, 0xFF131313, 0xFFFFFFFF, 0xFFD9D9D9, 0xFFBDBDBD, 0xFFEDEDED, 0xFF9E9E9E, 0xFFCFCFCF, 0xFF7A7A7A),
-    ),
-    intArrayOf(1, 3, 5),
-) {
-    val q = ease(p)
-    val cx = w * .5f; val cy = h * .64f
-    vertical(intArrayOf(t[0], t[1]))
-    stars(70, 23, h, .5f)
-    val tilt = Math.toRadians(-14.0).toFloat()
-    val radii = floatArrayOf(.17f, .27f, .375f, .49f)
-    val sizes = floatArrayOf(.024f, .038f, .031f, .05f)
-    val home = floatArrayOf(250f, 20f, 150f, 300f)
-    val lock = 200f
-    c.save(); c.rotate(Math.toDegrees(tilt.toDouble()).toFloat(), cx, cy)
-    radii.forEach { a -> c.drawOval(cx - a * w, cy - a * w * .34f, cx + a * w, cy + a * w * .34f, pen().apply { style = Paint.Style.STROKE; strokeWidth = 2f * u; color = alpha(t[4], .1f + .14f * q) }) }
-    c.restore()
-    data class Body(val x: Float, val y: Float, val r: Float, val color: Int, val behind: Boolean)
-    val bodies = radii.indices.map { i ->
-        val o = ease(seg(i * .07f, .62f + i * .12f))
-        val delta = (home[i] - lock + 360f) % 360f
-        val th = Math.toRadians((lock + delta * o).toDouble()).toFloat()
-        val ex = cos(th) * radii[i] * w; val ey = sin(th) * radii[i] * w * .34f
-        Body(cx + ex * cos(tilt) - ey * sin(tilt), cy + ex * sin(tilt) + ey * cos(tilt), sizes[i] * w, t[5 + i], sin(th) < 0f)
-    }
-    fun drawBody(b: Body) = sphere(b.x, b.y, b.r, mixOk(b.color, Color.WHITE, .35f), b.color, mixOk(b.color, t[0], .82f), cx, cy)
-    bodies.filter { it.behind }.forEach(::drawBody)
-    glow(cx, cy, w * .75f, t[3], .22f + .22f * q)
-    glow(cx, cy, w * .13f, t[2], .95f)
-    disc(cx, cy, w * .03f, t[2])
-    bodies.filterNot { it.behind }.forEach(::drawBody)
-    grain(.04f)
-}
-
-private val paper = Scene(
-    "paper", "Paper", "Cut-paper hills rise and a paper sun comes up",
-    listOf(
-        // Sky; sun; six layers from the back to the front.
-        Tones("Sage", 0xFFEDE6D6, 0xFFE9B872, 0xFFCAD2B9, 0xFFAFBF9C, 0xFF8FA581, 0xFF6E8766, 0xFF4F6A4E, 0xFF34493A),
-        Tones("Terracotta", 0xFFF2E4D6, 0xFFF2A65A, 0xFFE8C2A6, 0xFFD9A07F, 0xFFC27D5E, 0xFFA45E44, 0xFF7E4433, 0xFF56302A),
-        Tones("Ink", 0xFFDCE3EA, 0xFFF3D9A4, 0xFFB7C5D4, 0xFF91A6BE, 0xFF6E87A6, 0xFF4F6A8C, 0xFF354E70, 0xFF1F3352),
-    ),
-    intArrayOf(0, 1, 5),
-) {
-    vertical(intArrayOf(t[0], mixOk(t[0], t[2], .35f)))
-    val sun = ease(seg(.25f, 1f))
-    val sy = lerp(h * .98f, h * .37f, sun)
-    c.drawCircle(w * .72f, sy, w * .1f, pen().apply { color = t[1]; setShadowLayer(w * .02f, 0f, w * .006f, Color.argb(45, 0, 0, 0)) })
-    val r = Random(31)
-    for (i in 0..5) {
-        val f1 = .55f + r.nextFloat() * .7f; val ph = r.nextFloat()
-        val f2 = 1.6f + r.nextFloat() * 1.4f; val ph2 = r.nextFloat()
-        val o = ease(seg(i * .055f, .6f + i * .06f))
-        val base = lerp(h * (.86f + i * .022f), h * (.5f + i * .074f), o)
-        val amp = h * (.05f - i * .004f)
-        land(t[2 + i], shadow = w * .035f, shadowY = -h * .006f) { x ->
-            val v = x / w
-            base - amp * (.5f + .5f * cos(2f * PI.toFloat() * (v * f1 + ph))) * (.72f + .28f * cos(2f * PI.toFloat() * (v * f2 + ph2)))
-        }
-    }
-    grain(.08f)
-}
-
-private val doorway = Scene(
-    "doorway", "Doorway", "Light through the seam of a closed door, then the door swings open",
-    listOf(
-        // Wall top and bottom; floor; the light while shut and once open; the door; its frame.
-        Tones("Amber", 0xFF15110F, 0xFF0C0A09, 0xFF080706, 0xFF9DB1D8, 0xFFFFC98A, 0xFF2B231D, 0xFF3B3028),
-        Tones("Cool", 0xFF0F1317, 0xFF080A0D, 0xFF05070A, 0xFF8EA3C9, 0xFFDDEBFF, 0xFF1F262E, 0xFF2C3540),
-        Tones("Rose", 0xFF171012, 0xFF0D090A, 0xFF090607, 0xFFB7A2CF, 0xFFFFBBA9, 0xFF2E2125, 0xFF3E2D32),
-    ),
-    intArrayOf(0, 6, 4),
-) {
-    val q = ease(p)
-    // Low on the screen, so the bright doorway stays clear of the clock.
-    val floorY = h * .85f
-    val x0 = w * .35f; val x1 = w * .65f; val top = h * .52f
-    val light = at(3, 4)
-    vertical(intArrayOf(t[0], t[1]), null, 0f, floorY)
-    vertical(intArrayOf(t[2], mixOk(t[2], Color.BLACK, .4f)), null, floorY, h)
-    // The room catches the light as the door opens.
-    glow((x0 + x1) / 2f, (top + floorY) / 2f, w * .75f, light, .04f + .18f * q)
-    // The frame, a step proud of the wall.
-    c.drawRect(x0 - w * .022f, top - w * .022f, x1 + w * .022f, floorY, pen().apply { color = t[6] })
-    // What's beyond the door: bright, brightest low down where the light comes from.
-    c.drawRect(x0, top, x1, floorY, pen().apply { shader = LinearGradient(0f, top, 0f, floorY, mixOk(light, t[1], .25f - .2f * q), mixOk(light, Color.WHITE, .25f * q), Shader.TileMode.CLAMP) })
-    // The spill across the floor, widening towards you.
-    val angle = q * 72f
-    val open = cos(Math.toRadians(angle.toDouble())).toFloat()
-    val edge = x0 + (x1 - x0) * open
-    val spill = Path().apply {
-        moveTo(edge, floorY); lineTo(x1, floorY)
-        lineTo(x1 + (x1 - w * .5f) * 2.2f + w * .08f, h); lineTo(edge + (edge - w * .5f) * 2.2f - w * .02f, h); close()
-    }
-    if (q > .01f) c.drawPath(spill, pen().apply { shader = LinearGradient(0f, floorY, 0f, h, alpha(light, .55f * q), alpha(light, 0f), Shader.TileMode.CLAMP) })
-    // The door itself, swinging towards you on its left hinge: its free edge grows taller as it comes closer.
-    val near = (x1 - x0) * sin(Math.toRadians(angle.toDouble())).toFloat() * .16f
-    val leaf = Path().apply { moveTo(x0, top); lineTo(edge, top - near); lineTo(edge, floorY + near); lineTo(x0, floorY); close() }
-    // While it's shut, light shows only round its edges and under it.
-    if (q < .99f) {
-        val seam = 1f - q
-        c.drawRect(x0, top, x1, floorY, pen().apply { style = Paint.Style.STROKE; strokeWidth = 3f * u; color = alpha(light, .55f * seam) })
-        glow((x0 + x1) / 2f, floorY, (x1 - x0) * .9f, light, .35f * seam)
-    }
-    c.drawPath(leaf, pen().apply { shader = LinearGradient(x0, 0f, edge.coerceAtLeast(x0 + 1f), 0f, t[5], mixOk(t[5], light, .12f * q), Shader.TileMode.CLAMP) })
-    c.drawLine(edge, top - near, edge, floorY + near, pen().apply { style = Paint.Style.STROKE; strokeWidth = 2.5f * u; color = alpha(light, .5f * q) })
-    // A handle, catching what light there is.
-    disc(x0 + (edge - x0) * .86f, (top + floorY) / 2f + h * .02f, w * .009f, mixOk(t[6], light, .35f))
-    grain(.05f)
-}
+    },
+    reveal = Reveal.Fade, grain = .04f,
+    paint = {
+        val m = ease(seg(.03f, 1f))
+        val cx = w * .5f; val cy = h * .6f; val r = w * .135f
+        // The sun itself, crisp, and the bead of light where it first shows past the moon's edge.
+        c.drawCircle(cx, cy, r, pen().apply { shader = RadialGradient(cx, cy, r, intArrayOf(Color.WHITE, t[5], mixOk(t[5], t[4], .35f)), floatArrayOf(0f, .7f, 1f), Shader.TileMode.CLAMP) })
+        glow(cx + r * .62f, cy - r * .78f, r * .9f, Color.WHITE, sin(PI.toFloat() * seg(0f, .32f)) * .9f)
+        val mx = cx - r * 2.35f * m; val my = cy + r * 1.3f * m
+        c.drawCircle(mx, my, r * 1.015f, pen().apply { shader = RadialGradient(mx + (cx - mx) * .25f, my + (cy - my) * .25f, r * 1.3f, intArrayOf(mixOk(t[6], t[3], .1f + .14f * m), t[6]), null, Shader.TileMode.CLAMP) })
+        glow(cx, cy, r * 1.3f, t[5], .5f * ease(p))
+    },
+)
 
 private val signal = Scene(
     "signal", "Signal", "A single dot swells into a lit sphere of dots",
@@ -494,7 +625,7 @@ private val signal = Scene(
         Tones("Paper", 0xFFECEAE4, 0xFF161616, 0xFFE5322D),
         Tones("Graphite", 0xFF1B1D21, 0xFFC9CDD3, 0xFFFF7A1A),
     ),
-    intArrayOf(0, 1, 2),
+    intArrayOf(0, 1, 2), grain = 0f,
 ) {
     c.drawColor(t[0])
     val cols = 27
@@ -525,17 +656,108 @@ private val signal = Scene(
 }
 
 object Scenes {
-    val all: List<Scene> = listOf(daybreak, eclipse, bloom, aperture, doorway, orbit, paper, signal)
+    val all: List<Scene> = listOf(aura, dunes, daybreak, horizon, fold, forms, eclipse, signal)
     val default: Scene get() = all.first()
     fun byId(id: String?): Scene = all.firstOrNull { it.id == id } ?: default
 
-    fun draw(canvas: Canvas, w: Float, h: Float, scene: Scene, tones: Tones, p: Float) {
-        Stage(canvas, w, h, tones, p.coerceIn(0f, 1f)).apply(scene.paint)
+    /** Where rendered frames are kept between runs, so the lock screen has its picture the moment the phone starts. */
+    @Volatile var store: java.io.File? = null
+
+    /** The widest a lit scene's frames are rendered for the live wallpaper and previews; they're soft, so they scale up cleanly. */
+    private const val LIVE_WIDTH = 720
+
+    private val kept by lazy { android.util.LruCache<String, Frames>(4) }
+
+    /**
+     * A lit scene's two frames for a screen of [w] by [h], from memory, from the disk, or rendered now (a second or two:
+     * call it off the main thread). Null for a scene that isn't lit.
+     */
+    fun frames(scene: Scene, tones: Tones, w: Int, h: Int, limit: Int = LIVE_WIDTH): Frames? {
+        val lit = scene.lit ?: return null
+        val rw = minOf(w, limit).coerceAtLeast(1); val rh = (h.toLong() * rw / w.coerceAtLeast(1)).toInt().coerceAtLeast(1)
+        val key = "${scene.id}-${scene.tones.indexOf(tones)}-${rw}x$rh-v1"
+        kept.get(key)?.let { return it }
+        val dir = store
+        fun file(m: String) = dir?.let { java.io.File(it, "$key-$m.png") }
+        val fromDisk = runCatching {
+            val a = file("lock")?.takeIf { it.exists() }?.let { android.graphics.BitmapFactory.decodeFile(it.path) }
+            val b = file("home")?.takeIf { it.exists() }?.let { android.graphics.BitmapFactory.decodeFile(it.path) }
+            if (a != null && b != null) Frames(a, b) else null
+        }.getOrNull()
+        val f = fromDisk ?: run {
+            val aspect = rh.toFloat() / rw
+            Frames(Raster.paint(rw, rh, lit.shader(tones, false, aspect)), Raster.paint(rw, rh, lit.shader(tones, true, aspect))).also { made ->
+                if (dir != null) runCatching {
+                    dir.mkdirs()
+                    file("lock")!!.outputStream().use { made.lock.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    file("home")!!.outputStream().use { made.home.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                }
+            }
+        }
+        kept.put(key, f)
+        return f
     }
 
+    /**
+     * Draws [scene] at unlock progress [p]. A lit scene needs its [frames]; until they're ready its ground colour shows
+     * instead, so nothing is ever blank.
+     */
+    fun draw(canvas: Canvas, w: Float, h: Float, scene: Scene, tones: Tones, p: Float, frames: Frames? = null) {
+        val stage = Stage(canvas, w, h, tones, p.coerceIn(0f, 1f))
+        if (scene.lit != null) {
+            if (frames == null) canvas.drawColor(tones[0]) else composite(canvas, w, h, frames, scene.reveal, ease(stage.p))
+        }
+        stage.apply(scene.paint)
+        if (scene.grain > 0f) stage.grain(scene.grain)
+    }
+
+    private fun composite(c: Canvas, w: Float, h: Float, f: Frames, reveal: Reveal, q: Float) {
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+        val dst = android.graphics.RectF(0f, 0f, w, h)
+        if (q < 1f) c.drawBitmap(f.lock, null, dst, paint)
+        if (q <= 0f) return
+        if (q >= 1f) { c.drawBitmap(f.home, null, dst, paint); return }
+        when (reveal) {
+            Reveal.Fade -> { paint.alpha = (255 * q).roundToInt(); c.drawBitmap(f.home, null, dst, paint) }
+            is Reveal.From -> {
+                // A soft-edged circle of home's light grows from the source until even the farthest corner is inside it.
+                val cx = reveal.x * w; val cy = reveal.y * h
+                val far = maxOf(hypot(cx, cy), hypot(w - cx, cy), hypot(cx, h - cy), hypot(w - cx, h - cy))
+                val feather = far * .55f
+                val r = (q * (far + feather)).coerceAtLeast(1f)
+                val image = BitmapShader(f.home, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                    setLocalMatrix(android.graphics.Matrix().apply { setScale(w / f.home.width, h / f.home.height) })
+                }
+                val mask = RadialGradient(cx, cy, r, intArrayOf(Color.BLACK, Color.BLACK, Color.TRANSPARENT), floatArrayOf(0f, ((r - feather) / r).coerceIn(0f, .999f), 1f), Shader.TileMode.CLAMP)
+                paint.shader = android.graphics.ComposeShader(image, mask, android.graphics.PorterDuff.Mode.DST_IN)
+                c.drawRect(dst, paint)
+            }
+        }
+    }
+
+    /**
+     * [scene] at the lock screen's moment (0) or home's (1) as a picture of [w] by [h], kept on disk: lit scenes take a
+     * moment to render, and the picker shows two dozen of them.
+     */
+    fun picture(scene: Scene, tones: Tones, p: Float, w: Int, h: Int): Bitmap {
+        val f = store?.let { java.io.File(it, "pic-${scene.id}-${scene.tones.indexOf(tones)}-${(p * 10).roundToInt()}-${w}x$h-v1.png") }
+        f?.takeIf { it.exists() }?.let { file -> runCatching { android.graphics.BitmapFactory.decodeFile(file.path) }.getOrNull()?.let { return it } }
+        return render(scene, tones, p, w, h).also { b ->
+            if (f != null && scene.lit != null) runCatching { f.parentFile?.mkdirs(); f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        }
+    }
+
+    /** [scene] at progress [p] as a picture of [w] by [h], rendering what it needs at that size (off the main thread). */
     fun render(scene: Scene, tones: Tones, p: Float, w: Int, h: Int): Bitmap {
         val out = createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        draw(Canvas(out), w.toFloat(), h.toFloat(), scene, tones, p)
+        val frames = scene.lit?.let { lit ->
+            val aspect = h.toFloat() / w
+            // Only the moments this picture shows.
+            val lock = if (p < 1f) Raster.paint(w, h, lit.shader(tones, false, aspect)) else null
+            val home = if (p > 0f) Raster.paint(w, h, lit.shader(tones, true, aspect)) else null
+            Frames(lock ?: home!!, home ?: lock!!)
+        }
+        draw(Canvas(out), w.toFloat(), h.toFloat(), scene, tones, p, frames)
         return out
     }
 }

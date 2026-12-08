@@ -47,6 +47,8 @@ class MotionWallpaper : WallpaperService() {
         private var playing = false
         private var visible = false
         private var colors: WallpaperColors? = null
+        /** The lit scene's rendered frames, once ready; until then its ground colour shows. */
+        private var frames: Frames? = null
 
         /** On Android 14 and later the lock screen can have its own engine: that one always shows the lock moment. */
         private val lockOnly get() = Build.VERSION.SDK_INT >= 34 && wallpaperFlags == WallpaperManager.FLAG_LOCK
@@ -105,8 +107,10 @@ class MotionWallpaper : WallpaperService() {
                     scene = Scenes.byId(id)
                     tones = scene.tones.getOrElse(t) { scene.tones.first() }
                     colors = null
+                    frames = null
                     notifyColorsChanged()
                     draw()
+                    prepare()
                     if (!isPreview && !lockOnly) publish()
                 }
             }
@@ -135,7 +139,24 @@ class MotionWallpaper : WallpaperService() {
         }
 
         override fun onSurfaceRedrawNeeded(holder: SurfaceHolder) = draw()
-        override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { super.onSurfaceChanged(holder, format, width, height); draw() }
+        override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { super.onSurfaceChanged(holder, format, width, height); draw(); prepare() }
+
+        /** Renders (or loads) a lit scene's frames off the main thread, then shows them. */
+        private fun prepare() {
+            val sc = scene; val tn = tones
+            if (sc.lit == null) return
+            val box = surfaceHolder?.surfaceFrame ?: return
+            if (box.width() <= 0 || box.height() <= 0) return
+            scope.launch {
+                // A quick, small render first (a fraction of a second), so the lock screen never waits on a blank colour,
+                // then the full one: from the disk after the first time, so a restart shows it at once.
+                for (limit in listOf(180, 720)) {
+                    val f = withContext(Dispatchers.Default) { runCatching { Scenes.frames(sc, tn, box.width(), box.height(), limit) }.getOrNull() }
+                    if (sc !== scene || tn !== tones) return@launch
+                    if (f != null) { frames = f; draw() }
+                }
+            }
+        }
 
         override fun onComputeColors(): WallpaperColors? {
             colors?.let { return it }
@@ -162,7 +183,7 @@ class MotionWallpaper : WallpaperService() {
             val frame = holder.surfaceFrame
             if (frame.width() <= 0 || frame.height() <= 0) return
             val canvas = runCatching { holder.lockHardwareCanvas() }.getOrNull() ?: return
-            try { Scenes.draw(canvas, frame.width().toFloat(), frame.height().toFloat(), scene, tones, progress) }
+            try { Scenes.draw(canvas, frame.width().toFloat(), frame.height().toFloat(), scene, tones, progress, frames) }
             finally { runCatching { holder.unlockCanvasAndPost(canvas) } }
         }
 

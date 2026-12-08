@@ -14,6 +14,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 class ZpicApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        // Where the lit wallpapers keep their rendered frames, shared by the moving wallpaper and the picker.
+        com.zpic.launcher.system.Scenes.store = java.io.File(cacheDir, "scenes")
+    }
+
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val settings by lazy { SettingsRepo(this, scope) }
     val apps by lazy {

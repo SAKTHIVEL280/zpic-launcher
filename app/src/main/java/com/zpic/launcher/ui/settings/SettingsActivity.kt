@@ -59,6 +59,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -1566,7 +1567,7 @@ private fun IconsPage(s: Settings, up: Up) {
 @Composable
 private fun SceneImage(scene: Scene, tones: Tones, p: Float, w: Int, h: Int, modifier: Modifier) {
     val bitmap by produceState<Bitmap?>(null, scene, tones, p) {
-        value = withContext(Dispatchers.Default) { Scenes.render(scene, tones, p, w, h) }
+        value = withContext(Dispatchers.Default) { Scenes.picture(scene, tones, p, w, h) }
     }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
         bitmap?.let { Image(it.asImageBitmap(), "${scene.name}, ${tones.name}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
@@ -1588,9 +1589,15 @@ private fun ScenePlayer(scene: Scene, tones: Tones, modifier: Modifier) {
             delay(2600)
         }
     }
-    Box(modifier.clickable(onClickLabel = "Play again") { round++ }) {
-        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            drawIntoCanvas { Scenes.draw(it.nativeCanvas, size.width, size.height, scene, tones, p.value) }
+    BoxWithConstraints(modifier.clickable(onClickLabel = "Play again") { round++ }) {
+        // A lit scene's frames are rendered for this size first; its still picture shows meanwhile.
+        val wPx = constraints.maxWidth; val hPx = constraints.maxHeight
+        val frames by produceState<com.zpic.launcher.system.Frames?>(null, scene, tones, wPx, hPx) {
+            value = if (scene.lit == null) null else withContext(Dispatchers.Default) { Scenes.frames(scene, tones, wPx, hPx) }
+        }
+        if (scene.lit != null && frames == null) SceneImage(scene, tones, 1f, 240, 510, Modifier.fillMaxSize())
+        else androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            drawIntoCanvas { Scenes.draw(it.nativeCanvas, size.width, size.height, scene, tones, p.value, frames) }
         }
         val moment = when { p.value <= 0f -> "Lock screen"; p.value >= 1f -> "Home screen"; else -> "Unlocking" }
         Surface(Modifier.align(Alignment.BottomCenter).padding(14.dp), shape = CircleShape, color = Color.Black.copy(alpha = .5f)) {
