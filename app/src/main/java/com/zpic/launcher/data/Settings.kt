@@ -16,7 +16,12 @@ import kotlinx.serialization.json.Json
 
 enum class ThemeMode { System, Light, Dark }
 enum class Palette { Wallpaper, Extracted, Custom, Slate, Sage, Clay, Rose, Iris, Graphite }
-enum class FontChoice { System, Serif, Mono, Condensed }
+/** A typeface, by the system font family it is; any a phone lacks falls back to its default. */
+enum class FontChoice(val title: String, val family: String?) {
+    System("System", null), Serif("Serif", "serif"), Mono("Mono", "monospace"), Condensed("Condensed", "sans-serif-condensed"),
+    Light("Light", "sans-serif-light"), Medium("Medium", "sans-serif-medium"), Casual("Casual", "casual"),
+    Handwritten("Handwritten", "cursive"), SmallCaps("Small caps", "sans-serif-smallcaps"), Typewriter("Typewriter", "serif-monospace"),
+}
 enum class MotionLevel { Expressive, Standard, Reduced }
 /** One style for every surface at once: widgets, dock, folders, the shelf and the app pages. */
 enum class SurfaceStyle(val title: String) { Standard("Standard"), Blur("Blur") }

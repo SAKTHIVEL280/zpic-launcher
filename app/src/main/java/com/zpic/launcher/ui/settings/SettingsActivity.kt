@@ -1060,7 +1060,7 @@ private fun Look(s: Settings, up: Up) {
             )
         }
     }
-    Group("Type") { Choice("Typeface", FontChoice.entries, s.font, onPick = { v -> up { it.copy(font = v) } }) }
+    Group("Type") { Choice("Typeface", FontChoice.entries, s.font, { it.title }, hint = "From your phone's own fonts", onPick = { v -> up { it.copy(font = v) } }) }
     MotionGroups(s, up)
 }
 
@@ -1193,7 +1193,7 @@ private fun ClockPage(s: Settings, up: Up) {
             if (c != null) up { it.copy(clockTint = ClockTint.Custom, clockColor = c) }
         }
         More(listOf("Typeface", "Date and info lines")) {
-        Choice("Typeface", listOf<FontChoice?>(null) + FontChoice.entries, s.clockFont, { it?.name ?: "Same as the app" }, hint = "The Nothing pixel faces keep their own", onPick = { v -> up { it.copy(clockFont = v) } })
+        Choice("Typeface", listOf<FontChoice?>(null) + FontChoice.entries, s.clockFont, { it?.title ?: "Same as the app" }, hint = "The Nothing pixel faces keep their own", onPick = { v -> up { it.copy(clockFont = v) } })
         ColorRow("Date and info lines", s.dateColor, autoText = "Same as the text on the wallpaper") { c -> up { it.copy(dateColor = c) } }
         }
     }

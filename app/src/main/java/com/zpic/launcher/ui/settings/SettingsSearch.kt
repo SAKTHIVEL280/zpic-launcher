@@ -42,7 +42,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Background colour", "App pages", "drawer background colour color"),
     SettingEntry("Category chips", "App pages", "category selector filter groups chips tabs smart groups drawer", shownWhen = "App page is Smart groups"),
     SettingEntry("Back to the app pages", "App pages", "return come back reopen drawer app pages home seconds mistake accidental"),
-    SettingEntry("Typeface", "Look and feel", "font text type"),
+    SettingEntry("Typeface", "Look and feel", "font text type light medium casual handwritten cursive small caps typewriter serif mono condensed"),
     SettingEntry("Match widgets", "Icons", "icon background widget colour color same match tonal set", shownWhen = "Style isn't full colour or glyph only"),
     SettingEntry("Motion", "Look and feel", "animations reduce motion expressive calm"),
     SettingEntry("Speed", "Look and feel", "animations faster slower animation speed", shownWhen = "Motion isn't Reduced"),

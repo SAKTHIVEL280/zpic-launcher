@@ -250,13 +250,16 @@ private fun buildScheme(context: Context, settings: Settings, dark: Boolean, see
     return scheme
 }
 
+/** The font family for a typeface choice, from the phone's own fonts. */
+fun FontChoice.fontFamily(): FontFamily = when (this) {
+    FontChoice.System -> FontFamily.Default
+    FontChoice.Serif -> FontFamily.Serif
+    FontChoice.Mono -> FontFamily.Monospace
+    else -> FontFamily(android.graphics.Typeface.create(family, android.graphics.Typeface.NORMAL))
+}
+
 private fun typographyFor(font: FontChoice): Typography {
-    val family = when (font) {
-        FontChoice.System -> FontFamily.Default
-        FontChoice.Serif -> FontFamily.Serif
-        FontChoice.Mono -> FontFamily.Monospace
-        FontChoice.Condensed -> FontFamily(android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.NORMAL))
-    }
+    val family = font.fontFamily()
     val base = Typography()
     fun TextStyle.f() = copy(fontFamily = family)
     return base.copy(

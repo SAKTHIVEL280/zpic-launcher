@@ -586,13 +586,7 @@ fun ClockFace(s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Ho
     fun weight(default: FontWeight) = s.clockWeight?.font() ?: default
     // Tabular figures: every digit the same width, so a change (or its animation) never shifts or rescales the face.
     // The clock's own typeface, when one is chosen, replaces each style's.
-    val clockFamily = when (s.clockFont) {
-        null -> null
-        com.zpic.launcher.data.FontChoice.System -> FontFamily.Default
-        com.zpic.launcher.data.FontChoice.Serif -> FontFamily.Serif
-        com.zpic.launcher.data.FontChoice.Mono -> FontFamily.Monospace
-        com.zpic.launcher.data.FontChoice.Condensed -> FontFamily(android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.NORMAL))
-    }
+    val clockFamily = s.clockFont?.fontFamily()
     fun big(size: Int, w: FontWeight, family: FontFamily? = null) = base.merge(display).copy(
         fontSize = size.sp, lineHeight = (size * .98f).sp, fontWeight = weight(w), fontFamily = clockFamily ?: family ?: display.fontFamily, fontFeatureSettings = "tnum",
     )
