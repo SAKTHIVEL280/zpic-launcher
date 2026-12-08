@@ -3,13 +3,13 @@ package com.zpic.launcher.data
 import kotlinx.serialization.Serializable
 import kotlin.math.roundToInt
 
-enum class HomeKind { Clock, Pins, Intention, Widget, App, Folder, Shelf, Media, Battery, Calendar, Search, Agenda, Timer, Note, WorldClock, Countdown, Actions, Glance, Storage, Photo, ScreenTime }
+enum class HomeKind { Clock, Pins, Intention, Widget, App, Folder, Shelf, Media, Battery, Calendar, Search, Agenda, Timer, Note, WorldClock, Countdown, Actions, Glance, Storage, Photo, ScreenTime, Games }
 
 /** Zpic's own widgets: drawn by Zpic, sized freely, styled and coloured from the launcher's theme. */
 val ZPIC_WIDGETS = setOf(
     HomeKind.Media, HomeKind.Battery, HomeKind.Calendar, HomeKind.Search, HomeKind.Agenda, HomeKind.Timer,
     HomeKind.Note, HomeKind.WorldClock, HomeKind.Countdown, HomeKind.Actions, HomeKind.Glance,
-    HomeKind.Storage, HomeKind.Photo, HomeKind.ScreenTime,
+    HomeKind.Storage, HomeKind.Photo, HomeKind.ScreenTime, HomeKind.Games,
 )
 val HomeKind.isZpicWidget get() = this in ZPIC_WIDGETS
 

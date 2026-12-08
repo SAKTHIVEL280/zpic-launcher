@@ -207,6 +207,7 @@ fun BuiltInWidget(cell: HomeCell, box: DpSize, ink: Color, s: Settings, preview:
                 HomeKind.Storage -> StorageWidget(cell, ink)
                 HomeKind.Photo -> PhotoWidget(cell, ink)
                 HomeKind.ScreenTime -> ScreenTimeWidget(cell, ink)
+                HomeKind.Games -> GamesWidget(cell, ink)
                 else -> Unit
             }
         }

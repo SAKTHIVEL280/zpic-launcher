@@ -83,6 +83,7 @@ fun HomeKind.widgetName(): String = when (this) {
     HomeKind.Storage -> "Storage"
     HomeKind.Photo -> "Photo"
     HomeKind.ScreenTime -> "Screen time"
+    HomeKind.Games -> "Games"
     else -> "Widget"
 }
 
@@ -95,6 +96,7 @@ fun HomeKind.widgetStyles(): List<Pair<String, String>> = when (this) {
     HomeKind.Timer -> TimerStyle.entries.map { it.name to it.label }
     HomeKind.Note -> NoteStyle.entries.map { it.name to it.label }
     HomeKind.WorldClock -> WorldStyle.entries.map { it.name to it.label }
+    HomeKind.Games -> GameStyle.entries.map { it.name to it.label }
     else -> emptyList()
 }
 
@@ -300,9 +302,22 @@ private fun KindOptions(cell: HomeCell, s: Settings, save: (HomeCell) -> Unit, o
                 Switch(cell.opts["ring"] != "0", null)
             }
         }
-        HomeKind.Note -> {
+        HomeKind.Note -> if (cell.noteStyle() != NoteStyle.Voice) {
             SectionTitle("Note")
             SettingRow(if (cell.noteStyle() == NoteStyle.Checklist) "Items" else "Text", cell.opts["text"]?.ifBlank { null }?.lines()?.take(2)?.joinToString(" · ") ?: "Empty", "Edit", onNote)
+        }
+        HomeKind.Games -> {
+            SectionTitle("Game")
+            when (cell.gameStyle()) {
+                GameStyle.Noughts -> Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GameSkill.entries.forEach { k -> Option("Phone: ${k.label}", cell.gameSkill() == k) { save(cell.withOpt("skill", k.name.takeIf { it != "Fair" })) } }
+                }
+                GameStyle.Dice -> Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    (1..3).forEach { n -> Option(if (n == 1) "1 die" else "$n dice", cell.diceCount() == n) { save(cell.withOpt("dice", "$n".takeIf { n != 2 }).withOpt("roll", null)) } }
+                }
+                GameStyle.Pairs -> Unit
+            }
+            if (cell.gameStyle() != GameStyle.Dice) SettingRow("New game", "Start this game again from the beginning", "Start") { save(cell.withOpt("board", null).withOpt("pairs", null)) }
         }
         HomeKind.Photo -> {
             SectionTitle("Photo")

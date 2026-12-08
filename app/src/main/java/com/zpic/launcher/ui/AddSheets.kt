@@ -5,6 +5,9 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.HourglassBottom
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Grid3x3
+import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Casino
 import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -162,6 +165,9 @@ fun zpicWidgets(s: Settings, items: List<HomeCell>): List<ZpicWidget> {
         ZpicWidget(Icons.Outlined.FlashlightOn, "Quick actions", "Torch, camera, alarms and more", HomeKind.Actions, sx(4), sy(1)),
         ZpicWidget(Icons.Outlined.Image, "Photo", "A photo you choose, edge to edge", HomeKind.Photo, sx(2), sy(2)),
         ZpicWidget(Icons.Outlined.Storage, "Storage", "How full storage and memory are", HomeKind.Storage, sx(2), sy(1)),
+        ZpicWidget(Icons.Outlined.Grid3x3, "Noughts and crosses", "A quick game against your phone", HomeKind.Games, sx(2), sy(2), GameStyle.Noughts.name),
+        ZpicWidget(Icons.Outlined.Extension, "Pairs", "Turn cards over two at a time and find the pairs", HomeKind.Games, sx(2), sy(2), GameStyle.Pairs.name),
+        ZpicWidget(Icons.Outlined.Casino, "Dice", "Roll one, two or three dice", HomeKind.Games, sx(2), sy(1), GameStyle.Dice.name),
         ZpicWidget(Icons.Outlined.HourglassBottom, "Screen time", "Today's screen time and the apps you used most", HomeKind.ScreenTime, sx(2), sy(2)),
         ZpicWidget(Icons.Outlined.BatteryStd, "Battery", "Ring, capsule, bar or a big number", HomeKind.Battery, ax, ay, BatteryStyle.Ring.name),
         ZpicWidget(Icons.AutoMirrored.Outlined.ViewList, "Pinned list", "Your pinned apps as a tidy list", HomeKind.Pins, wide, s.homeRows / 3, onHome = placed(HomeKind.Pins)),
