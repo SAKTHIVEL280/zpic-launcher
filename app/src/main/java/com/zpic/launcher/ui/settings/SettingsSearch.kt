@@ -66,6 +66,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Design", "Clock", "clock variant look"),
     SettingEntry("Digits change by", "Clock", "clock animation roll flip fade pixels"),
     SettingEntry("Entrance", "Clock", "clock animation intro"),
+    SettingEntry("Entrance speed", "Clock", "clock animation intro fast slow duration quick", shownWhen = "Entrance is on"),
     SettingEntry("Seconds", "Clock", "clock second hand"),
     SettingEntry("Pulsing separator", "Clock", "colon blink", shownWhen = "a digital clock style is chosen"),
     SettingEntry("Weight", "Clock", "clock bold thin font look"),

@@ -131,6 +131,8 @@ data class Settings(
     val clockBlink: Boolean = false,
     /** The clock assembles itself each time home comes back. */
     val clockIntro: Boolean = true,
+    /** How fast the clock's entrance plays: .5 (twice as long) to 2 (half as long). */
+    val clockIntroSpeed: Float = 1f,
     val clockFit: ClockFit = ClockFit.Fill,
     /** Settings shows the fine-tuning it otherwise folds under More options. */
     val showAllOptions: Boolean = false,

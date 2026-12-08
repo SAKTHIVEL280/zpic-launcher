@@ -544,7 +544,7 @@ fun ClockFace(s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Ho
     // The entrance: replayed each time home comes back, not on every recomposition; skipped with reduced motion.
     val intro = remember { Animatable(1f) }
     LaunchedEffect(resumeTick) {
-        if (s.clockIntro && s.motionEntrance && resumeTick > 0 && motionLevel != MotionLevel.Reduced) { intro.snapTo(0f); intro.animateTo(1f, tween(900, easing = LinearOutSlowInEasing)) }
+        if (s.clockIntro && s.motionEntrance && resumeTick > 0 && motionLevel != MotionLevel.Reduced) { intro.snapTo(0f); intro.animateTo(1f, tween((900 / s.clockIntroSpeed.coerceIn(.5f, 2f)).toInt(), easing = LinearOutSlowInEasing)) }
     }
     // The separator's pulse: a soft fade rather than a hard blink.
     val pulse = remember { Animatable(1f) }

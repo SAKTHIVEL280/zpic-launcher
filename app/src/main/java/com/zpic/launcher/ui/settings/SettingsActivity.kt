@@ -1170,6 +1170,7 @@ private fun ClockPage(s: Settings, up: Up) {
     Group("Animation") {
         Choice("Digits change by", ClockMotion.entries, s.clockMotion, { it.title }, hint = "Pixels suits the Nothing styles", onPick = { v -> up { it.copy(clockMotion = v) } })
         Toggle("Entrance", "The clock assembles itself each time you come home", s.clockIntro) { v -> up { it.copy(clockIntro = v) }; if (v) replay++ }
+        if (s.clockIntro) Range("Entrance speed", s.clockIntroSpeed, .5f..2f, format = { "${(it * 100).roundToInt()}%" }) { v -> up { it.copy(clockIntroSpeed = v) }; replay++ }
         Toggle("Seconds", if (s.clock == ClockStyle.Analog) "A sweeping second hand" else "Small seconds beside the minutes", s.clockSeconds) { v -> up { it.copy(clockSeconds = v) } }
         if (s.clock != ClockStyle.Analog && s.clock != ClockStyle.Words) Toggle("Pulsing separator", "The colon breathes once a second", s.clockBlink) { v -> up { it.copy(clockBlink = v) } }
     }
