@@ -1,0 +1,79 @@
+# Everything in Zpic, and where to find it
+
+Every option is a search away: type its name in Customize's search, or in the app pages' search, and it opens
+at that row. Paths below are in **Customize** (hold empty space on home, or swipe to it if you set a gesture).
+Rows marked *(More options)* are folded at first; tap More options in their group, or turn on **Show every
+option** at the bottom of Customize.
+
+## Quick picks (first page of Customize)
+
+Style, Theme, Motion, Icons, Clock and App pages, each a row of chips that applies at once.
+
+## Look and feel
+
+| Option | Where | What it does |
+|---|---|---|
+| Style | Look and feel → Style | Standard surfaces, or Blur: frosted widgets, see-through dock, folders, notification cards and app pages, with home blurred behind what opens (Android 12+) |
+| Widget look | Look and feel → Style | One background for every widget without its own: Tonal, Frosted, Solid, Accent, Vivid, Glow or none |
+| Widget corners | Look and feel → Style | By size, Square, Small, Medium, Large or Round, for every widget without its own corners |
+| Glow strength | Look and feel → Style | How bright the Glow look's halo and rim are |
+| Colour source, Theme, Pure black | Look and feel → Colour | Material You, the wallpaper, your own colour or a palette; light, dark or system |
+| Your colours | Look and feel → Your colours | Text on the wallpaper, clock, date lines, icons, dock and app pages *(per-item colours under More options)*; separate dark-theme colours; saved colour sets |
+| Typeface | Look and feel → Type | System, Serif, Mono, Condensed, Light, Medium, Casual, Handwritten, Small caps, Typewriter |
+| Motion | Look and feel → Motion | Expressive, Calm or Reduced; speed; bounce; a live preview. Nothing moves like liquid |
+| Effects | Look and feel → Effects | Blur behind; home page effect (Slide, Depth, Fade, Stack, Carousel, Zoom); how the app pages open (Rise, Fade, Slide, Grow) *(living widgets, settle in, home moves with apps under More options)* |
+| Touch | Look and feel → Touch | Press feedback and depth; haptics and strength |
+
+## Clock
+
+| Option | Where | What it does |
+|---|---|---|
+| Clock style and design | Clock → Style | 12 styles, three designs each |
+| Animation | Clock → Animation | Digits roll, flip, fade, rebuild pixel by pixel or stay still; entrance; seconds; pulsing separator |
+| Size | Clock → Look | Fills its frame (pull one edge: only taller or only wider) or Keeps its shape |
+| Weight, alignment, colour | Clock → Look | *(typeface and date colour under More options)* |
+| Time and date | Clock → Time and date | Hour format, leading zero, AM/PM, date and its format and place, next alarm, next event, battery |
+
+## Home screen
+
+| Option | Where | What it does |
+|---|---|---|
+| Layouts | Home screen → Layouts | Minimal, Focused or Stock starting layouts |
+| Grid | Home screen → Grid | Columns, rows, icon size, labels and their size *(lock layout, hidden status bar, page indicator under More options)* |
+| Dock | Home screen → Dock | Apps, search button, music in the dock, calendar panel, battery panel, background and colour |
+| Pinned apps | Home screen → Pinned apps | Align; names, icons or both; icon side (automatic, left or right); order |
+| Intention | Home screen → Intention | A line for today |
+
+Arranging home: hold empty space, drag anything, pull any edge or corner, drop an app on an app for a folder.
+Each widget's own Style (from its toolbar) sets its design, look (or Automatic), accent, background strength,
+text size, corners and colours.
+
+## Widgets
+
+Glance, Search (voice, Google Lens), Music (record, album art, bar, minimal), Calendar, Date, Agenda, Timer,
+Stopwatch, Note and Checklist, Voice notes, World clock, Countdown, Quick actions, Photo, Storage and memory,
+Screen time, Battery, and Games: noughts and crosses (phone plays Easy, Fair or Hard), pairs and dice. Each fits
+any size down to half an app space.
+
+## App pages
+
+| Option | Where | What it does |
+|---|---|---|
+| App page | App pages → Layout | Names A to Z, icons, custom pages or smart groups; A to Z rail; category chips for smart groups |
+| Size | App pages → Size | Text size, columns, rows, icon size, labels, background colour and opacity |
+| After opening an app | App pages → After opening an app | Come back to the app pages within a set time |
+| Recent | App pages → Recent | Recent apps, including ones opened elsewhere |
+| Search | App pages → Search | Contacts *(app shortcuts, Zpic's settings, search bar place, keyboard, open the only match under More options)* |
+
+## Icons, Wallpaper, Gestures, Notifications, Focus
+
+- **Icons:** style, glyph colour, shape, match widgets, tint detailed icons, own colours, icon packs.
+- **Wallpaper:** 60 designs with colour and detail, your photos, home and lock, keep the lock screen matched, dim.
+- **Gestures:** swipe up, down, left, right and double-tap, each with a demo; hints, follow the finger, distance.
+- **Notifications:** the shelf (tap, order, layout, alignment, apps left out) and dots.
+- **Focus:** a pause before distracting apps, daily open limits, focus modes with schedules, hidden apps.
+
+## Zpic
+
+Backup (save, restore, share a layout), Updates (stable or beta), Permissions (what each is for), Help and
+feedback.
