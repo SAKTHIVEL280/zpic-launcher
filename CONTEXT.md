@@ -20,7 +20,11 @@ The words the code and its reviews use for Zpic's concepts. Architecture terms (
 
 **Smart group**: one of the app pages' groups. Built-in groups place apps by whole words of their name and package, what they can handle and their declared category; a **made group** is one someone created, holding the apps moved into it. Every group keeps a fixed place (which can be rearranged) and sorts its own apps by name, use, recency or by hand.
 
-**Clock design**: one of the three looks each clock style comes in (`clockDesigns`), such as the Nothing style's pixel blocks, dot matrix and hollow dots. **Clock motion** is how its digits change: roll, flip, fade, pixels or none.
+**Clock design**: one of the looks each clock style comes in (`clockDesigns`): three for most styles, four for Dot matrix (round dots, stacked dots, blocks, rings). Designs and styles are named for what they look like, never for whose phone they resemble. **Clock motion** is how its digits change: roll, flip, fade, pixels or none.
+
+**Clock fit**: how the clock's time fills its frame on home (`ClockFit`). **Keeps its shape** (the default) grows the time evenly to the frame's smaller side; **Stretches taller** lets the digits grow taller than they are wide when the frame is tall, as a phone's lock-screen clock does, up to `STRETCH_TALL`. Only the time adapts; the date and everything else keep their size.
+
+**Edge swipe**: with more than one home page, a swipe right on the first page or left on the last has no page to turn to, so it runs that side swipe's gesture. **Two-finger gestures**: pinch in, pinch out, and two fingers swiped up or down together, each bindable like the one-finger swipes.
 
 **Style**: one choice for every surface at once (`SurfaceStyle`): Standard, or Blur, where widgets are frosted, the dock, folders, notification cards and app pages see-through, and home blurs behind what opens over it.
 
@@ -28,7 +32,7 @@ The words the code and its reviews use for Zpic's concepts. Architecture terms (
 
 **More options**: fine-tuning folded under one row in a settings group (`More`), named by what's inside. Show every option keeps every fold open, and opening a folded row from search opens its fold.
 
-**Motion**: springs that move and stop, with at most one overshoot set by the bounce slider. Nothing in Zpic moves like liquid: no water, waves, melting, drops or wobble.
+**Motion**: springs that move and stop, with at most one overshoot set by the bounce slider. Nothing in Zpic moves like liquid: no water, rippling or waving motion, melting, drops or wobble. A still shape with a scalloped edge (the battery ring, the shape icons) is a shape, not motion, and is fine.
 
 **Entrance**: the short animation a clock or Zpic widget plays each time home comes back. Skipped with reduced motion, or with Settle in on return off.
 
