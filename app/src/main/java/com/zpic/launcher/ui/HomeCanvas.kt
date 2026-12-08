@@ -196,6 +196,7 @@ import com.zpic.launcher.icons.IconColors
 import com.zpic.launcher.system.SystemActions
 import com.zpic.launcher.system.WaitingApp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -319,7 +320,8 @@ class HomeEditor {
     var reveal by mutableStateOf<String?>(null)
 
     fun open(id: String? = null) { editing = true; selected = id; reveal = id }
-    fun close() { editing = false; selected = null; dragged = null; resizing = null }
+    // holdZoom too: left set by a carry that never ended, the next arrange wouldn't zoom out, leaving the page under its bars.
+    fun close() { editing = false; selected = null; dragged = null; resizing = null; holdZoom = false }
 }
 
 /** One widget, or a stack of them you swipe through. */
@@ -674,6 +676,8 @@ private fun ResizeFrame(
     val latestCell by rememberUpdatedState(saved)
     val latestLimitsNow by rememberUpdatedState(limitsNow)
     val shown = editor.resizing?.takeIf { it.id == saved.id } ?: saved
+    // A pull asking for more than fits: said on the size chip, so a resize that stops isn't taken for one that's stuck.
+    var blocked by remember { mutableStateOf(false) }
     // The page is drawn zoomed out while arranging; handles are scaled back up so they stay finger-sized.
     val inv = 1f / editor.zoom.coerceIn(.4f, 1f)
     val half = with(density) { 24.dp.toPx() } * inv
@@ -708,10 +712,12 @@ private fun ResizeFrame(
                     var dx = 0f; var dy = 0f
                     var base = latestCell
                     var dragLimits = limits
-                    detectDragGestures(
-                        onDragStart = { dx = 0f; dy = 0f; base = latestCell; dragLimits = latestLimitsNow(); editor.resizing = latestCell; haptics?.tick() },
-                        onDragEnd = { editor.resizing?.let(onCommit); editor.resizing = null; haptics?.confirm() },
-                        onDragCancel = { editor.resizing = null },
+                    // However the drag ends, even by this being cancelled under it, the resize ends with it: left set, the
+                    // pages couldn't be swiped and the item stayed half-resized.
+                    try { detectDragGestures(
+                        onDragStart = { dx = 0f; dy = 0f; blocked = false; base = latestCell; dragLimits = latestLimitsNow(); editor.resizing = latestCell; haptics?.tick() },
+                        onDragEnd = { editor.resizing?.let(onCommit); editor.resizing = null; blocked = false; haptics?.confirm() },
+                        onDragCancel = { editor.resizing = null; blocked = false },
                     ) { change, delta ->
                         change.consume()
                         dx += delta.x; dy += delta.y
@@ -724,7 +730,10 @@ private fun ResizeFrame(
                             resizedCell(latestItems, base, Integer.signum(tx) * bx, Integer.signum(ty) * by, sx, sy, cols, rows, dragLimits)?.let { next = it; best = bx + by }
                         }
                         if (next != null && next != editor.resizing) { haptics?.tick(); editor.resizing = next }
-                    }
+                        val stopped = best < kotlin.math.abs(tx) + kotlin.math.abs(ty)
+                        if (stopped && !blocked) haptics?.confirm()
+                        blocked = stopped
+                    } } finally { if (editor.resizing?.id == saved.id) editor.resizing = null; blocked = false }
                 },
         )
     }
@@ -733,10 +742,19 @@ private fun ResizeFrame(
         val top = shown.row * ch
         val chipH = with(density) { 36.dp.toPx() }
         val y = if (top - chipH - half > 0f) top - chipH - half / 2 else (shown.row + shown.spanY) * ch + half / 2
-        val x = (shown.col + shown.spanX / 2f) * cw - pageW / 2
-        Box(Modifier.fillMaxWidth().offset { IntOffset(x.roundToInt(), y.roundToInt()) }, Alignment.TopCenter) {
-            Surface(shape = CircleShape, color = scheme.inverseSurface, shadowElevation = 6.dp) {
-                Text(spanLabel(shown.spanX, shown.spanY, cols, rows), Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = scheme.inverseOnSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        val mid = (shown.col + shown.spanX / 2f) * cw
+        // Centred over the item but kept inside the page, so a long label at an edge isn't cut off.
+        Box(Modifier.layout { m, c ->
+            val p = m.measure(androidx.compose.ui.unit.Constraints(maxWidth = c.maxWidth))
+            layout(c.maxWidth, c.maxHeight.takeIf { it != androidx.compose.ui.unit.Constraints.Infinity } ?: p.height) {
+                p.place((mid - p.width / 2f).coerceIn(0f, (pageW - p.width).coerceAtLeast(0f)).roundToInt(), y.roundToInt())
+            }
+        }) {
+            Surface(shape = CircleShape, color = if (blocked) scheme.errorContainer else scheme.inverseSurface, shadowElevation = 6.dp) {
+                Text(
+                    spanLabel(shown.spanX, shown.spanY, cols, rows) + if (blocked) " · no more room" else "",
+                    Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = if (blocked) scheme.onErrorContainer else scheme.inverseOnSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                )
             }
         }
     }
@@ -862,7 +880,9 @@ private fun PageCanvas(
                         if (s.lockLayout) Modifier else Modifier.pointerInput(base.id, cwPx, chPx) {
                             var moved = false
                             var mine = false
-                            detectDragGesturesAfterLongPress(
+                            // Ended however the carry ends, even by this handler being cancelled mid-drag (the item left
+                            // its page, home recomposed): a lifted item left set stayed invisible and froze the pages.
+                            try { detectDragGesturesAfterLongPress(
                                 onDragStart = { at ->
                                     // Already arranging: the overlay owns this touch, and two owners would double every move.
                                     mine = !editor.editing
@@ -883,7 +903,7 @@ private fun PageCanvas(
                                 change.consume()
                                 if (delta.getDistance() > 0f) moved = true
                                 editor.dragOffset += delta
-                            }
+                            } } finally { if (mine && editor.dragged?.id == base.id) { editor.dragged = null; editor.holdZoom = false } }
                         },
                     ),
             ) {
@@ -946,13 +966,17 @@ private fun PageCanvas(
                                     if (go == null) return@awaitEachGesture
                                     editor.selected = grabbed.id; editor.dragged = grabbed; editor.dragOffset = first; editor.dragPage = grabbed.page; editor.grabX = down.position.x
                                     if (now) haptics?.tick() else haptics?.longPress()
-                                    val finished = drag(go.id) { c -> editor.dragOffset += c.positionChange(); c.consume() }
-                                    val d = editor.dragged
-                                    if (finished && d != null) {
-                                        onDrop(d.copy(page = editor.dragPage, col = ((d.col * cwPx + editor.dragOffset.x) / cwPx).roundToInt(), row = ((d.row * chPx + editor.dragOffset.y) / chPx).roundToInt()))
-                                        haptics?.confirm()
+                                    try {
+                                        val finished = drag(go.id) { c -> editor.dragOffset += c.positionChange(); c.consume() }
+                                        val d = editor.dragged
+                                        if (finished && d != null) {
+                                            onDrop(d.copy(page = editor.dragPage, col = ((d.col * cwPx + editor.dragOffset.x) / cwPx).roundToInt(), row = ((d.row * chPx + editor.dragOffset.y) / chPx).roundToInt()))
+                                            haptics?.confirm()
+                                        }
+                                    } finally {
+                                        // Also when cancelled mid-drag, so a lifted item is never left hanging.
+                                        if (editor.dragged?.id == base.id) editor.dragged = null
                                     }
-                                    editor.dragged = null
                                 }
                             },
                     )
@@ -1232,6 +1256,12 @@ fun HomePages(
         lifecycle.lifecycle.addObserver(watch)
         onDispose { lifecycle.lifecycle.removeObserver(watch) }
     }
+    // The selection belongs to its page: turning to another lets go of it, so the hint and the item's actions never
+    // speak for something you can't see.
+    LaunchedEffect(pager.settledPage) {
+        val sel = editor.selected ?: return@LaunchedEffect
+        if (editor.dragged == null && editor.reveal == null && items.firstOrNull { it.id == sel }?.page != pager.settledPage) editor.selected = null
+    }
     // Something just added or picked lands in view, whichever page it went to.
     LaunchedEffect(editor.reveal, items) {
         val id = editor.reveal ?: return@LaunchedEffect
@@ -1469,7 +1499,7 @@ fun HomePages(
                             armed = false
                             haptics?.tick()
                             arrangement.addPage()
-                            delay(150)
+                            kotlinx.coroutines.withTimeoutOrNull(1000) { androidx.compose.runtime.snapshotFlow { pager.pageCount }.first { it > to } }
                             editor.dragPage = to
                             pager.animateScrollToPage(to, animationSpec = motion.settle())
                         } else if (dir != 0 && armed && to in 0 until arrangement.pageCount()) {
@@ -1522,7 +1552,11 @@ fun HomePages(
                         if (pages > 1) Text("${pager.currentPage + 1} / $pages", Modifier.align(Alignment.CenterVertically).padding(horizontal = 4.dp), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         PageChip(Icons.Outlined.Add, "Add page") {
                             val added = arrangement.addPage()
-                            scope.launch { delay(120); pager.animateScrollToPage(added, animationSpec = motion.settle()) }
+                            // Turned to once the pager has it: scrolled to too soon, the turn was clamped and seemed to do nothing.
+                            scope.launch {
+                                kotlinx.coroutines.withTimeoutOrNull(1000) { androidx.compose.runtime.snapshotFlow { pager.pageCount }.first { it > added } }
+                                pager.animateScrollToPage(added, animationSpec = motion.settle())
+                            }
                         }
                         if (pages > 1) PageChip(Icons.Outlined.Delete, "Delete page") { deleting = pager.currentPage }
                         // The grid as you see it: app spaces across by down, the same numbers Settings shows.
