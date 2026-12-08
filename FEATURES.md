@@ -29,8 +29,8 @@ Style, Theme, Motion, Icons, Clock and App pages, each a row of chips that appli
 
 | Option | Where | What it does |
 |---|---|---|
-| Clock style and design | Clock → Style | 12 styles, three designs each |
-| Animation | Clock → Animation | Digits roll, flip, fade, rebuild pixel by pixel or stay still; entrance; seconds; pulsing separator |
+| Clock style and design | Clock → Style | 15 styles and their designs, picked from live preview cards: Stacked, Inline, Slim, Bold, Dot matrix, Two-tone, Condensed, Cards, Analog, In words, Small, Segment, Rings, Editorial, Column |
+| Animation | Clock → Animation | Digits roll, flip, fade, rebuild pixel by pixel or stay still; entrance and its speed; seconds; pulsing separator |
 | Size | Clock → Look | Fills its frame (pull one edge: only taller or only wider) or Keeps its shape |
 | Weight, alignment, colour | Clock → Look | *(typeface and date colour under More options)* |
 | Time and date | Clock → Time and date | Hour format, leading zero, AM/PM, date and its format and place, next alarm, next event, battery |

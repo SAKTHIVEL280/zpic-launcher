@@ -62,7 +62,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Haptics", "Look and feel", "vibration vibrate feedback"),
     SettingEntry("Haptic strength", "Look and feel", "vibration intensity", shownWhen = "Haptics is on"),
     // Clock
-    SettingEntry("Clock style", "Clock", "pixel nothing ios one ui oxygenos hyperos analog words cards time"),
+    SettingEntry("Clock style", "Clock", "stacked inline slim bold dot matrix dots two-tone condensed cards analog words small segment lcd digital rings dial editorial serif column vertical time pixel nothing ios one ui"),
     SettingEntry("Design", "Clock", "clock variant look"),
     SettingEntry("Digits change by", "Clock", "clock animation roll flip fade pixels"),
     SettingEntry("Entrance", "Clock", "clock animation intro"),
