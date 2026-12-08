@@ -479,6 +479,13 @@ private fun PlayButton(ui: MusicUi, actions: MusicActions, colors: WidgetColors,
     }
 }
 
+/**
+ * Whether previous and next fit beside play in [width], with [besides] taken by what shares the row (the titles
+ * need about 90 dp to read): all three are about three play buttons wide. Fixed widths of 240 dp and more left a
+ * medium widget with play alone.
+ */
+private fun skipsFit(width: Dp, size: Dp, besides: Dp = 0.dp) = width - besides >= size * 2.9f
+
 /** Previous, play or pause, next. Skips only where there's room and a track to skip. */
 @Composable
 private fun Controls(ui: MusicUi, actions: MusicActions, colors: WidgetColors, size: Dp, skips: Boolean, modifier: Modifier = Modifier, content: Color = colors.content, fill: Color = colors.accent, ink: Color = colors.onAccent) {
@@ -608,7 +615,7 @@ private fun DiscPlayer(cell: HomeCell, ui: MusicUi, actions: MusicActions, color
             ws.slim -> Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 Disc(ui, colors, actions.open, Modifier.fillMaxHeight())
                 Titles(ui, colors.content, colors.muted, ws, Modifier.weight(1f).padding(horizontal = 12.dp), k = 1.3f, bars = true, accent = colors.accent)
-                Controls(ui, actions, colors, mh * .72f, skips = mw >= 260.dp)
+                Controls(ui, actions, colors, mh * .72f, skips = skipsFit(mw, mh * .72f, mh + 102.dp))
             }
             ws.wide || (ws.narrow.not() && mw > mh) -> Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 Disc(ui, colors, actions.open, Modifier.size(min(mh, mw * .45f)))
@@ -616,7 +623,7 @@ private fun DiscPlayer(cell: HomeCell, ui: MusicUi, actions: MusicActions, color
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Titles(ui, colors.content, colors.muted, ws, bars = true, accent = colors.accent)
                     if (mh > 120.dp) Track(ui, colors)
-                    Controls(ui, actions, colors, min(48.dp, mh * .34f), skips = mw >= 240.dp)
+                    Controls(ui, actions, colors, min(48.dp, mh * .34f), skips = skipsFit(mw - min(mh, mw * .45f) - min(18.dp, mw * .05f), min(48.dp, mh * .34f)))
                 }
             }
             else -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
@@ -628,7 +635,7 @@ private fun DiscPlayer(cell: HomeCell, ui: MusicUi, actions: MusicActions, color
                 if (disc >= 40.dp) Disc(ui, colors, actions.open, Modifier.size(disc))
                 if (titles > 0.dp) Titles(ui, colors.content, colors.muted, ws, center = true)
                 if (mh > 220.dp) Track(ui, colors, Modifier.padding(horizontal = 8.dp))
-                Controls(ui, actions, colors, controls, skips = mw >= 150.dp)
+                Controls(ui, actions, colors, controls, skips = skipsFit(mw, controls))
             }
         }
     }
@@ -656,7 +663,7 @@ private fun CardPlayer(cell: HomeCell, ui: MusicUi, actions: MusicActions, color
             }
             else Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(pad), verticalAlignment = Alignment.CenterVertically) {
                 Titles(ui, title, sub, ws, Modifier.weight(1f).padding(end = 12.dp), k = if (ws.slim) 1.25f else 1f, bars = true, accent = if (over) Color.White else colors.accent)
-                Controls(ui, actions, colors, if (ws.slim) ws.height * .7f else min(46.dp, ws.height * .3f), skips = ws.width >= 240.dp, content = title)
+                Controls(ui, actions, colors, if (ws.slim) ws.height * .7f else min(46.dp, ws.height * .3f), skips = skipsFit(ws.width, if (ws.slim) ws.height * .7f else min(46.dp, ws.height * .3f), 102.dp), content = title)
             }
         }
     }
@@ -678,7 +685,7 @@ private fun BarPlayer(cell: HomeCell, ui: MusicUi, actions: MusicActions, colors
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             Art(ui, colors, Modifier.size(h).widgetTap(actions.open))
             Titles(ui, colors.content, colors.muted, ws, Modifier.weight(1f).padding(horizontal = 12.dp), k = if (ws.slim) 1.3f else 1f, bars = true, accent = colors.accent)
-            Controls(ui, actions, colors, min(h * .72f, 52.dp), skips = ws.width >= 250.dp)
+            Controls(ui, actions, colors, min(h * .72f, 52.dp), skips = skipsFit(ws.width, min(h * .72f, 52.dp), 102.dp))
         }
     }
 }
@@ -689,9 +696,9 @@ private fun MinimalPlayer(cell: HomeCell, ui: MusicUi, actions: MusicActions, co
         val tall = ws.height > 90.dp && !ws.wide
         if (tall) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             Titles(ui, colors.content, colors.muted, ws, Modifier.fillMaxWidth().widgetTap(actions.open), k = 1.2f, bars = true, accent = colors.accent)
-            Controls(ui, actions, colors, min(48.dp, ws.height * .3f), skips = ws.width >= 160.dp, fill = colors.content, ink = colors.surface.takeIf { it.alpha > .5f } ?: if (colors.content.red + colors.content.green > 1f) Color.Black else Color.White)
+            Controls(ui, actions, colors, min(48.dp, ws.height * .3f), skips = skipsFit(ws.width, min(48.dp, ws.height * .3f)), fill = colors.content, ink = colors.surface.takeIf { it.alpha > .5f } ?: if (colors.content.red + colors.content.green > 1f) Color.Black else Color.White)
         } else Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            Controls(ui, actions, colors, min(ws.height * .8f, 44.dp), skips = false, fill = Color.Transparent, ink = colors.content)
+            Controls(ui, actions, colors, min(ws.height * .8f, 44.dp), skips = skipsFit(ws.width, min(ws.height * .8f, 44.dp), 140.dp), fill = Color.Transparent, ink = colors.content)
             if (!ws.tiny) Text(
                 if (ui.hasTrack) "${ui.title}  ·  ${ui.subtitle}" else ui.subtitle,
                 Modifier.weight(1f).padding(start = 6.dp).widgetTap(actions.open).basicMarquee(iterations = 2, repeatDelayMillis = 3000),
