@@ -179,7 +179,8 @@ fun BuiltInWidget(cell: HomeCell, box: DpSize, ink: Color, s: Settings, preview:
         if (resumeTick > 0 && !preview && plays) { intro.snapTo(0f); intro.animateTo(1f, tween(760, easing = FastOutSlowInEasing)) }
     }
     val at = remember { { intro.value } }
-    val paint = remember(cell.tint, cell.bg, cell.radius) { WidgetPaint(cell.tint?.let { Color(it) }, cell.bg?.let { Color(it) }, cell.radius?.dp) }
+    // A widget's own corners win; then the corners picked for all widgets; then each size's own.
+    val paint = remember(cell.tint, cell.bg, cell.radius, s.widgetCorner) { WidgetPaint(cell.tint?.let { Color(it) }, cell.bg?.let { Color(it) }, (cell.radius ?: s.widgetCorner)?.dp) }
     val onScreen = rememberOnScreen()
     CompositionLocalProvider(
         LocalWidgetIntro provides at, LocalWidgetPaint provides paint,
@@ -220,7 +221,10 @@ internal fun rememberWidgetColors(cell: HomeCell, ink: Color): WidgetColors {
     val scheme = MaterialTheme.colorScheme
     val paint = LocalWidgetPaint.current
     val base = LocalWidgetBaseLook.current
-    return remember(cell.look, cell.opts["accent"], cell.opts["alpha"], cell.style, cell.kind, ink, scheme, paint, base) { widgetColors(cell, ink, scheme, paint, base) }
+    val glow = LocalGlowStrength.current
+    return remember(cell.look, cell.opts["accent"], cell.opts["alpha"], cell.style, cell.kind, ink, scheme, paint, base, glow) {
+        widgetColors(cell, ink, scheme, paint, base).let { c -> c.glow?.let { g -> c.copy(glow = g.copy(alpha = g.alpha * glow)) } ?: c }
+    }
 }
 
 /** A value that loops 0 to 1 every [ms] while widgets may animate, as State read only in draw blocks; null when still. */

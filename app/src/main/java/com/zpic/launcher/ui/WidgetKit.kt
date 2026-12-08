@@ -97,6 +97,9 @@ val com.zpic.launcher.data.Settings.blurOn: Boolean
 /** How opaque a raised surface (dock, folder, shelf card) is: see-through in the Blur style. */
 val com.zpic.launcher.data.Settings.surfaceAlpha: Float get() = if (surfaceStyle == com.zpic.launcher.data.SurfaceStyle.Blur) .62f else 1f
 
+/** How strong the Glow look's halo and rim are (Look and feel > Glow strength). */
+internal val LocalGlowStrength = staticCompositionLocalOf { 1f }
+
 /** The look widgets without their own take, provided once for all of home (see [baseWidgetLook]). */
 internal val LocalWidgetBaseLook = staticCompositionLocalOf { WidgetLook.Tonal }
 fun HomeCell.accent(): WidgetAccent = WidgetAccent.entries.firstOrNull { it.name == opts["accent"] } ?: WidgetAccent.Primary

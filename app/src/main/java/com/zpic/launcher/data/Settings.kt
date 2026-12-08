@@ -91,6 +91,10 @@ data class Settings(
     val surfaceStyle: SurfaceStyle = SurfaceStyle.Standard,
     /** The look every Zpic widget without its own takes (a [com.zpic.launcher.ui.WidgetLook] name); null follows the style. */
     val widgetLook: String? = null,
+    /** Every Zpic widget's corner radius in dp, unless it has its own; null lets each size pick its own. */
+    val widgetCorner: Int? = null,
+    /** How strong the Glow look's halo and rim are, .2 to 1. */
+    val glowStrength: Float = 1f,
     /** Home follows the finger on a swipe left, right or down, and springs back. */
     val motionGestures: Boolean = true,
     /** While swiping on home, a small label says what letting go will do. */

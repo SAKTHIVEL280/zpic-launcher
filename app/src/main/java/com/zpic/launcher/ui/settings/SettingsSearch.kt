@@ -16,6 +16,8 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Show every option", "Customize", "all options advanced more simple fewer folded expand show everything"),
     // Look and feel
     SettingEntry("Style", "Look and feel", "blur standard frosted translucent see through surfaces theme look everything"),
+    SettingEntry("Widget corners", "Look and feel", "corner radius round square shape widgets all"),
+    SettingEntry("Glow strength", "Look and feel", "glow halo rim intensity widgets light"),
     SettingEntry("Widget look", "Look and feel", "all widgets background tonal frosted solid accent vivid glow none default"),
     SettingEntry("Colour source", "Look and feel", "color palette material you accent colorblendr wallpaper colours theme colours"),
     SettingEntry("Hue", "Look and feel", "color custom accent", shownWhen = "Colour source is My own colour"),

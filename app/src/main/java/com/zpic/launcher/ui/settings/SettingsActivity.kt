@@ -196,6 +196,7 @@ import com.zpic.launcher.system.SystemActions
 import com.zpic.launcher.system.WallpaperArt
 import com.zpic.launcher.system.WallpaperTarget
 import com.zpic.launcher.ui.AppIcon
+import com.zpic.launcher.ui.baseWidgetLook
 import com.zpic.launcher.ui.AppPickerSheet
 import com.zpic.launcher.ui.AppMultiPickerSheet
 import com.zpic.launcher.ui.GestureDemo
@@ -948,6 +949,12 @@ private fun Look(s: Settings, up: Up) {
         val looks = listOf<String?>(null) + com.zpic.launcher.ui.WidgetLook.entries.map { it.name }
         Choice("Widget look", looks, s.widgetLook, { n -> com.zpic.launcher.ui.WidgetLook.entries.firstOrNull { it.name == n }?.label ?: "From the style" },
             hint = "Every Zpic widget that hasn't been given its own look", onPick = { v -> up { it.copy(widgetLook = v) } })
+        val corners = listOf<Int?>(null, 0, 10, 18, 28, 40)
+        Choice("Widget corners", corners, s.widgetCorner, { when (it) { null -> "By size"; 0 -> "Square"; 10 -> "Small"; 18 -> "Medium"; 28 -> "Large"; else -> "Round" } },
+            hint = "Every Zpic widget without corners of its own", onPick = { v -> up { it.copy(widgetCorner = v) } })
+        // Right there when widgets glow; folded away otherwise, still there for any one widget given the Glow look.
+        val glow: @Composable () -> Unit = { Range("Glow strength", s.glowStrength, .2f..1f, format = { "${(it * 100).roundToInt()}%" }) { v -> up { it.copy(glowStrength = v) } } }
+        if (s.baseWidgetLook() == com.zpic.launcher.ui.WidgetLook.Glow) glow() else More(listOf("Glow strength")) { glow() }
     }
     Group("Colour") {
         Choice("Colour source", Palette.entries, s.palette, {
