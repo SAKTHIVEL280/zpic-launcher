@@ -18,6 +18,7 @@ import com.zpic.launcher.ui.filtered
 import com.zpic.launcher.ui.shelfPill
 import com.zpic.launcher.ui.widgetColors
 import com.zpic.launcher.ui.withOpt
+import com.zpic.launcher.ui.baseWidgetLook
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -129,5 +130,16 @@ class WidgetsAndMotionTest {
         // Beta 3 saved the liquid motion and edge melt switches; both are gone, and their keys must be ignored.
         val old = """{"motionFluid":false,"edgeMelt":true,"animSpeed":1.5}"""
         assertEquals(1.5f, com.zpic.launcher.data.SettingsJson.decodeFromString(com.zpic.launcher.data.Settings.serializer(), old).animSpeed, 0f)
+    }
+    @Test fun theStyleAndTheAllWidgetsLookSetEveryWidgetWithoutItsOwn() {
+        val std = com.zpic.launcher.data.Settings()
+        val blur = std.copy(surfaceStyle = com.zpic.launcher.data.SurfaceStyle.Blur)
+        assertEquals(WidgetLook.Tonal, std.baseWidgetLook())
+        assertEquals(WidgetLook.Glass, blur.baseWidgetLook())
+        // Picked for all widgets, it wins over the style; a widget's own look wins over both.
+        val solidAll = blur.copy(widgetLook = "Solid")
+        assertEquals(WidgetLook.Solid, cell(HomeKind.Note).currentLook(solidAll.baseWidgetLook()))
+        assertEquals(WidgetLook.Glow, cell(HomeKind.Note, "Glow").currentLook(WidgetLook.Solid))
+        assertEquals(light.surfaceContainer, widgetColors(cell(HomeKind.Note), Color.White, light, base = WidgetLook.Solid).surface)
     }
 }

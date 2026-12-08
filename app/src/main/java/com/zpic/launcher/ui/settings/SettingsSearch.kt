@@ -13,6 +13,8 @@ internal data class SettingEntry(
 
 internal val settingsIndex: List<SettingEntry> = listOf(
     // Look and feel
+    SettingEntry("Style", "Look and feel", "blur standard frosted translucent see through surfaces theme look everything"),
+    SettingEntry("Widget look", "Look and feel", "all widgets background tonal frosted solid accent vivid glow none default"),
     SettingEntry("Colour source", "Look and feel", "color palette material you accent colorblendr wallpaper colours theme colours"),
     SettingEntry("Hue", "Look and feel", "color custom accent", shownWhen = "Colour source is My own colour"),
     SettingEntry("Colourfulness", "Look and feel", "color chroma saturation", shownWhen = "Colour source is My own colour"),

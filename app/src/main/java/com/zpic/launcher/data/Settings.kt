@@ -18,6 +18,8 @@ enum class ThemeMode { System, Light, Dark }
 enum class Palette { Wallpaper, Extracted, Custom, Slate, Sage, Clay, Rose, Iris, Graphite }
 enum class FontChoice { System, Serif, Mono, Condensed }
 enum class MotionLevel { Expressive, Standard, Reduced }
+/** One style for every surface at once: widgets, dock, folders, the shelf and the app pages. */
+enum class SurfaceStyle(val title: String) { Standard("Standard"), Blur("Blur") }
 enum class ClockStyle { Stacked, Inline, OneUi, Ios, Dots, Accent, Hyper, Cards, Analog, Words, Small, Hidden }
 enum class ClockWeight { Thin, Light, Regular, Medium, Bold }
 /** How the clock's digits change: roll up, flip over, fade, rebuild pixel by pixel, or not at all. */
@@ -81,6 +83,10 @@ data class Settings(
     val animBounce: Float = .5f,
     /** Home blurs behind the app pages, folders and notification cards. Off by default: it's heavy on slower phones. */
     val blurBackdrop: Boolean = false,
+    /** Standard surfaces, or Blur: see-through frosted surfaces everywhere, with home blurred behind what opens over it. */
+    val surfaceStyle: SurfaceStyle = SurfaceStyle.Standard,
+    /** The look every Zpic widget without its own takes (a [com.zpic.launcher.ui.WidgetLook] name); null follows the style. */
+    val widgetLook: String? = null,
     /** Home follows the finger on a swipe left, right or down, and springs back. */
     val motionGestures: Boolean = true,
     /** While swiping on home, a small label says what letting go will do. */

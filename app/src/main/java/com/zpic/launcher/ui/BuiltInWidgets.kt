@@ -217,7 +217,8 @@ fun BuiltInWidget(cell: HomeCell, box: DpSize, ink: Color, s: Settings, preview:
 internal fun rememberWidgetColors(cell: HomeCell, ink: Color): WidgetColors {
     val scheme = MaterialTheme.colorScheme
     val paint = LocalWidgetPaint.current
-    return remember(cell.look, cell.opts["accent"], cell.opts["alpha"], cell.style, cell.kind, ink, scheme, paint) { widgetColors(cell, ink, scheme, paint) }
+    val base = LocalWidgetBaseLook.current
+    return remember(cell.look, cell.opts["accent"], cell.opts["alpha"], cell.style, cell.kind, ink, scheme, paint, base) { widgetColors(cell, ink, scheme, paint, base) }
 }
 
 /** A value that loops 0 to 1 every [ms] while widgets may animate, as State read only in draw blocks; null when still. */

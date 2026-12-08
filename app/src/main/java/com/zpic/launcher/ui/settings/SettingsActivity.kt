@@ -810,6 +810,15 @@ private fun PermissionToggle(title: String, hint: String, permission: String, ch
 
 @Composable
 private fun Look(s: Settings, up: Up) {
+    Group("Style") {
+        Choice("Style", com.zpic.launcher.data.SurfaceStyle.entries, s.surfaceStyle, { it.title }, hint = when (s.surfaceStyle) {
+            com.zpic.launcher.data.SurfaceStyle.Standard -> "Solid surfaces in your theme's colours"
+            com.zpic.launcher.data.SurfaceStyle.Blur -> "See-through, frosted widgets, dock, folders and app pages" + if (android.os.Build.VERSION.SDK_INT >= 31) ", with home blurred behind what opens" else ". Blurring needs Android 12"
+        }, onPick = { v -> up { it.copy(surfaceStyle = v) } })
+        val looks = listOf<String?>(null) + com.zpic.launcher.ui.WidgetLook.entries.map { it.name }
+        Choice("Widget look", looks, s.widgetLook, { n -> com.zpic.launcher.ui.WidgetLook.entries.firstOrNull { it.name == n }?.label ?: "From the style" },
+            hint = "Every Zpic widget that hasn't been given its own look", onPick = { v -> up { it.copy(widgetLook = v) } })
+    }
     Group("Colour") {
         Choice("Colour source", Palette.entries, s.palette, {
             when (it) {
@@ -934,7 +943,8 @@ private fun MotionGroups(s: Settings, up: Up) {
         }
     }
     if (!reduced) Group("Effects") {
-        Toggle("Blur behind", "Home frosts behind the app pages, folders and notification cards. Heavier on older phones", s.blurBackdrop) { v -> up { it.copy(blurBackdrop = v) } }
+        if (s.surfaceStyle == com.zpic.launcher.data.SurfaceStyle.Blur) Note("Blur behind", "On with the Blur style")
+        else Toggle("Blur behind", "Home frosts behind the app pages, folders and notification cards. Heavier on older phones", s.blurBackdrop) { v -> up { it.copy(blurBackdrop = v) } }
         Toggle("Living widgets", "Records turn, rings fill, a charging ring ripples. Only while home is on screen", s.motionWidgets) { v -> up { it.copy(motionWidgets = v) } }
         Toggle("Settle in on return", "Home's widgets and clock arrive each time you come home", s.motionEntrance) { v -> up { it.copy(motionEntrance = v) } }
         Toggle("Home moves with apps", "Home eases back as an app opens and settles in when you return", s.motionReturn) { v -> up { it.copy(motionReturn = v) } }

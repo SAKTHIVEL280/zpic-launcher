@@ -177,10 +177,13 @@ fun WidgetStyleSheet(cell: HomeCell, box: DpSize, s: Settings, ink: Color, onDis
             }
             SectionTitle("Background")
             FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val look = draft.currentLook()
+                val base = LocalWidgetBaseLook.current
+                val look = draft.currentLook(base)
+                // Automatic follows the look picked for all widgets in Look and feel, and changes with it.
+                Option("Automatic", draft.look.isEmpty() && draft.bg == null) { save(draft.copy(look = "", bg = null)) }
                 WidgetLook.entries.forEach { l ->
                     val sample = widgetColors(draft.copy(look = l.name, bg = null, opts = draft.opts - "alpha"), Color.White, scheme)
-                    Option(l.label, look == l && draft.bg == null, leading = {
+                    Option(l.label, draft.look.isNotEmpty() && look == l && draft.bg == null, leading = {
                         // A tiny card in that look, with a stroke of its accent: a preview, not a radio button.
                         val tile = RoundedCornerShape(7.dp)
                         Box(
@@ -201,7 +204,7 @@ fun WidgetStyleSheet(cell: HomeCell, box: DpSize, s: Settings, ink: Color, onDis
                 }
             }
             Spacer(Modifier.height(18.dp))
-            if (draft.currentLook() != WidgetLook.Clear) LabeledSlider("Background strength", draft.bgAlpha(), .1f..1f, { "${(it * 100).roundToInt()}%" },
+            if (draft.currentLook(LocalWidgetBaseLook.current) != WidgetLook.Clear) LabeledSlider("Background strength", draft.bgAlpha(), .1f..1f, { "${(it * 100).roundToInt()}%" },
                 onLive = { draft = draft.withOpt("alpha", "%.2f".format(java.util.Locale.ROOT, it)) }) { save(draft.withOpt("alpha", if (it > .99f) null else "%.2f".format(java.util.Locale.ROOT, it))) }
             LabeledSlider("Text size", draft.textScale(), .75f..1.4f, { "${(it * 100).roundToInt()}%" },
                 onLive = { draft = draft.withOpt("scale", "%.2f".format(java.util.Locale.ROOT, it)) }) { save(draft.withOpt("scale", if (kotlin.math.abs(it - 1f) < .02f) null else "%.2f".format(java.util.Locale.ROOT, it))) }

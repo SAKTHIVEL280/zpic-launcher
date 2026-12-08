@@ -56,7 +56,7 @@ val HomeKind.isBuiltInWidget get() = isZpicWidget
 /** A widget's background. Every one but Clear is drawn from the theme's colours. */
 enum class WidgetLook(val label: String) {
     Tonal("Tonal"),
-    Glass("Glass"), Solid("Solid"), Accent("Accent"), Vivid("Vivid"),
+    Glass("Frosted"), Solid("Solid"), Accent("Accent"), Vivid("Vivid"),
     /** A deep card rimmed in its accent, lit from within by a soft halo of the same colour. */
     Glow("Glow"),
     Clear("None"),
@@ -75,14 +75,30 @@ fun HomeCell.lookOf(default: WidgetLook): WidgetLook = when (look) {
     else -> WidgetLook.entries.firstOrNull { it.name == look } ?: default
 }
 
-/** The one-line player reads best straight on the wallpaper; everything else starts on Material You's tonal card. */
-fun HomeCell.defaultLook(): WidgetLook = when {
+/**
+ * The one-line player reads best straight on the wallpaper; everything else starts on [base], the look chosen for all
+ * widgets (see [baseWidgetLook]), which is Material You's tonal card unless something else was picked.
+ */
+fun HomeCell.defaultLook(base: WidgetLook = WidgetLook.Tonal): WidgetLook = when {
     kind == HomeKind.Media && musicStyle() == MusicStyle.Minimal -> WidgetLook.Clear
-    else -> WidgetLook.Tonal
+    else -> base
 }
 
+fun HomeCell.currentLook(base: WidgetLook = WidgetLook.Tonal) = lookOf(defaultLook(base))
 
-fun HomeCell.currentLook() = lookOf(defaultLook())
+/** The look widgets without their own take: the one picked for all widgets, else the style's (Blur: frosted). */
+fun com.zpic.launcher.data.Settings.baseWidgetLook(): WidgetLook =
+    WidgetLook.entries.firstOrNull { it.name == widgetLook } ?: if (surfaceStyle == com.zpic.launcher.data.SurfaceStyle.Blur) WidgetLook.Glass else WidgetLook.Tonal
+
+/** Home blurs behind what opens over it: chosen on its own, or as part of the Blur style. Android 12 and later. */
+val com.zpic.launcher.data.Settings.blurOn: Boolean
+    get() = (blurBackdrop || surfaceStyle == com.zpic.launcher.data.SurfaceStyle.Blur) && android.os.Build.VERSION.SDK_INT >= 31
+
+/** How opaque a raised surface (dock, folder, shelf card) is: see-through in the Blur style. */
+val com.zpic.launcher.data.Settings.surfaceAlpha: Float get() = if (surfaceStyle == com.zpic.launcher.data.SurfaceStyle.Blur) .62f else 1f
+
+/** The look widgets without their own take, provided once for all of home (see [baseWidgetLook]). */
+internal val LocalWidgetBaseLook = staticCompositionLocalOf { WidgetLook.Tonal }
 fun HomeCell.accent(): WidgetAccent = WidgetAccent.entries.firstOrNull { it.name == opts["accent"] } ?: WidgetAccent.Primary
 /** How strong the background is, 0 (none) to 1. */
 fun HomeCell.bgAlpha(): Float = opts["alpha"]?.toFloatOrNull()?.coerceIn(0f, 1f) ?: 1f
@@ -118,8 +134,8 @@ data class WidgetColors(
 private fun contrast(c: Color) = if (c.luminance() > .45f) Color(0xFF15161A) else Color.White
 
 /** The widget's colours: its look in the theme's colours, then its own text and background colours over them. */
-fun widgetColors(cell: HomeCell, ink: Color, scheme: ColorScheme, paint: WidgetPaint = WidgetPaint()): WidgetColors {
-    val look = cell.currentLook()
+fun widgetColors(cell: HomeCell, ink: Color, scheme: ColorScheme, paint: WidgetPaint = WidgetPaint(), base: WidgetLook = WidgetLook.Tonal): WidgetColors {
+    val look = cell.currentLook(base)
     val (acc, onAcc, box, onBox) = when (cell.accent()) {
         WidgetAccent.Primary -> listOf(scheme.primary, scheme.onPrimary, scheme.primaryContainer, scheme.onPrimaryContainer)
         WidgetAccent.Secondary -> listOf(scheme.secondary, scheme.onSecondary, scheme.secondaryContainer, scheme.onSecondaryContainer)

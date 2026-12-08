@@ -68,6 +68,7 @@ import com.zpic.launcher.data.label
 import com.zpic.launcher.system.DotsService
 import com.zpic.launcher.system.SystemActions
 import com.zpic.launcher.ui.AppDrawer
+import com.zpic.launcher.ui.blurOn
 import com.zpic.launcher.ui.AppMenu
 import com.zpic.launcher.ui.DrawerController
 import com.zpic.launcher.ui.LocalHaptics
@@ -492,7 +493,7 @@ class MainActivity : ComponentActivity() {
                     // Home blurs as the app pages come over it, a heavy frosted backdrop while it's moving. Only while
                     // home can still be seen: once it has faded out, the blur would cost a pass for nothing.
                     // Off unless chosen: a full-screen blur every frame of a pull was the heaviest thing on slower phones.
-                    renderEffect = if (Build.VERSION.SDK_INT >= 31 && settings.blurBackdrop && p > .01f && p < .64f)
+                    renderEffect = if (settings.blurOn && p > .01f && p < .64f)
                         androidx.compose.ui.graphics.BlurEffect(p * 36.dp.toPx(), p * 36.dp.toPx(), androidx.compose.ui.graphics.TileMode.Decal) else null
                     transformOrigin = TransformOrigin(.5f, .35f)
                 },
@@ -500,7 +501,7 @@ class MainActivity : ComponentActivity() {
             }
             if (motion.hints) com.zpic.launcher.ui.GestureHint(swipe, apps, settings)
             // The app pages are one plain sheet with rounded top corners that straighten as it opens.
-            val sheetColor = (settings.drawerColor?.let { Color(it) } ?: androidx.compose.material3.MaterialTheme.colorScheme.surface).copy(alpha = settings.drawerOpacity)
+            val sheetColor = (settings.drawerColor?.let { Color(it) } ?: androidx.compose.material3.MaterialTheme.colorScheme.surface).copy(alpha = settings.drawerOpacity * if (settings.surfaceStyle == com.zpic.launcher.data.SurfaceStyle.Blur) .86f else 1f)
             if (drawerShown) Box(
                 Modifier.fillMaxSize()
                     .graphicsLayer {

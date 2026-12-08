@@ -473,7 +473,7 @@ internal fun NotificationPeek(app: AppEntry, w: WaitingApp, s: Settings, colors:
     ) {
         Surface(
             Modifier.fillMaxWidth().heightIn(max = 560.dp).graphicsLayer { scaleX = appear; scaleY = appear }.pointerInput(Unit) { detectTapGestures { } },
-            shape = RoundedCornerShape(32.dp), color = scheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(32.dp), color = scheme.surfaceContainerHigh.copy(alpha = if (s.surfaceStyle == com.zpic.launcher.data.SurfaceStyle.Blur) .84f else 1f),
         ) {
             Column(Modifier.padding(vertical = 20.dp)) {
                 Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -888,7 +888,7 @@ private fun PageCanvas(
                 // soft shade when even the better colour isn't readable enough there (busy or mid-tone areas).
                 // Items with nothing to show yet (no pinned apps, no intention) get no shade either.
                 val empty = (cell.kind == HomeKind.Pins && s.favorites.isEmpty()) || (cell.kind == HomeKind.Intention && s.intention.isBlank())
-                val onWallpaper = !empty && (cell.kind in setOf(HomeKind.Clock, HomeKind.Pins, HomeKind.Intention) || (cell.kind.isBuiltInWidget && cell.currentLook() == WidgetLook.Clear))
+                val onWallpaper = !empty && (cell.kind in setOf(HomeKind.Clock, HomeKind.Pins, HomeKind.Intention) || (cell.kind.isBuiltInWidget && cell.currentLook(s.baseWidgetLook()) == WidgetLook.Clear))
                 val region = if (onWallpaper) LocalInkAt.current(Rect(at.x.toFloat(), at.y.toFloat(), at.x + cell.spanX * cwPx, at.y + cell.spanY * chPx)) else null
                 // An item's own text colour, when it has one, wins over the colour picked for the wallpaper behind it.
                 val itemInk = cell.tint?.let { Color(it) } ?: s.homeTextColor?.let { Color(it) } ?: region?.ink ?: ink
@@ -1107,7 +1107,7 @@ internal fun FolderPopup(
     ) {
         Surface(
             Modifier.fillMaxWidth().graphicsLayer { scaleX = appear; scaleY = appear }.pointerInput(Unit) { detectTapGestures { } },
-            shape = RoundedCornerShape(32.dp), color = scheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(32.dp), color = scheme.surfaceContainerHigh.copy(alpha = if (s.surfaceStyle == com.zpic.launcher.data.SurfaceStyle.Blur) .84f else 1f),
         ) {
             Column(Modifier.padding(20.dp)) {
                 // With the layout locked, a folder opens and launches but doesn't change.
@@ -1347,7 +1347,7 @@ fun HomePages(
             drawPath(hole, Color.Black.copy(alpha = dim))
         }
         // A folder or a notification card open over home frosts what's behind it.
-        val frost = animateFloatAsState(if ((folder != null || peeking != null) && s.blurBackdrop && Build.VERSION.SDK_INT >= 31) 1f else 0f, motion.effects(), label = "frost")
+        val frost = animateFloatAsState(if ((folder != null || peeking != null) && s.blurOn) 1f else 0f, motion.effects(), label = "frost")
         Column(Modifier.fillMaxSize().graphicsLayer {
             val f = frost.value
             renderEffect = if (f > .01f) androidx.compose.ui.graphics.BlurEffect(f * 24.dp.toPx(), f * 24.dp.toPx(), androidx.compose.ui.graphics.TileMode.Decal) else null
@@ -1836,8 +1836,8 @@ private fun Dock(
     val openSearch = LocalOpenSearch.current
     val background = when (s.dockStyle) {
         DockStyle.Plain -> Modifier
-        DockStyle.Pill -> Modifier.clip(RoundedCornerShape(percent = 50)).background(s.dockColor?.let { Color(it) } ?: scheme.surfaceContainerHigh.copy(alpha = .72f)).padding(vertical = 10.dp)
-        DockStyle.Bar -> Modifier.clip(RoundedCornerShape(28.dp)).background(s.dockColor?.let { Color(it) } ?: scheme.surfaceContainerHigh.copy(alpha = .86f)).padding(vertical = 14.dp)
+        DockStyle.Pill -> Modifier.clip(RoundedCornerShape(percent = 50)).background(s.dockColor?.let { Color(it) } ?: scheme.surfaceContainerHigh.copy(alpha = .72f * s.surfaceAlpha)).padding(vertical = 10.dp)
+        DockStyle.Bar -> Modifier.clip(RoundedCornerShape(28.dp)).background(s.dockColor?.let { Color(it) } ?: scheme.surfaceContainerHigh.copy(alpha = .86f * s.surfaceAlpha)).padding(vertical = 14.dp)
     }
     // While arranging, the toolbar sits where the dock is, so the dock keeps its space (the page mustn't
     // resize) but steps aside. It's edited from the toolbar's Dock button instead.
