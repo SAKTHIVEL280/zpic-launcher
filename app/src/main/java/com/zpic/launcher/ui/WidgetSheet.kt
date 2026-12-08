@@ -242,7 +242,10 @@ fun WidgetSheet(s: Settings, zpic: List<ZpicWidget>, onDismiss: () -> Unit, onZp
                 }
                 items(ours.size, key = { ours[it].first.title }) { i ->
                     val w = ours[i].first
-                    PickerCard(if (w.onHome) "${w.title} · on home" else w.title, dim = w.onHome, onPick = { onZpic(w) }) { ZpicPreview(w, s) { onZpic(w) } }
+                    // Centred in its column: the cards keep one size, and the columns are wider on most screens.
+                    Box(Modifier.fillMaxWidth(), Alignment.TopCenter) {
+                        PickerCard(if (w.onHome) "${w.title} · on home" else w.title, dim = w.onHome, onPick = { onZpic(w) }) { ZpicPreview(w, s) { onZpic(w) } }
+                    }
                 }
             } else LazyColumn(Modifier.fillMaxSize().navigationBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 run {
