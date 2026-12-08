@@ -1107,32 +1107,35 @@ private fun ClockGallery(options: List<Pair<String, Settings>>, selected: Int, c
     val back = seed?.let { Color(it) } ?: Color(0xFF15171C)
     val light = ColorUtils.calculateLuminance(back.toArgb()) > .5
     val wall = if (seed == null) back else Color(ColorUtils.blendARGB(seed, if (light) android.graphics.Color.WHITE else android.graphics.Color.BLACK, .45f))
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        options.chunked(columns).forEachIndexed { r, row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEachIndexed { c, (name, look) ->
-                    val i = r * columns + c
-                    val on = i == selected
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(
-                            Modifier.fillMaxWidth().height(if (columns > 2) 76.dp else 96.dp).clip(RoundedCornerShape(18.dp))
-                                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(wall, back)))
-                                .then(if (on) Modifier.border(2.5.dp, scheme.primary, RoundedCornerShape(18.dp)) else Modifier)
-                                .clickable { haptics?.tick(); onPick(i) }.padding(10.dp),
-                            Alignment.Center,
-                        ) {
-                            val face = look.copy(showDate = false, showAlarm = false, showBattery = false, calendarGlance = false, clockSeconds = false, clockBlink = false)
-                            if (look.clock == ClockStyle.Hidden) Text("None", color = (if (light) Color.Black else Color.White).copy(alpha = .6f), style = MaterialTheme.typography.titleMedium)
-                            else CompositionLocalProvider(com.zpic.launcher.ui.LocalHomeEditing provides true) {
-                                FitBox(Modifier.fillMaxSize(), maxScale = 1f, alignX = .5f) { ClockFace(face, face.homeTextColor?.let { Color(it) } ?: if (light) Color.Black else Color.White, 0, Alignment.CenterHorizontally) }
-                            }
-                            // Over the clock: its own tap handling (off here, but still there) caught taps meant for the card.
-                            Box(Modifier.matchParentSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { haptics?.tick(); onPick(i) })
-                        }
-                        Text(name, style = MaterialTheme.typography.labelLarge, color = if (on) scheme.primary else scheme.onSurface, maxLines = 1)
+    // One row that scrolls sideways, so the page's live preview above and the choices below it stay on one screen.
+    // Bigger cards for styles, smaller for a style's designs and typefaces.
+    val wide = if (columns > 2) 118.dp else 150.dp
+    val tall = if (columns > 2) 80.dp else 100.dp
+    val row = rememberScrollState()
+    Row(Modifier.fillMaxWidth().horizontalScroll(row), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        options.forEachIndexed { i, (name, look) ->
+            val on = i == selected
+            // The chosen card slides into view along its row (only the row: bringing it into view moved the page too).
+            var x by remember { mutableIntStateOf(-1) }
+            val pad = with(LocalDensity.current) { 24.dp.roundToPx() }
+            LaunchedEffect(on, x) { if (on && x >= 0 && (x < row.value || x + pad * 4 > row.value + row.viewportSize)) row.animateScrollTo((x - pad).coerceAtLeast(0)) }
+            Column(Modifier.width(wide).onGloballyPositioned { x = it.positionInParent().x.roundToInt() }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    Modifier.fillMaxWidth().height(tall).clip(RoundedCornerShape(18.dp))
+                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(wall, back)))
+                        .then(if (on) Modifier.border(2.5.dp, scheme.primary, RoundedCornerShape(18.dp)) else Modifier)
+                        .clickable { haptics?.tick(); onPick(i) }.padding(10.dp),
+                    Alignment.Center,
+                ) {
+                    val face = look.copy(showDate = false, showAlarm = false, showBattery = false, calendarGlance = false, clockSeconds = false, clockBlink = false)
+                    if (look.clock == ClockStyle.Hidden) Text("None", color = (if (light) Color.Black else Color.White).copy(alpha = .6f), style = MaterialTheme.typography.titleMedium)
+                    else CompositionLocalProvider(com.zpic.launcher.ui.LocalHomeEditing provides true) {
+                        FitBox(Modifier.fillMaxSize(), maxScale = 1f, alignX = .5f) { ClockFace(face, face.homeTextColor?.let { Color(it) } ?: if (light) Color.Black else Color.White, 0, Alignment.CenterHorizontally) }
                     }
+                    // Over the clock: its own tap handling (off here, but still there) caught taps meant for the card.
+                    Box(Modifier.matchParentSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { haptics?.tick(); onPick(i) })
                 }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                Text(name, style = MaterialTheme.typography.labelLarge, color = if (on) scheme.primary else scheme.onSurface, maxLines = 1)
             }
         }
     }
