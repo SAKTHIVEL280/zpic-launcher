@@ -231,12 +231,16 @@ class SettingsActivity : ComponentActivity() {
         const val ROUTE_WALLPAPER = "Wallpaper"
         const val ROUTE_HOME = "Home screen"
         const val ROUTE_GESTURES = "Gestures"
+        /** The title of a row on [ROUTE]'s page to scroll to and flash, as a search result opens it. */
+        const val ROW = "row"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val direct = intent.getStringExtra(ROUTE)
+        // The first page is Customize itself, not a page of its own.
+        val direct = intent.getStringExtra(ROUTE)?.takeIf { it != "Customize" }
+        val row = intent.getStringExtra(ROW)
         setContent {
             val app = application as ZpicApp
             val settings by app.settings.settings.collectAsState()
@@ -252,7 +256,7 @@ class SettingsActivity : ComponentActivity() {
                     window.setBackgroundDrawable(page.toArgb().toDrawable())
                 }
                 Surface(Modifier.fillMaxSize(), color = page) {
-                    SettingsRoot(settings, direct) { finish() }
+                    SettingsRoot(settings, direct, row) { finish() }
                 }
             }
         }
@@ -288,7 +292,7 @@ private val pages = listOf(
 )
 
 @Composable
-private fun SettingsRoot(settings: Settings, direct: String?, finish: () -> Unit) {
+private fun SettingsRoot(settings: Settings, direct: String?, directRow: String? = null, finish: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as ZpicApp
     val update: Up = { app.settings.update(it) }
@@ -296,7 +300,7 @@ private fun SettingsRoot(settings: Settings, direct: String?, finish: () -> Unit
     var route by rememberSaveable { mutableStateOf(direct) }
     // Search stays typed while a result's page is open, so Back returns to the same results.
     var query by rememberSaveable { mutableStateOf("") }
-    var found by remember { mutableStateOf<String?>(null) }
+    var found by remember { mutableStateOf(directRow) }
     BackHandler(route != null && direct == null) { route = null; found = null }
     BackHandler(route == null && query.isNotEmpty()) { query = "" }
 
@@ -1446,8 +1450,9 @@ private fun AppsPage(s: Settings, up: Up) {
     }
     Group("Search") {
         PermissionToggle("Search contacts", "Stays on your phone", Manifest.permission.READ_CONTACTS, s.searchContacts) { v -> up { it.copy(searchContacts = v) } }
-        More(listOf("Search app shortcuts", "Search bar", "Open keyboard with apps", "Open the only match")) {
+        More(listOf("Search app shortcuts", "Search Zpic's settings", "Search bar", "Open keyboard with apps", "Open the only match")) {
         Toggle("Search app shortcuts", "Things apps can jump straight to, like a new message or a saved place", s.searchShortcuts) { v -> up { it.copy(searchShortcuts = v) } }
+        Toggle("Search Zpic's settings", "Type an option's name to jump straight to it", s.searchZpicSettings) { v -> up { it.copy(searchZpicSettings = v) } }
         Choice("Search bar", SearchPosition.entries, s.searchPosition, { when (it) { SearchPosition.Bottom -> "Bottom"; SearchPosition.Top -> "Top" } }, onPick = { v -> up { it.copy(searchPosition = v) } })
         Toggle("Open keyboard with apps", "Start typing as soon as the page opens", s.autoKeyboard) { v -> up { it.copy(autoKeyboard = v) } }
         Toggle("Open the only match", "Launch as soon as search finds one app", s.autoLaunch) { v -> up { it.copy(autoLaunch = v) } }

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowOutward
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -120,6 +121,14 @@ fun SearchExtras(query: String, s: Settings) {
     val matched = remember(shortcuts, query, blocked) { shortcuts.filter { it.`package` !in blocked && rank(query, (it.shortLabel ?: "").toString()) > 0 }.take(3) }
     matched.forEach { sc ->
         ExtraRow(Icons.Outlined.ArrowOutward, (sc.shortLabel ?: "").toString(), "Shortcut") { runCatching { launcher.startShortcut(sc, null, null) } }
+    }
+    // Zpic's own settings, opened at the very row, which flashes: every option is a search away.
+    val mine = remember(query, s.searchZpicSettings) { if (s.searchZpicSettings && query.trim().length >= 3) com.zpic.launcher.ui.settings.searchSettings(query).take(3) else emptyList() }
+    mine.forEach { e ->
+        ExtraRow(Icons.Outlined.Tune, e.title, "Zpic · ${e.page}") {
+            SystemActions.start(context, Intent(context, com.zpic.launcher.ui.settings.SettingsActivity::class.java)
+                .putExtra(com.zpic.launcher.ui.settings.SettingsActivity.ROUTE, e.page).putExtra(com.zpic.launcher.ui.settings.SettingsActivity.ROW, e.row))
+        }
     }
     searchSettings(query).forEach { l -> ExtraRow(Icons.Outlined.Settings, l.title, "Settings") { SystemActions.start(context, Intent(l.action)) } }
 }

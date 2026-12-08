@@ -12,6 +12,7 @@ internal data class SettingEntry(
 )
 
 internal val settingsIndex: List<SettingEntry> = listOf(
+    SettingEntry("Search Zpic's settings", "App pages", "search settings options find customize launcher", shownWhen = "More options under Search is open"),
     SettingEntry("Show every option", "Customize", "all options advanced more simple fewer folded expand show everything"),
     // Look and feel
     SettingEntry("Style", "Look and feel", "blur standard frosted translucent see through surfaces theme look everything"),

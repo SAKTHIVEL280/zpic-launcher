@@ -208,6 +208,8 @@ data class Settings(
     val autoLaunch: Boolean = false,
     /** App shortcuts among search results. Off unless chosen: they crowded the apps being looked for. */
     val searchShortcuts: Boolean = false,
+    /** Search also finds Zpic's own settings and opens them at the row. */
+    val searchZpicSettings: Boolean = true,
     val searchPosition: SearchPosition = SearchPosition.Bottom,
     val suggestions: Boolean = true,
 
