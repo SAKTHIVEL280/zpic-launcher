@@ -562,7 +562,7 @@ private fun CellContent(
             val own = remember(colors, cell.bg) { cell.bg?.let { b -> appIconColors(colors, b) } ?: colors }
             SingleApp(a, s, s.dots && a.dotKey in dots, ink, own, icon, onLaunch, s.appDouble[a.key]?.let { k -> apps.firstOrNull { it.key == k } })
         }
-        HomeKind.Media, HomeKind.Battery, HomeKind.Calendar, HomeKind.Search, HomeKind.Agenda, HomeKind.Timer, HomeKind.Note, HomeKind.WorldClock, HomeKind.Countdown, HomeKind.Actions, HomeKind.Glance, HomeKind.Storage, HomeKind.Photo -> BuiltInWidget(cell, box, ink, s, resumeTick = resumeTick)
+        in com.zpic.launcher.data.ZPIC_WIDGETS -> BuiltInWidget(cell, box, ink, s, resumeTick = resumeTick)
         HomeKind.Folder -> FolderTile(cell, apps, s, ink, colors, icon) { onFolder(cell) }
         HomeKind.Shelf -> {
             // A wide cell gets a row; the alignment runs along whichever way the shelf grows.
@@ -588,6 +588,7 @@ private fun CellContent(
                 }
             }
         }
+        else -> Unit
     }
 }
 
@@ -1286,13 +1287,14 @@ fun HomePages(
                     if (c.stack.isNotEmpty()) add(Triple(Icons.Outlined.Remove, "Unstack") { arrangement.unstack(c.id, shown) })
                     if (canReconfigure(AppWidgetManager.getInstance(context).getAppWidgetInfo(shown))) add(Triple(Icons.Outlined.Tune, "Setup") { onConfigure(c.copy(widgetId = shown)) })
                 }
-                HomeKind.Media, HomeKind.Battery, HomeKind.Calendar, HomeKind.Search, HomeKind.Agenda, HomeKind.Timer, HomeKind.Note, HomeKind.WorldClock, HomeKind.Countdown, HomeKind.Actions, HomeKind.Glance, HomeKind.Storage, HomeKind.Photo -> {
+                in com.zpic.launcher.data.ZPIC_WIDGETS -> {
                     add(Triple(Icons.Outlined.Palette, "Style") { styling = c })
                     if (c.kind == HomeKind.Note) add(Triple(Icons.Outlined.Edit, "Write") { noting = c })
                     if (c.kind == HomeKind.Countdown) add(Triple(Icons.Outlined.Edit, "Date") { counting = c })
                 }
                 HomeKind.Folder -> add(Triple(Icons.Outlined.DriveFileRenameOutline, "Rename") { renaming = c })
                 HomeKind.App -> apps.firstOrNull { it.key == c.app }?.let { a -> add(Triple(Icons.Outlined.Info, "Options") { onMenu(a) }) }
+                else -> Unit
             }
             if (c.resizable && !s.lockLayout) {
                 // One tap to use the whole width, the usual fix for a widget sitting in a strip of empty space.

@@ -82,6 +82,7 @@ fun HomeKind.widgetName(): String = when (this) {
     HomeKind.Glance -> "Glance"
     HomeKind.Storage -> "Storage"
     HomeKind.Photo -> "Photo"
+    HomeKind.ScreenTime -> "Screen time"
     else -> "Widget"
 }
 

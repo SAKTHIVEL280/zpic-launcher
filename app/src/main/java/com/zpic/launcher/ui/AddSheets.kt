@@ -3,6 +3,7 @@ package com.zpic.launcher.ui
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.HourglassBottom
 import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -159,6 +160,7 @@ fun zpicWidgets(s: Settings, items: List<HomeCell>): List<ZpicWidget> {
         ZpicWidget(Icons.Outlined.FlashlightOn, "Quick actions", "Torch, camera, alarms and more", HomeKind.Actions, sx(4), sy(1)),
         ZpicWidget(Icons.Outlined.Image, "Photo", "A photo you choose, edge to edge", HomeKind.Photo, sx(2), sy(2)),
         ZpicWidget(Icons.Outlined.Storage, "Storage", "How full storage and memory are", HomeKind.Storage, sx(2), sy(1)),
+        ZpicWidget(Icons.Outlined.HourglassBottom, "Screen time", "Today's screen time and the apps you used most", HomeKind.ScreenTime, sx(2), sy(2)),
         ZpicWidget(Icons.Outlined.BatteryStd, "Battery", "Ring, capsule, bar or a big number", HomeKind.Battery, ax, ay, BatteryStyle.Ring.name),
         ZpicWidget(Icons.AutoMirrored.Outlined.ViewList, "Pinned list", "Your pinned apps as a tidy list", HomeKind.Pins, wide, s.homeRows / 3, onHome = placed(HomeKind.Pins)),
         ZpicWidget(Icons.Outlined.Notifications, "Notification shelf", "Apps with something waiting", HomeKind.Shelf, ax, ay * 2, onHome = placed(HomeKind.Shelf)),
