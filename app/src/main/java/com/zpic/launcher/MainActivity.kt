@@ -487,7 +487,7 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier.graphicsLayer {
                     // Clamped: the sheet's spring may pass 1, and home mustn't move on past where it rests.
                     val p = drawer.value.coerceIn(0f, 1f)
-                    val shrink = when (effect) { com.zpic.launcher.data.DrawerEffect.Rise -> .08f; com.zpic.launcher.data.DrawerEffect.Fade -> .05f; com.zpic.launcher.data.DrawerEffect.Slide -> .03f }
+                    val shrink = when (effect) { com.zpic.launcher.data.DrawerEffect.Rise -> .08f; com.zpic.launcher.data.DrawerEffect.Fade -> .05f; com.zpic.launcher.data.DrawerEffect.Slide -> .03f; com.zpic.launcher.data.DrawerEffect.Grow -> .06f }
                     val s = (1f - p * shrink) * leaving.value
                     scaleX = s; scaleY = s
                     alpha = 1f - (p * if (effect == com.zpic.launcher.data.DrawerEffect.Slide) 1.4f else 2.4f).coerceIn(0f, 1f)
@@ -519,10 +519,16 @@ class MainActivity : ComponentActivity() {
                             val k = .94f + .06f * p.coerceIn(0f, 1f); scaleX = k
                             translationY = (1f - p).coerceAtLeast(0f) * 24.dp.toPx()
                         }
+                        // Grows from just under full size, from the middle, as it fades in: no travel at all.
+                        com.zpic.launcher.data.DrawerEffect.Grow -> scaleX = sheetGrow(p)
                     }
                     alpha = sheetAlpha(effect, p)
-                    scaleY = (if (effect == com.zpic.launcher.data.DrawerEffect.Fade) .94f + .06f * p.coerceIn(0f, 1f) else 1f) + (p - 1f).coerceAtLeast(0f) * .04f
-                    transformOrigin = TransformOrigin(.5f, 1f)
+                    scaleY = when (effect) {
+                        com.zpic.launcher.data.DrawerEffect.Fade -> .94f + .06f * p.coerceIn(0f, 1f)
+                        com.zpic.launcher.data.DrawerEffect.Grow -> sheetGrow(p)
+                        else -> 1f
+                    } + (p - 1f).coerceAtLeast(0f) * .04f
+                    transformOrigin = TransformOrigin(.5f, if (effect == com.zpic.launcher.data.DrawerEffect.Grow) .5f else 1f)
                     val corner = (1f - p).coerceIn(0f, 1f) * 36.dp.toPx()
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(corner, corner, 0f, 0f)
                     clip = true
@@ -685,14 +691,20 @@ internal fun sheetTop(effect: com.zpic.launcher.data.DrawerEffect, p: Float, hei
         com.zpic.launcher.data.DrawerEffect.Rise -> (1f - p).coerceAtLeast(0f) * height * .42f - height * stretch
         com.zpic.launcher.data.DrawerEffect.Slide -> (1f - p).coerceAtLeast(0f) * height * .8f - height * stretch
         com.zpic.launcher.data.DrawerEffect.Fade -> (1f - p).coerceAtLeast(0f) * 24f * density + height * (1f - (.94f + .06f * p.coerceIn(0f, 1f)) - stretch)
+        // Scaled from the middle, so its top comes in by half of what it's short of full size.
+        com.zpic.launcher.data.DrawerEffect.Grow -> height * (1f - sheetGrow(p)) / 2f - height * stretch / 2f
     }
 }
+
+/** How big the Grow sheet is at [p], .9 closed to 1 open. */
+internal fun sheetGrow(p: Float): Float = .9f + .1f * p.coerceIn(0f, 1f)
 
 internal fun sheetAlpha(effect: com.zpic.launcher.data.DrawerEffect, p: Float): Float = when (effect) {
     // Solid early, so home doesn't show through the sheet while the list arrives.
     com.zpic.launcher.data.DrawerEffect.Rise -> (p * 3.5f).coerceIn(0f, 1f)
     com.zpic.launcher.data.DrawerEffect.Slide -> (p * 5f).coerceIn(0f, 1f)
     com.zpic.launcher.data.DrawerEffect.Fade -> p.coerceIn(0f, 1f)
+    com.zpic.launcher.data.DrawerEffect.Grow -> (p * 2f).coerceIn(0f, 1f)
 }
 
 /** Permission to bind a widget being added. */

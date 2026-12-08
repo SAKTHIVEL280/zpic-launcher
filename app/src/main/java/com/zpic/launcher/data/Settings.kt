@@ -46,9 +46,9 @@ enum class DrawerMode { Text, Icons, Custom, Groups }
 enum class RailSide { End, Start, Off }
 enum class IconStyle { System, Tonal, Surface, TwoTone, Ghost, Monogram }
 /** How home pages move past each other when swiped. */
-enum class PageEffect(val title: String) { Slide("Slide"), Depth("Depth"), Fade("Fade"), Stack("Stack"), Carousel("Carousel") }
+enum class PageEffect(val title: String) { Slide("Slide"), Depth("Depth"), Fade("Fade"), Stack("Stack"), Carousel("Carousel"), Zoom("Zoom") }
 /** How the app pages come up over home. */
-enum class DrawerEffect(val title: String) { Rise("Rise"), Fade("Fade"), Slide("Slide") }
+enum class DrawerEffect(val title: String) { Rise("Rise"), Fade("Fade"), Slide("Slide"), Grow("Grow") }
 enum class GlyphInk { Theme, White }
 enum class IconOverride { Auto, Glyph, Monogram, Original, Custom }
 enum class IconShape { Circle, Squircle, Square, Cookie, Clover, Sunny, Arch }

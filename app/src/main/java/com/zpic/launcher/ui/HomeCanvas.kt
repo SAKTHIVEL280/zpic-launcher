@@ -1672,6 +1672,12 @@ internal fun androidx.compose.ui.graphics.GraphicsLayerScope.pageEffect(effect: 
             val k = 1f - .1f * a; scaleX = k; scaleY = k
             alpha = 1f - a
         }
+        // Both pages stay put: the one leaving grows a little as it fades, the one coming settles in from smaller.
+        com.zpic.launcher.data.PageEffect.Zoom -> {
+            translationX = size.width * o
+            val k = if (o > 0f) 1f + .12f * a else 1f - .12f * a; scaleX = k; scaleY = k
+            alpha = (1f - a * 1.25f).coerceAtLeast(0f)
+        }
         com.zpic.launcher.data.PageEffect.Carousel -> {
             cameraDistance = 14f * density
             transformOrigin = TransformOrigin(if (o > 0f) 1f else 0f, .5f)
