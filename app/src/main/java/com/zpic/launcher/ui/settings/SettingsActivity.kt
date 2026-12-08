@@ -285,7 +285,7 @@ private val pages = listOf(
     Page("Icons", "Style, shape, icon packs", Icons.Outlined.Category, "Make it yours"),
     Page("Home screen", "Grid, dock, pinned apps", Icons.Outlined.Home, "Layout"),
     Page("App pages", "List, icons, smart groups, search", Icons.Outlined.Apps, "Layout"),
-    Page("Gestures", "Swipes and double-tap", Icons.Outlined.Swipe, "Behaviour"),
+    Page("Gestures", "Swipes, pinches, double-tap", Icons.Outlined.Swipe, "Behaviour"),
     Page("Notifications", "Shelf and dots", Icons.Outlined.Notifications, "Behaviour"),
     Page("Focus", "Pauses, modes, hidden apps", Icons.Outlined.SelfImprovement, "Behaviour"),
     Page("Backup", "Save, restore, share", Icons.Outlined.Backup, "Zpic"),
@@ -1083,8 +1083,11 @@ private fun MotionPreview(s: Settings) {
         x.animateTo(if (side) 1f else 0f, motion.spatial())
     }
     LaunchedEffect(Unit) { while (true) { delay(1800); side = !side } }
-    RowSurface(Modifier.clickable { side = !side }, key = "Motion preview") {
-        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(56.dp)) {
+    RowSurface(Modifier.clickable(onClickLabel = "Replay") { side = !side }, key = "Motion preview") {
+        // Named, so the moving dot on its line isn't taken for a slider with no label.
+        Column {
+        Text("Preview", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(48.dp)) {
             val r = size.height * .32f
             val y = size.height / 2
             val from = r * 1.4f; val to = size.width - r * 1.4f
@@ -1092,6 +1095,7 @@ private fun MotionPreview(s: Settings) {
             val p = x.value
             val cx = from + (to - from) * p
             drawCircle(scheme.primary, r, Offset(cx, y))
+        }
         }
     }
 }
