@@ -311,17 +311,27 @@ private fun SettingsRoot(settings: Settings, direct: String?, directRow: String?
     // Search stays typed while a result's page is open, so Back returns to the same results.
     var query by rememberSaveable { mutableStateOf("") }
     var found by remember { mutableStateOf(directRow) }
-    BackHandler(route != null && direct == null) { route = null; found = null }
     BackHandler(route == null && query.isNotEmpty()) { query = "" }
+    // The pages' transition, which Back can also drive by hand: on Android 14 and later a back swipe draws the page
+    // away under your finger, showing the one behind, and lets it settle back if you change your mind.
+    val pages = remember { androidx.compose.animation.core.SeekableTransitionState(route) }
+    LaunchedEffect(route) { if (pages.currentState != route || pages.targetState != route) pages.animateTo(route) }
+    androidx.activity.compose.PredictiveBackHandler(route != null && direct == null) { swipe ->
+        try {
+            swipe.collect { e -> pages.seekTo(e.progress, targetState = null) }
+            route = null; found = null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { pages.animateTo(route) }
+            throw e
+        }
+    }
 
-    AnimatedContent(
-        route,
+    androidx.compose.animation.core.rememberTransition(pages, label = "route").AnimatedContent(
         transitionSpec = {
             val forward = targetState != null
             (slideInHorizontally(motion.settle()) { if (forward) it / 4 else -it / 4 } + fadeIn(motion.effects()) + scaleIn(motion.settle(), .96f)) togetherWith
                 (slideOutHorizontally(motion.settle()) { if (forward) -it / 4 else it / 4 } + fadeOut(motion.effects()))
         },
-        label = "route",
     ) { current ->
         val bar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
         // The page's groups, as they lay themselves out, for the section bar under the title.
