@@ -57,7 +57,7 @@ enum class DrawerEffect(val title: String) { Rise("Rise"), Fade("Fade"), Slide("
 enum class GlyphInk { Theme, White }
 enum class IconOverride { Auto, Glyph, Monogram, Original, Custom }
 enum class IconShape { Circle, Squircle, Square, Cookie, Clover, Sunny, Arch }
-enum class Gesture { None, Notifications, Drawer, Search, Lock, Settings, App, QuickSettings, Recents, Screenshot }
+enum class Gesture { None, Notifications, Drawer, Search, Lock, Settings, App, QuickSettings, Recents, Screenshot, Arrange }
 
 /**
  * Marks a setting as this person's own: their apps, habits, permissions and what was measured on this phone.
@@ -248,6 +248,12 @@ data class Settings(
     val swipeLeft: GestureBinding = GestureBinding(),
     val swipeRight: GestureBinding = GestureBinding(),
     val doubleTap: GestureBinding = GestureBinding(Gesture.Lock),
+    /** Two fingers drawn together: arranges home, as most launchers do. */
+    val pinchIn: GestureBinding = GestureBinding(Gesture.Arrange),
+    val pinchOut: GestureBinding = GestureBinding(),
+    val twoFingerUp: GestureBinding = GestureBinding(),
+    /** Two fingers down: quick settings, as on the phone's own home screen. */
+    val twoFingerDown: GestureBinding = GestureBinding(Gesture.QuickSettings),
 
     @Personal val hidden: Set<String> = emptySet(),
     @Personal val renamed: Map<String, String> = emptyMap(),

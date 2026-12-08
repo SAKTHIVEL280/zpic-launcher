@@ -345,6 +345,7 @@ class MainActivity : ComponentActivity() {
                 Gesture.Screenshot -> if (!SystemActions.screenshot()) lockHelp = true
                 Gesture.Settings -> openSettings()
                 Gesture.App -> apps.firstOrNull { it.key == binding.app }?.let { open(it, null) }
+                Gesture.Arrange -> if (!settings.lockLayout) { haptics.longPress(); editor.open(null) }
             }
         }
 
@@ -412,6 +413,41 @@ class MainActivity : ComponentActivity() {
                         } ?: false
                         // An item's own hold opens arrange mode with that item picked; this one mustn't undo it.
                         if (!swiped && !editor.editing && !drawer.isShown) { haptics.longPress(); editor.open(null) }
+                    }
+                }
+                // Two fingers: a pinch in or out, or a swipe up or down together. Watched before anything else sees the
+                // touch, and once a second finger is down the touch is theirs, so the one-finger swipes and the pages
+                // under it don't also act on it.
+                .pointerInput(settings.pinchIn, settings.pinchOut, settings.twoFingerUp, settings.twoFingerDown, editor.editing) {
+                    if (editor.editing) return@pointerInput
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        var two = false
+                        var startDist = 0f; var startY = 0f; var lastDist = 0f; var lastY = 0f
+                        while (true) {
+                            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            val down = e.changes.filter { it.pressed }
+                            if (down.size >= 2) {
+                                val a = down[0].position; val b = down[1].position
+                                val d = (a - b).getDistance(); val cy = (a.y + b.y) / 2f
+                                if (!two) { two = true; startDist = d; startY = cy }
+                                lastDist = d; lastY = cy
+                                e.changes.forEach { it.consume() }
+                            } else if (two) e.changes.forEach { it.consume() }
+                            if (down.isEmpty()) break
+                        }
+                        if (two) {
+                            val slop = 56.dp.toPx()
+                            val dd = lastDist - startDist; val dy = lastY - startY
+                            val b = when {
+                                abs(dd) >= abs(dy) && dd < -slop -> settings.pinchIn
+                                abs(dd) >= abs(dy) && dd > slop -> settings.pinchOut
+                                dy < -slop -> settings.twoFingerUp
+                                dy > slop -> settings.twoFingerDown
+                                else -> null
+                            }
+                            if (b != null && b.action != Gesture.None) { haptics.tick(); latestGesture(b) }
+                        }
                     }
                 }
                 .pointerInput(settings.swipeDown, settings.swipeLeft, settings.swipeRight, editor.editing, settings.gestureReach, motion) {
@@ -482,6 +518,13 @@ class MainActivity : ComponentActivity() {
                 onWallpaper = { editor.close(); openSettings(SettingsActivity.ROUTE_WALLPAPER) },
                 onCustomize = { editor.close(); openSettings() },
                 onSettingsPage = { openSettings(it) },
+                // With more than one page, a swipe right on the first page or left on the last has no page to turn
+                // to: it runs that swipe's gesture instead, with the same hint.
+                onEdgeSwipe = { dx, done ->
+                    val b = (if (dx > 0f) settings.swipeRight else settings.swipeLeft).takeIf { it.action != Gesture.None && !editor.editing && !drawer.isShown }
+                    if (b != null && !done) swipe.track(b, if (dx > 0f) 1 else -1, dx, swipe.fire, haptics)
+                    if (done) { swipe.release(scope, motion); if (b != null && abs(dx) >= swipe.fire) latestGesture(b) }
+                },
                 onConfigure = { item -> runCatching { app.widgetHost.startAppWidgetConfigureActivityForResult(this@MainActivity, item.widgetId, 0, REQUEST_SETUP_AGAIN, null) } },
                 toMain = homeHere,
                 modifier = Modifier.graphicsLayer {

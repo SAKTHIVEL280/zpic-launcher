@@ -1699,18 +1699,24 @@ private fun GesturesPage(s: Settings, up: Up) {
     Group("On the home screen") {
         GestureRow("Swipe up", GestureKind.SwipeUp, GestureBinding(Gesture.Drawer), s, fixed = "Always opens your apps") {}
         GestureRow("Swipe down", GestureKind.SwipeDown, s.swipeDown, s) { v -> up { it.copy(swipeDown = v) } }
-        // With more than one page the pager takes sideways swipes, so say so rather than let those two seem broken.
-        val sideways = if (pages > 1) "Turns the page while you have $pages pages" else null
+        // With more than one page, sideways swipes turn pages; past the first or last page they run their gesture.
+        val sideways = if (pages > 1) "With $pages pages: swipe right on the first page, left on the last" else null
         GestureRow("Swipe left", GestureKind.SwipeLeft, s.swipeLeft, s, note = sideways) { v -> up { it.copy(swipeLeft = v) } }
         GestureRow("Swipe right", GestureKind.SwipeRight, s.swipeRight, s, note = sideways) { v -> up { it.copy(swipeRight = v) } }
         GestureRow("Double-tap", GestureKind.DoubleTap, s.doubleTap, s) { v -> up { it.copy(doubleTap = v) } }
+    }
+    Group("With two fingers") {
+        GestureRow("Pinch in", GestureKind.PinchIn, s.pinchIn, s) { v -> up { it.copy(pinchIn = v) } }
+        GestureRow("Pinch out", GestureKind.PinchOut, s.pinchOut, s) { v -> up { it.copy(pinchOut = v) } }
+        GestureRow("Two-finger swipe up", GestureKind.TwoUp, s.twoFingerUp, s) { v -> up { it.copy(twoFingerUp = v) } }
+        GestureRow("Two-finger swipe down", GestureKind.TwoDown, s.twoFingerDown, s) { v -> up { it.copy(twoFingerDown = v) } }
     }
     Group("Feel") {
         Toggle("Show what a swipe will do", "While you swipe, a small label says what letting go does", s.gestureHints) { v -> up { it.copy(gestureHints = v) } }
         Toggle("Home follows your finger", "Home gives a little as you swipe, then springs back", s.motionGestures) { v -> up { it.copy(motionGestures = v) } }
         Range("Swipe distance", s.gestureReach, .5f..2f, format = { when { it < .8f -> "Short"; it > 1.3f -> "Long"; else -> "Normal" } }) { v -> up { it.copy(gestureReach = v) } }
     }
-    val uses = listOf(s.swipeDown, s.swipeLeft, s.swipeRight, s.doubleTap).any { it.action in serviceGestures }
+    val uses = listOf(s.swipeDown, s.swipeLeft, s.swipeRight, s.doubleTap, s.pinchIn, s.pinchOut, s.twoFingerUp, s.twoFingerDown).any { it.action in serviceGestures }
     if (uses && !SystemActions.isLockServiceOn(context)) Group("Permission") {
         Note("Needs one permission", "Turn on Zpic screen lock in Accessibility. It only locks, shows recent apps or takes a screenshot when you ask, and reads nothing.") {
             FilledTonalButton({ SystemActions.start(context, Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Accessibility") }

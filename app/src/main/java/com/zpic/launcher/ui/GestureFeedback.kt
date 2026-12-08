@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ToggleOn
 import androidx.compose.material.icons.outlined.ViewCarousel
 import androidx.compose.material.icons.outlined.Screenshot
+import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Lock
@@ -79,6 +80,7 @@ fun Gesture.title(app: String? = null): String = when (this) {
     Gesture.QuickSettings -> "Quick settings"
     Gesture.Recents -> "Recent apps"
     Gesture.Screenshot -> "Screenshot"
+    Gesture.Arrange -> "Arrange home"
 }
 
 val Gesture.icon: ImageVector get() = when (this) {
@@ -92,6 +94,7 @@ val Gesture.icon: ImageVector get() = when (this) {
     Gesture.QuickSettings -> Icons.Outlined.ToggleOn
     Gesture.Recents -> Icons.Outlined.ViewCarousel
     Gesture.Screenshot -> Icons.Outlined.Screenshot
+    Gesture.Arrange -> Icons.Outlined.Dashboard
 }
 
 /**
@@ -188,7 +191,7 @@ fun GestureHint(swipe: SwipeFeedback, apps: List<AppEntry>, s: Settings) {
 }
 
 /** The gestures home has, for their little demonstrations. */
-enum class GestureKind { SwipeUp, SwipeDown, SwipeLeft, SwipeRight, DoubleTap }
+enum class GestureKind { SwipeUp, SwipeDown, SwipeLeft, SwipeRight, DoubleTap, PinchIn, PinchOut, TwoUp, TwoDown }
 
 /**
  * A small phone that shows the gesture being made, over and over: a fingertip travels across its screen and leaves a
@@ -225,7 +228,20 @@ fun GestureDemo(kind: GestureKind, action: Gesture, modifier: Modifier = Modifie
                 GestureKind.SwipeLeft -> Offset(w * .8f, h * .5f) to Offset(w * .2f, h * .5f)
                 GestureKind.SwipeRight -> Offset(w * .2f, h * .5f) to Offset(w * .8f, h * .5f)
                 GestureKind.DoubleTap -> Offset(w * .5f, h * .5f) to Offset(w * .5f, h * .5f)
+                GestureKind.TwoUp -> Offset(w * .5f, h * .74f) to Offset(w * .5f, h * .32f)
+                GestureKind.TwoDown -> Offset(w * .5f, h * .28f) to Offset(w * .5f, h * .68f)
+                // For a pinch, the first finger's path; the second mirrors it through the middle.
+                GestureKind.PinchIn -> Offset(w * .22f, h * .26f) to Offset(w * .42f, h * .44f)
+                GestureKind.PinchOut -> Offset(w * .42f, h * .44f) to Offset(w * .22f, h * .26f)
             }
+            // Two fingers: side by side for a two-finger swipe, opposite corners for a pinch.
+            val second: (Offset) -> Offset = when (kind) {
+                GestureKind.TwoUp, GestureKind.TwoDown -> { p -> Offset(p.x + w * .17f, p.y) }
+                GestureKind.PinchIn, GestureKind.PinchOut -> { p -> Offset(w - p.x, h - p.y) }
+                else -> { p -> p }
+            }
+            val pair = kind == GestureKind.TwoUp || kind == GestureKind.TwoDown || kind == GestureKind.PinchIn || kind == GestureKind.PinchOut
+            val shift = if (kind == GestureKind.TwoUp || kind == GestureKind.TwoDown) Offset(-w * .085f, 0f) else Offset.Zero
             if (kind == GestureKind.DoubleTap) {
                 // Two taps, each a ring that spreads and fades.
                 for (tap in 0..1) {
@@ -239,26 +255,31 @@ fun GestureDemo(kind: GestureKind, action: Gesture, modifier: Modifier = Modifie
                     if (down || still) drawCircle(finger, w * .08f, from)
                 }
             } else {
-                val at = from + (to - from) * move
                 val visible = if (still) 1f else ((now - .05f) / .08f).coerceIn(0f, 1f) * (1f - ((now - .66f) / .1f).coerceIn(0f, 1f))
-                if (visible > 0f) {
-                    // The trail: from where the finger set down to where it is, fading toward its start.
-                    val tail = from + (to - from) * (move * .35f).coerceAtLeast(0f)
-                    drawLine(
-                        androidx.compose.ui.graphics.Brush.linearGradient(listOf(finger.copy(alpha = 0f), finger.copy(alpha = .55f * visible)), tail, at),
-                        tail, at, w * .1f, StrokeCap.Round,
-                    )
-                    drawCircle(finger.copy(alpha = visible), w * .085f, at)
-                    drawCircle(Color.White.copy(alpha = .5f * visible), w * .035f, at)
+                // One fingertip from [a] to [b]; a two-finger gesture draws two.
+                fun fingertip(a: Offset, b: Offset) {
+                    val at = a + (b - a) * move
+                    if (visible > 0f) {
+                        // The trail: from where the finger set down to where it is, fading toward its start.
+                        val tail = a + (b - a) * (move * .35f).coerceAtLeast(0f)
+                        drawLine(
+                            androidx.compose.ui.graphics.Brush.linearGradient(listOf(finger.copy(alpha = 0f), finger.copy(alpha = .55f * visible)), tail, at),
+                            tail, at, w * .1f, StrokeCap.Round,
+                        )
+                        drawCircle(finger.copy(alpha = visible), w * .085f, at)
+                        drawCircle(Color.White.copy(alpha = .5f * visible), w * .035f, at)
+                    }
+                    if (still) {
+                        // An arrowhead at the end, for the still version.
+                        val dirV = (b - a) / (b - a).getDistance().coerceAtLeast(1f)
+                        val n = Offset(-dirV.y, dirV.x)
+                        val tip = b + dirV * w * .1f
+                        drawLine(finger, tip, tip - dirV * w * .12f + n * w * .08f, 2.dp.toPx(), StrokeCap.Round)
+                        drawLine(finger, tip, tip - dirV * w * .12f - n * w * .08f, 2.dp.toPx(), StrokeCap.Round)
+                    }
                 }
-                if (still) {
-                    // An arrowhead at the end, for the still version.
-                    val dirV = (to - from) / (to - from).getDistance().coerceAtLeast(1f)
-                    val n = Offset(-dirV.y, dirV.x)
-                    val tip = to + dirV * w * .1f
-                    drawLine(finger, tip, tip - dirV * w * .12f + n * w * .08f, 2.dp.toPx(), StrokeCap.Round)
-                    drawLine(finger, tip, tip - dirV * w * .12f - n * w * .08f, 2.dp.toPx(), StrokeCap.Round)
-                }
+                fingertip(from + shift, to + shift)
+                if (pair) fingertip(second(from) + shift, second(to) + shift)
             }
         }
         // What it does, popping up once the gesture is made.

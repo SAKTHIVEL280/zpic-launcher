@@ -171,6 +171,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
@@ -1163,6 +1164,8 @@ fun HomePages(
     home: Int, modePage: Int, editor: HomeEditor, onLaunch: Launch, onMenu: (AppEntry) -> Unit,
     onAddWidget: (Int) -> Unit, onWallpaper: () -> Unit, onCustomize: () -> Unit, onSettingsPage: (String) -> Unit, onConfigure: (HomeCell) -> Unit,
     modifier: Modifier = Modifier,
+    /** A sideways drag past the first or last page: how far past (right positive), and whether it has just ended. */
+    onEdgeSwipe: ((Float, Boolean) -> Unit)? = null,
     /** Counts Home presses made on home, each of which goes back to the main page. */
     toMain: Int = 0,
 ) {
@@ -1180,6 +1183,21 @@ fun HomePages(
     LaunchedEffect(modePage) { if (modePage in 0 until pages) pager.animateScrollToPage(modePage, animationSpec = motion.settle()) }
     LaunchedEffect(toMain) { if (toMain > 0) pager.animateScrollToPage(s.homeMain.coerceIn(0, pages - 1), animationSpec = motion.settle()) }
     BackHandler(editor.editing) { editor.close() }
+    // The drag the pages can't use: past the first page or the last. Reported for the side swipes' gestures.
+    val edgeSwipe by androidx.compose.runtime.rememberUpdatedState(onEdgeSwipe)
+    val edge = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            var pulled = 0f
+            override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput && available.x != 0f) { pulled += available.x; edgeSwipe?.invoke(pulled, false) }
+                return Offset.Zero
+            }
+            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                if (pulled != 0f) { edgeSwipe?.invoke(pulled, true); pulled = 0f }
+                return androidx.compose.ui.unit.Velocity.Zero
+            }
+        }
+    }
 
     var folder by remember { mutableStateOf<String?>(null) }
     var peeking by remember { mutableStateOf<String?>(null) }
@@ -1369,7 +1387,7 @@ fun HomePages(
                 // Home's grid is placed left to right in every language, so dragging right always moves an item right.
                 CompositionLocalProvider(LocalContentDirection provides LocalLayoutDirection.current, LocalLayoutDirection provides LayoutDirection.Ltr) {
                 BoxWithConstraints(
-                    Modifier.fillMaxSize().onGloballyPositioned { frame = local(it); screen = it.findRootCoordinates().size }
+                    Modifier.fillMaxSize().nestedScroll(edge).onGloballyPositioned { frame = local(it); screen = it.findRootCoordinates().size }
                         .graphicsLayer { val z = zoomAt(); scaleX = z; scaleY = z; translationY = shiftY * zoomT.value; transformOrigin = TransformOrigin(.5f, 0f) }
                         .onGloballyPositioned { pageRect = local(it) },
                 ) {
