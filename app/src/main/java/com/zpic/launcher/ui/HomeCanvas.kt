@@ -1634,13 +1634,17 @@ fun HomePages(
  */
 internal fun androidx.compose.ui.graphics.GraphicsLayerScope.pageEffect(effect: com.zpic.launcher.data.PageEffect, o: Float) {
     val a = kotlin.math.abs(o)
+    if (effect == com.zpic.launcher.data.PageEffect.Slide) return
+    // A page a whole page away or more stays in its own place, off screen, and hidden. Moved over the page showing,
+    // as Depth and Fade move it, it lingered there faintly at rest, and could even take taps meant for that page.
+    if (a >= .999f) { alpha = 0f; return }
     when (effect) {
         com.zpic.launcher.data.PageEffect.Slide -> Unit
-        // Pages lift away and come forward from the depth, both ways.
+        // Pages lift away and come forward from the depth, both ways, gone entirely once a page away.
         com.zpic.launcher.data.PageEffect.Depth -> {
             translationX = size.width * o * .7f
             val k = 1f - .14f * a; scaleX = k; scaleY = k
-            alpha = 1f - a * .9f
+            alpha = (1f - a * 1.15f).coerceAtLeast(0f)
         }
         com.zpic.launcher.data.PageEffect.Fade -> { translationX = size.width * o; alpha = (1f - a * 1.3f).coerceAtLeast(0f) }
         // The page leaving stays put and sinks; the next one slides over it, like cards on a pile.
