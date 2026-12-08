@@ -90,6 +90,7 @@ import java.util.Calendar
 import java.util.Date
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** While arranging the home screen, tapping must never open anything. */
@@ -464,28 +465,70 @@ private fun Ticker(text: String, motion: ClockMotion, offset: Int = 0, cell: @Co
                     when (effective) {
                         ClockMotion.Still -> cell(ch)
                         ClockMotion.Flip -> FlipCell(ch, cell)
-                        // Like a counter: the old digit scrolls up out of its slot and the new one follows from below.
-                        ClockMotion.Roll -> AnimatedContent(
-                            ch, Modifier.clipToBounds(),
-                            transitionSpec = {
-                                (slideInVertically(tween(460, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200))) togetherWith
-                                    (slideOutVertically(tween(460, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(260, delayMillis = 120))) using
-                                    SizeTransform(clip = true)
-                            },
-                            label = "digit$i",
-                        ) { cell(it) }
-                        // Pixels on a text face dissolves: the old digit shrinks away as the new one grows in.
-                        ClockMotion.Pixels -> AnimatedContent(
-                            ch,
-                            transitionSpec = { (fadeIn(tween(380)) + scaleIn(tween(380), .6f)) togetherWith (fadeOut(tween(220)) + scaleOut(tween(220), 1.25f)) },
-                            label = "digit$i",
-                        ) { cell(it) }
-                        else -> AnimatedContent(
-                            ch,
-                            transitionSpec = { fadeIn(tween(420, delayMillis = 80)) togetherWith fadeOut(tween(320)) },
-                            label = "digit$i",
-                        ) { cell(it) }
+                        else -> DigitSlot(ch, effective, quick = m.level == MotionLevel.Reduced, cell)
                     }
+                }
+            }
+        }
+    }
+}
+
+/** The clock's one easing: a quick start and a long, calm settle, with nothing overshooting. */
+private val SlotEase = androidx.compose.animation.core.CubicBezierEasing(.2f, 0f, 0f, 1f)
+
+/**
+ * One digit's place on a text face. While a digit changes, the old one and the new are laid out side by side in the
+ * slot, and how far the change has got is read only where they're placed and drawn: a change costs a few frames of
+ * drawing and never rebuilds the clock. The slot's width eases from the old digit's to the new one's, so a narrow 1
+ * giving way to a wide 8 slides the clock over smoothly instead of jumping it.
+ *
+ * Roll is an odometer: the old digit rides up out of the slot as the new one rises into it, softly blurred at its
+ * fastest. Fade is a focus pull: the old digit blurs and dims away as the new one sharpens in. Pixels dissolves: the
+ * old digit swells and blurs out while the new one gathers in from smaller.
+ */
+@Composable
+private fun DigitSlot(ch: Char, motion: ClockMotion, quick: Boolean, cell: @Composable (Char) -> Unit) {
+    var now by remember { mutableStateOf(ch) }
+    var before by remember { mutableStateOf<Char?>(null) }
+    val change = remember { Animatable(1f) }
+    LaunchedEffect(ch) {
+        if (ch == now) return@LaunchedEffect
+        before = now; now = ch
+        change.snapTo(0f)
+        val ms = when { quick -> 260; motion == ClockMotion.Roll -> 720; motion == ClockMotion.Pixels -> 620; else -> 560 }
+        change.animateTo(1f, tween(ms, easing = SlotEase))
+        before = null
+    }
+    val old = before
+    val blurs = android.os.Build.VERSION.SDK_INT >= 31 && !quick
+    androidx.compose.ui.layout.Layout(
+        content = { if (old != null) Box { cell(old) }; Box { cell(now) } },
+        modifier = if (motion == ClockMotion.Roll) Modifier.clipToBounds() else Modifier,
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val placed = measurables.map { it.measure(loose) }
+        val next = placed.last()
+        val prev = placed.getOrNull(placed.size - 2)?.takeIf { placed.size > 1 }
+        // Read here only when the widths differ, so an even change doesn't re-measure every frame.
+        val width = if (prev != null && prev.width != next.width) (prev.width + (next.width - prev.width) * change.value).roundToInt() else next.width
+        val height = maxOf(next.height, prev?.height ?: 0)
+        layout(width, height) {
+            fun soft(px: Float) = if (blurs && px > .4f) androidx.compose.ui.graphics.BlurEffect(px, px, androidx.compose.ui.graphics.TileMode.Decal) else null
+            prev?.placeWithLayer((width - prev.width) / 2, 0) {
+                val t = change.value
+                when (motion) {
+                    ClockMotion.Roll -> { translationY = -height * t; alpha = (1f - t * 1.25f).coerceIn(0f, 1f); renderEffect = soft(sin(t * PI.toFloat()) * 3f * density) }
+                    ClockMotion.Pixels -> { val s = 1f + .18f * t; scaleX = s; scaleY = s; alpha = 1f - t; renderEffect = soft(t * 7f * density) }
+                    else -> { val s = 1f - .04f * t; scaleX = s; scaleY = s; alpha = 1f - t; renderEffect = soft(t * 6f * density) }
+                }
+            }
+            next.placeWithLayer((width - next.width) / 2, 0) {
+                val t = if (prev == null) 1f else change.value
+                if (t >= 1f) return@placeWithLayer
+                when (motion) {
+                    ClockMotion.Roll -> { translationY = height * (1f - t); alpha = ((t - .08f) / .7f).coerceIn(0f, 1f); renderEffect = soft(sin(t * PI.toFloat()) * 3f * density) }
+                    ClockMotion.Pixels -> { val s = .84f + .16f * t; scaleX = s; scaleY = s; alpha = t; renderEffect = soft((1f - t) * 7f * density) }
+                    else -> { val s = 1.04f - .04f * t; scaleX = s; scaleY = s; alpha = t; renderEffect = soft((1f - t) * 6f * density) }
                 }
             }
         }
@@ -515,21 +558,27 @@ private fun FlipCell(ch: Char, cell: @Composable (Char) -> Unit) {
         fall.snapTo(0f)
         fall.animateTo(1f, tween(560, easing = LinearEasing))
     }
-    val p = fall.value
+    // Only which half of the fold it's in is read while composing; the angles are read as the leaves are drawn, so a
+    // flip rebuilds the card twice (as it starts and at the hinge), not on every frame.
+    val firstHalf by remember { androidx.compose.runtime.derivedStateOf { fall.value < .5f } }
+    val moving by remember { androidx.compose.runtime.derivedStateOf { fall.value < 1f } }
     Box {
         // Behind: the new top, and until the new bottom leaf lands, the old bottom.
         Box(Modifier.graphicsLayer { clip = true; shape = TopHalf }) { cell(new) }
-        Box(Modifier.graphicsLayer { clip = true; shape = BottomHalf }) { cell(if (p < .5f) old else new) }
-        if (p < 1f) {
-            if (p < .5f) {
+        Box(Modifier.graphicsLayer { clip = true; shape = BottomHalf }) { cell(if (firstHalf) old else new) }
+        if (moving) {
+            if (firstHalf) {
                 // The old top leaf folds down to flat over the hinge, darkening as it turns away from the light.
-                val t = FastOutLinearInEasing.transform(p * 2f)
-                Box(Modifier.graphicsLayer { clip = true; shape = TopHalf; rotationX = -90f * t; cameraDistance = 18f * density; alpha = 1f - .35f * t }) { cell(old) }
+                Box(Modifier.graphicsLayer {
+                    val t = FastOutLinearInEasing.transform((fall.value * 2f).coerceIn(0f, 1f))
+                    clip = true; shape = TopHalf; rotationX = -90f * t; cameraDistance = 18f * density; alpha = 1f - .35f * t
+                }) { cell(old) }
             } else {
-                // The new bottom leaf drops from flat to its place, with a small settle at the end.
-                val t = (p - .5f) * 2f
-                val angle = 90f * (1f - LinearOutSlowInEasing.transform(t)) - 8f * sin(t * PI.toFloat()) * (1f - t)
-                Box(Modifier.graphicsLayer { clip = true; shape = BottomHalf; rotationX = angle; cameraDistance = 18f * density; alpha = .65f + .35f * t }) { cell(new) }
+                // The new bottom leaf drops from flat to its place, easing in without a bounce.
+                Box(Modifier.graphicsLayer {
+                    val t = ((fall.value - .5f) * 2f).coerceIn(0f, 1f)
+                    clip = true; shape = BottomHalf; rotationX = 90f * (1f - SlotEase.transform(t)); cameraDistance = 18f * density; alpha = .65f + .35f * t
+                }) { cell(new) }
             }
         }
     }
