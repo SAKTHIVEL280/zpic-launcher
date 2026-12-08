@@ -169,6 +169,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
@@ -1855,8 +1856,17 @@ private fun Dock(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp).graphicsLayer { alpha = if (editing) 0f else 1f },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        DockPanelArea(panel, s) { panel = null }
-        if (s.dockMusic && !editing) Box(Modifier.padding(bottom = 8.dp).animateContentSize(motion.layout())) { MusicWidget(musicCell, scheme.onSurface, s, dock = true) }
+        // The panel and the music strip float over home just above the dock: they take no room from the page, so
+        // home's items never shrink or move as they come and go.
+        Box(Modifier.fillMaxWidth().layout { m, c ->
+            val p = m.measure(c.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+            layout(p.width, 0) { p.place(0, -p.height) }
+        }) {
+            Column(Modifier.fillMaxWidth()) {
+                DockPanelArea(panel, s) { panel = null }
+                if (s.dockMusic && !editing) Box(Modifier.padding(bottom = 8.dp).animateContentSize(motion.layout())) { MusicWidget(musicCell, scheme.onSurface, s, dock = true) }
+            }
+        }
         val row = Modifier.fillMaxWidth().then(background)
         // The tap handlers outlive recompositions, so they call the latest launch, with the current pauses and limits.
         val launch by rememberUpdatedState(onLaunch)

@@ -86,10 +86,13 @@ internal fun DockPanelArea(panel: DockPanel?, s: Settings, onClose: () -> Unit) 
                 .background(scheme.surfaceContainerHigh.copy(alpha = .94f * s.surfaceAlpha.coerceAtLeast(.8f)))
                 .clickable(remember { MutableInteractionSource() }, null, onClick = onClose).padding(16.dp),
         ) {
+            // Home sets its own text colour for the wallpaper; the panel is on the theme's surface, so it takes the theme's.
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides scheme.onSurface) {
             when (shown[0]) {
                 DockPanel.Calendar -> CalendarPanel()
                 DockPanel.Battery -> BatteryPanel()
                 null -> Unit
+            }
             }
         }
     }

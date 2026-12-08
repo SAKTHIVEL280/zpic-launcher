@@ -193,9 +193,9 @@ fun VoiceNoteWidget(cell: HomeCell, ink: Color) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RecordButton(minOf(ws.height * .45f, 52.dp).coerceAtLeast(32.dp))
                 Column(Modifier.padding(start = 10.dp)) {
-                    Text(if (mine) "Recording ${clipLength(elapsed)}" else "Voice notes", color = colors.content, fontSize = ws.textByHeight(.14f, 12f, 18f), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(if (mine) "Recording ${clipLength(elapsed)}" else "Voice notes", color = colors.content, fontSize = ws.text(.085f, 12f, 18f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(if (mine) "Tap to stop" else if (clips.isEmpty()) "Tap the mic to record" else "${clips.size} ${if (clips.size == 1) "clip" else "clips"}",
-                        color = colors.muted, fontSize = ws.textByHeight(.1f, 9f, 13f), maxLines = 1)
+                        color = colors.muted, fontSize = ws.text(.065f, 9f, 13f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
             val rows = ((ws.height.value - 64f) / 34f).toInt().coerceAtLeast(0)
