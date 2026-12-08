@@ -1121,15 +1121,22 @@ private fun ClockGallery(options: List<Pair<String, Settings>>, selected: Int, c
     // Bigger cards for styles, smaller for a style's designs and typefaces.
     val wide = if (columns > 2) 118.dp else 150.dp
     val tall = if (columns > 2) 80.dp else 100.dp
-    val row = rememberScrollState()
-    Row(Modifier.fillMaxWidth().horizontalScroll(row), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        options.forEachIndexed { i, (name, look) ->
+    // Lazy: only the cards in view are built. Each is a live clock, and building all of them at once (the style row alone
+    // has fifteen) held the page up for seconds as it opened.
+    val row = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = selected.coerceAtLeast(0))
+    val pad = with(LocalDensity.current) { 24.dp.roundToPx() }
+    // The chosen card slides into view along its row (only the row: bringing it into view moved the page too).
+    LaunchedEffect(selected) {
+        if (selected < 0) return@LaunchedEffect
+        val info = row.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == selected }
+        if (item == null || item.offset < 0 || item.offset + item.size > info.viewportEndOffset) row.animateScrollToItem(selected, -pad)
+    }
+    LazyRow(Modifier.fillMaxWidth(), state = row, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(options.size) { i ->
+            val (name, look) = options[i]
             val on = i == selected
-            // The chosen card slides into view along its row (only the row: bringing it into view moved the page too).
-            var x by remember { mutableIntStateOf(-1) }
-            val pad = with(LocalDensity.current) { 24.dp.roundToPx() }
-            LaunchedEffect(on, x) { if (on && x >= 0 && (x < row.value || x + pad * 4 > row.value + row.viewportSize)) row.animateScrollTo((x - pad).coerceAtLeast(0)) }
-            Column(Modifier.width(wide).onGloballyPositioned { x = it.positionInParent().x.roundToInt() }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.width(wide), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(
                     Modifier.fillMaxWidth().height(tall).clip(RoundedCornerShape(18.dp))
                         .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(wall, back)))
