@@ -27,8 +27,8 @@ enum class MotionLevel { Expressive, Standard, Reduced }
 enum class SurfaceStyle(val title: String) { Standard("Standard"), Blur("Blur") }
 enum class ClockStyle { Stacked, Inline, OneUi, Ios, Dots, Accent, Hyper, Cards, Analog, Words, Small, Segment, Rings, Editorial, Column, Hidden }
 enum class ClockWeight { Thin, Light, Regular, Medium, Bold }
-/** How the clock fills its frame: stretched to it, width and height each, or scaled evenly in its own shape. */
-enum class ClockFit(val title: String) { Fill("Fills its frame"), Shape("Keeps its shape") }
+/** How the time fills its frame: scaled evenly in its own shape, or stretched taller to fill it. */
+enum class ClockFit(val title: String) { Shape("Keeps its shape"), Fill("Stretches taller") }
 /** How the clock's digits change: roll up, flip over, fade, rebuild pixel by pixel, or not at all. */
 enum class ClockMotion(val title: String) { Roll("Roll"), Flip("Flip"), Fade("Fade"), Pixels("Pixels"), Still("None") }
 enum class ClockTint { Wallpaper, Ink, Primary, Secondary, Tertiary, Custom }
@@ -133,7 +133,7 @@ data class Settings(
     val clockIntro: Boolean = true,
     /** How fast the clock's entrance plays: .5 (twice as long) to 2 (half as long). */
     val clockIntroSpeed: Float = 1f,
-    val clockFit: ClockFit = ClockFit.Fill,
+    val clockFit: ClockFit = ClockFit.Shape,
     /** Settings shows the fine-tuning it otherwise folds under More options. */
     val showAllOptions: Boolean = false,
     val clockTint: ClockTint = ClockTint.Wallpaper,

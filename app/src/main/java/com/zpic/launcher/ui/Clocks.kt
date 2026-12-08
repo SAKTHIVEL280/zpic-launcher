@@ -3,6 +3,7 @@ package com.zpic.launcher.ui
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.LinearEasing
@@ -140,6 +141,40 @@ val ClockStyle.title: String get() = when (this) {
 
 /** Styles set in type, which the clock's own typeface changes; the rest draw their digits (dots, segments, hands). */
 val ClockStyle.takesTypeface: Boolean get() = this != ClockStyle.Dots && this != ClockStyle.Segment && this != ClockStyle.Analog && this != ClockStyle.Hidden
+
+/** How far the time may grow taller than it is wide-scaled when it stretches: Apple's lock screen goes about this far. */
+internal const val STRETCH_TALL = 2.6f
+
+/**
+ * The time's horizontal and vertical scale in a frame [fx] by [fy] times its own size. Keeping its shape, it grows
+ * evenly by the tighter of the two. Stretching, as Apple's lock screen clock does, its width still follows that even
+ * scale (it never grows wider than it fits), and its height goes on to fill the frame, up to [STRETCH_TALL] times.
+ */
+internal fun timeScales(fx: Float, fy: Float, max: Float, stretch: Boolean): Pair<Float, Float> {
+    val k = minOf(fx, fy, max)
+    return if (stretch) k to minOf(fy, k * STRETCH_TALL) else k to k
+}
+
+/**
+ * Where the time sits on home: whatever room the date and other lines leave in the [frame], the time scaled into it
+ * by [timeScales], aligned by [alignX]. Without a frame (the settings' previews) the time is drawn at its own size.
+ */
+@Composable
+private fun ColumnScope.TimeArea(frame: androidx.compose.ui.unit.DpSize?, stretch: Boolean, max: Float, alignX: Float, onNatural: ((Int, Int) -> Unit)?, time: @Composable () -> Unit) {
+    if (frame == null) { time(); return }
+    val frameH = with(androidx.compose.ui.platform.LocalDensity.current) { frame.height.roundToPx() }
+    androidx.compose.ui.layout.Layout(time, Modifier.weight(1f).fillMaxWidth()) { measurables, c ->
+        val p = measurables.firstOrNull()?.measure(androidx.compose.ui.unit.Constraints()) ?: return@Layout layout(c.maxWidth, c.maxHeight) {}
+        // The lines take what the frame doesn't give the time: the face's natural height is the time's plus theirs.
+        onNatural?.invoke(p.width, p.height + (frameH - c.maxHeight).coerceAtLeast(0))
+        val (sx, sy) = timeScales(c.maxWidth.toFloat() / p.width.coerceAtLeast(1), c.maxHeight.toFloat() / p.height.coerceAtLeast(1), max, stretch)
+        layout(c.maxWidth, c.maxHeight) {
+            val x = ((c.maxWidth - p.width * sx) * alignX).toInt()
+            val y = ((c.maxHeight - p.height * sy) / 2).toInt()
+            p.placeWithLayer(x, y) { scaleX = sx; scaleY = sy; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f) }
+        }
+    }
+}
 
 /** The design chosen for [style], or its default. */
 fun Settings.clockDesign(style: ClockStyle = clock): String {
@@ -582,7 +617,13 @@ private fun words(h: Int, m: Int, spoken: Boolean): List<String> {
 // ---------------------------------------------------------------- The face
 
 @Composable
-fun ClockFace(s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Horizontal) {
+fun ClockFace(
+    s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Horizontal,
+    /** On home: the frame the clock fills. The time adapts to it; the date and other lines keep their size. */
+    frame: androidx.compose.ui.unit.DpSize? = null,
+    /** Told the face's natural size in px (the time's own, plus its lines), so arranging can trim the frame to it. */
+    onNatural: ((Int, Int) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val design = s.clockDesign()
     val motionLevel = LocalMotion.current.level
@@ -703,8 +744,9 @@ fun ClockFace(s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Ho
     val dateFirst = s.dateAbove || s.clock == ClockStyle.Ios || s.clock == ClockStyle.OneUi
 
     CompositionLocalProvider(LocalClockIntro provides introAt) {
-        Column(horizontalAlignment = horizontal) {
+        Column(if (frame != null) Modifier.size(frame) else Modifier, horizontalAlignment = horizontal) {
             if (dateFirst) dateLine()
+            TimeArea(frame, s.clockFit == com.zpic.launcher.data.ClockFit.Fill, if (s.clock == ClockStyle.Small) 2.2f else 6f, alignOf(s.clockAlignment()), onNatural) {
             Box(open) {
                 when (s.clock) {
                     ClockStyle.Stacked -> Column(horizontalAlignment = horizontal) {
@@ -887,6 +929,7 @@ fun ClockFace(s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Ho
                     }
                     ClockStyle.Hidden -> Unit
                 }
+            }
             }
             if (!dateFirst) dateLine()
             if (s.calendarGlance) {

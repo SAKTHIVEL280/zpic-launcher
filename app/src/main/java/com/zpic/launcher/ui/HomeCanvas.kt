@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.FitScreen
+import androidx.compose.material.icons.outlined.Height
 import com.zpic.launcher.data.fitToAspect
 import com.zpic.launcher.data.SpanLimits
 import android.text.format.DateUtils
@@ -271,38 +272,19 @@ fun FitBox(
     onNatural: ((Int, Int) -> Unit)? = null,
     /** Lay text out at the box's width, so it wraps onto more lines instead of shrinking to fit one. */
     wrap: Boolean = false,
-    /** Scale width and height each to fill the box, so a taller frame makes taller content (within [STRETCH_MAX]): measured, 2.5 times out of shape squashed the digits past reading. */
-    stretch: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     Layout(content, modifier) { measurables, c ->
         // An empty shelf draws nothing, and that has to be a valid state.
         val p = measurables.firstOrNull()?.measure(if (wrap) Constraints(maxWidth = c.maxWidth) else Constraints()) ?: return@Layout layout(c.maxWidth, c.maxHeight) {}
         onNatural?.invoke(p.width, p.height)
-        val fx = c.maxWidth.toFloat() / p.width.coerceAtLeast(1)
-        val fy = c.maxHeight.toFloat() / p.height.coerceAtLeast(1)
-        val (sx, sy) = stretchScales(fx, fy, maxScale, stretch)
+        val scale = min(min(c.maxWidth.toFloat() / p.width.coerceAtLeast(1), c.maxHeight.toFloat() / p.height.coerceAtLeast(1)), maxScale)
         layout(c.maxWidth, c.maxHeight) {
-            val x = ((c.maxWidth - p.width * sx) * alignX).toInt()
-            val y = ((c.maxHeight - p.height * sy) * alignY).toInt()
-            p.placeWithLayer(x, y) { scaleX = sx; scaleY = sy; transformOrigin = TransformOrigin(0f, 0f) }
+            val x = ((c.maxWidth - p.width * scale) * alignX).toInt()
+            val y = ((c.maxHeight - p.height * scale) * alignY).toInt()
+            p.placeWithLayer(x, y) { scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0f, 0f) }
         }
     }
-}
-
-/** How far stretched content may be pulled out of its shape: one way up to this many times the other. */
-internal const val STRETCH_MAX = 1.6f
-
-/**
- * The horizontal and vertical scale for content [fx] and [fy] times smaller than its box. Even, by the tighter of the
- * two, unless [stretch]: then each fills its own axis, as far as [STRETCH_MAX] times the other, both capped by [max].
- */
-internal fun stretchScales(fx: Float, fy: Float, max: Float, stretch: Boolean): Pair<Float, Float> {
-    if (!stretch) { val k = minOf(fx, fy, max); return k to k }
-    var sx = minOf(fx, max); var sy = minOf(fy, max)
-    if (sy > sx * STRETCH_MAX) sy = sx * STRETCH_MAX
-    if (sx > sy * STRETCH_MAX) sx = sy * STRETCH_MAX
-    return sx to sy
 }
 
 /** The single source of truth for what the arrange mode is doing right now. */
@@ -571,8 +553,8 @@ private fun CellContent(
                 box.width > box.height * 1.4f && s.clock == ClockStyle.Analog -> s.copy(showDate = false, showAlarm = false, showBattery = false)
                 else -> s
             }
-            // The small clock stays small: grown six times, its date line ended up as big as the time.
-            FitBox(maxScale = if (s.clock == ClockStyle.Small) 2.2f else 6f, alignX = alignOf(s.clockAlignment()), onNatural = onNatural, stretch = s.clockFit == com.zpic.launcher.data.ClockFit.Fill) { ClockFace(face, ink, resumeTick, s.clockAlignment().horizontal()) }
+            // Only the time adapts to the frame; the date and other lines keep their size (the small clock stays small).
+            ClockFace(face, ink, resumeTick, s.clockAlignment().horizontal(), frame = box, onNatural = onNatural)
         }
         HomeKind.Intention -> if (s.intention.isNotBlank()) FitBox(maxScale = 2f, alignX = alignOf(s.align), wrap = true) { Intention(s, ink) }
         else if (editing) Text("Today's intention. Tap Edit to write it", color = ink.copy(alpha = .7f), fontSize = 13.sp)
@@ -1299,7 +1281,14 @@ fun HomePages(
         buildList<Triple<ImageVector, String, () -> Unit>> {
             when (c.kind) {
                 // Changed in a sheet over home, like Zpic's widgets, so arranging carries on where it was.
-                HomeKind.Clock -> { add(Triple(Icons.Outlined.Tune, "Style") { quick = HomeKind.Clock }); add(Triple(Icons.Outlined.Palette, "Colour") { clockColouring = true }) }
+                HomeKind.Clock -> {
+                    add(Triple(Icons.Outlined.Tune, "Style") { quick = HomeKind.Clock }); add(Triple(Icons.Outlined.Palette, "Colour") { clockColouring = true })
+                    // Right here while arranging: the time growing evenly, or stretching taller to fill the frame.
+                    val stretching = s.clockFit == com.zpic.launcher.data.ClockFit.Fill
+                    add(Triple(if (stretching) Icons.Outlined.FitScreen else Icons.Outlined.Height, if (stretching) "Keep shape" else "Stretch") {
+                        haptics?.tick(); repo.update { it.copy(clockFit = if (stretching) com.zpic.launcher.data.ClockFit.Shape else com.zpic.launcher.data.ClockFit.Fill) }
+                    })
+                }
                 HomeKind.Pins -> add(Triple(Icons.Outlined.Edit, "Edit") { quick = HomeKind.Pins })
                 HomeKind.Intention -> add(Triple(Icons.Outlined.Edit, "Edit") { quick = HomeKind.Intention })
                 HomeKind.Shelf -> add(Triple(Icons.Outlined.Tune, "Options") { quick = HomeKind.Shelf })

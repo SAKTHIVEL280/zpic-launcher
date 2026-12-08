@@ -1187,8 +1187,8 @@ private fun ClockPage(s: Settings, up: Up) {
     }
     Group("Look") {
         Choice("Size", com.zpic.launcher.data.ClockFit.entries, s.clockFit, { it.title }, hint = when (s.clockFit) {
-            com.zpic.launcher.data.ClockFit.Fill -> "Pull any edge on home: taller makes the digits taller, wider makes them wider"
-            com.zpic.launcher.data.ClockFit.Shape -> "Grows evenly with its frame; Fit trims the space around it"
+            com.zpic.launcher.data.ClockFit.Fill -> "Pull the clock taller on home and the digits grow taller to fill it. The date and other lines keep their size"
+            com.zpic.launcher.data.ClockFit.Shape -> "The time grows evenly with its frame; Fit trims the space around it. The date and other lines keep their size"
         }, onPick = { v -> up { it.copy(clockFit = v) } })
         Choice("Weight", listOf<ClockWeight?>(null) + ClockWeight.entries, s.clockWeight, { it?.name ?: "Style default" }, onPick = { v -> up { it.copy(clockWeight = v) } })
         Choice("Alignment", listOf<HomeAlign?>(null) + HomeAlign.entries, s.clockAlign, {
