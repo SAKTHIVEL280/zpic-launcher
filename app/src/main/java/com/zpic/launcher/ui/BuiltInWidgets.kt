@@ -764,12 +764,16 @@ fun BatteryWidget(cell: HomeCell, ink: Color) {
             BatteryStyle.Ring -> {
                 // Wide: the ring at the start, the number and the word beside it.
                 if (ws.wide && !ws.tiny) Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                    Ring(swept = ::swept, color = bar, track = colors.track, wave = wave, charging = charging, modifier = Modifier.size(ws.height)) {
+                    // The ring takes at most a little under half the width, so "100%" and "Charging" always have room
+                    // beside it; sized by height alone they ran out of it and were cut to "10" and "Char".
+                    val ring = min(ws.height, ws.width * .45f)
+                    Ring(swept = ::swept, color = bar, track = colors.track, wave = wave, charging = charging, modifier = Modifier.size(ring)) {
                         if (charging) Icon(Icons.Outlined.Bolt, "Charging", Modifier.fillMaxSize(.42f), tint = colors.content)
                     }
-                    Column(Modifier.padding(start = 14.dp)) {
-                        Text(percent(pct), color = colors.content, fontSize = ws.textByHeight(.36f, 14f, 44f), fontWeight = FontWeight.SemiBold, letterSpacing = (-.5).sp, maxLines = 1)
-                        Text(label, color = colors.muted, fontSize = ws.textByHeight(.17f, 11f, 16f), maxLines = 1)
+                    val room = (ws.width - ring - 14.dp).value.coerceAtLeast(24f)
+                    Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                        Text(percent(pct), color = colors.content, fontSize = minOf(ws.textByHeight(.36f, 14f, 44f).value, room / 2.6f).sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.5).sp, maxLines = 1, softWrap = false)
+                        Text(label, color = colors.muted, fontSize = minOf(ws.textByHeight(.17f, 11f, 16f).value, room / 5f).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 } else Box(Modifier.fillMaxSize(), Alignment.Center) {
                     Ring(swept = ::swept, color = bar, track = colors.track, wave = wave, charging = charging, modifier = Modifier.size(ws.min)) {
