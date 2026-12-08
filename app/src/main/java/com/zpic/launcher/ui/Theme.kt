@@ -68,8 +68,6 @@ class ZpicMotion(
     val returns: Boolean = true,
     val pageEffect: PageEffect = PageEffect.Slide,
     val drawerEffect: DrawerEffect = DrawerEffect.Rise,
-    /** Liquid motion: drops, flowing edges and backgrounds, jelly presses. */
-    fluid: Boolean = true,
 ) {
     val reduced get() = level == MotionLevel.Reduced
     private val speed = speed.coerceIn(.5f, 2f)
@@ -121,19 +119,6 @@ class ZpicMotion(
     }
 
     val stagger: Boolean get() = !reduced && entrances
-
-    /** Liquid motion is on (and motion isn't reduced). */
-    val fluid: Boolean = fluid && level != MotionLevel.Reduced
-
-    /**
-     * For things that settle like a liquid: a widget let go of, a drop landing. Looser than [spatial], so it wobbles
-     * once or twice; with bounce at none it doesn't wobble at all.
-     */
-    fun <T> jelly(): SpringSpec<T> = when {
-        reduced -> spring(1f, snap)
-        damping >= .99f -> spring(1f, 520f * k)
-        else -> spring((damping - .18f).coerceAtLeast(.36f), 520f * k)
-    }
 }
 
 /** A value that springs once from start to end as it appears. */
@@ -221,11 +206,11 @@ fun ZpicTheme(settings: Settings, content: @Composable () -> Unit) {
     val type = remember(settings.font) { typographyFor(settings.font) }
     val motion = remember(
         settings.motion, settings.animSpeed, settings.animBounce, settings.motionGestures, settings.gestureHints, settings.motionPress,
-        settings.pressDepth, settings.motionWidgets, settings.motionEntrance, settings.motionReturn, settings.pageEffect, settings.drawerEffect, settings.motionFluid,
+        settings.pressDepth, settings.motionWidgets, settings.motionEntrance, settings.motionReturn, settings.pageEffect, settings.drawerEffect,
     ) {
         ZpicMotion(
             settings.motion, settings.animSpeed, settings.animBounce, settings.motionGestures, settings.gestureHints, settings.motionPress,
-            settings.pressDepth, settings.motionWidgets, settings.motionEntrance, settings.motionReturn, settings.pageEffect, settings.drawerEffect, settings.motionFluid,
+            settings.pressDepth, settings.motionWidgets, settings.motionEntrance, settings.motionReturn, settings.pageEffect, settings.drawerEffect,
         )
     }
     val motionScheme = remember(settings.motion) { if (settings.motion == MotionLevel.Expressive) MotionScheme.expressive() else MotionScheme.standard() }

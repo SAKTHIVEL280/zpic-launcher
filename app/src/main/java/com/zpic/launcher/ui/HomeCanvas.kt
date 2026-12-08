@@ -18,7 +18,6 @@ import androidx.compose.material.icons.outlined.LockOpen
 import com.zpic.launcher.data.mergeTarget
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
 import com.zpic.launcher.system.inkFor
 import com.zpic.launcher.system.measured
 import com.zpic.launcher.system.protection
@@ -473,7 +472,7 @@ internal fun NotificationPeek(app: AppEntry, w: WaitingApp, s: Settings, colors:
         Alignment.Center,
     ) {
         Surface(
-            Modifier.fillMaxWidth().heightIn(max = 560.dp).then(if (LocalMotion.current.fluid) Modifier.dropletIn(32.dp) else Modifier.graphicsLayer { scaleX = appear; scaleY = appear }).pointerInput(Unit) { detectTapGestures { } },
+            Modifier.fillMaxWidth().heightIn(max = 560.dp).graphicsLayer { scaleX = appear; scaleY = appear }.pointerInput(Unit) { detectTapGestures { } },
             shape = RoundedCornerShape(32.dp), color = scheme.surfaceContainerHigh,
         ) {
             Column(Modifier.padding(vertical = 20.dp)) {
@@ -580,14 +579,9 @@ private fun CellContent(
                 val x by androidx.compose.animation.core.animateFloatAsState(pill.left, motion.layout(), label = "shelfX")
                 val y by androidx.compose.animation.core.animateFloatAsState(pill.top, motion.layout(), label = "shelfY")
                 Box(Modifier.fillMaxSize()) {
-                    // Squared where it's fused to an edge it reaches; opaque, so it and its join are exactly one colour.
-                    val fuse = LocalFuseAmount.current
-                    val fused = LocalFusedSides.current.let { f ->
-                        (if (f and FUSED_LEFT != 0 && pill.left < 1f) FUSED_LEFT else 0) or (if (f and FUSED_RIGHT != 0 && pill.right > with(density) { box.width.toPx() } - 1f) FUSED_RIGHT else 0)
-                    }
                     Box(
                         Modifier.absoluteOffset { IntOffset(x.roundToInt(), y.roundToInt()) }.size(with(density) { w.toDp() }, with(density) { h.toDp() })
-                            .graphicsLayer { shape = fusedShape(with(density) { (minOf(w, h) / 2f).toDp() }, fused, fuse()); clip = true }.background(cell.bg?.let { Color(it) } ?: tonalSurface(MaterialTheme.colorScheme)),
+                            .clip(RoundedCornerShape(with(density) { (minOf(w, h) / 2f).toDp() })).background(cell.bg?.let { Color(it) } ?: tonalSurface(MaterialTheme.colorScheme)),
                     ) {
                         FitBox(Modifier.fillMaxSize(), maxScale = 1.6f, alignX = .5f, alignY = .5f) { NotificationShelf(waiting, s, colors, horizontal, onLaunch, cell.bg, filled = true) }
                     }
@@ -626,26 +620,6 @@ private fun limitsFor(sel: HomeCell, editor: HomeEditor, context: Context, cwPx:
 /** Items whose content scales to fill its frame, so their frame should keep the content's shape. */
 internal val HomeKind.scalesToFit get() = this == HomeKind.Clock
 
-/**
- * The screen edges a Zpic item is fused to: those its cell reaches, when edge melting is on and the margin to the
- * screen's edge (the page's 16 dp plus the item's own 4 dp) is within the melt's reach. Clear widgets have nothing to fuse.
- */
-internal fun fusedSidesOf(cell: HomeCell, s: Settings): Int {
-    if (!s.edgeMelt || !(cell.kind.isBuiltInWidget || cell.kind == HomeKind.Shelf)) return 0
-    if (cell.kind.isBuiltInWidget && cell.bg == null && cell.currentLook() == WidgetLook.Clear) return 0
-    // A photo is its own picture: a join in a flat colour beside it would read as a frame, not a merge.
-    if (cell.kind == HomeKind.Photo) return 0
-    // See-through cards don't merge: the join overlapping them would show as a darker seam.
-    if (cell.kind.isBuiltInWidget && (cell.bgAlpha() < .99f || (cell.bg == null && cell.currentLook() == WidgetLook.Glass))) return 0
-    if (cell.bg?.let { (it ushr 24) < 0xF8 } == true) return 0
-    // A Glow card floats on its own halo and rim; fused, it lost both and read as a plain dark slab.
-    if (cell.kind.isBuiltInWidget && cell.currentLook() == WidgetLook.Glow) return 0
-    var f = 0
-    if (cell.col == 0) f = f or FUSED_LEFT
-    if (cell.col + cell.spanX >= s.homeColumns) f = f or FUSED_RIGHT
-    return f
-}
-
 /** Whether a shelf of this size lays its apps out in a row. */
 internal fun shelfHorizontal(s: Settings, w: Float, h: Float) = when (s.shelfLayout) {
     com.zpic.launcher.data.ShelfLayout.Row -> true
@@ -655,8 +629,7 @@ internal fun shelfHorizontal(s: Settings, w: Float, h: Float) = when (s.shelfLay
 
 /**
  * Where the shelf's pill sits in its cell of [w] by [h] px: just long enough for [count] apps (the whole strip for 0,
- * while arranging), the full thickness of the strip, placed along it by [align] (0 start, 1 end). Shared by the shelf
- * and the edge melt, so the pill and its join to the screen's edge always agree.
+ * while arranging), the full thickness of the strip, placed along it by [align] (0 start, 1 end).
  */
 internal fun shelfPill(w: Float, h: Float, count: Int, horizontal: Boolean, align: Float, density: Float): Rect {
     val cross = if (horizontal) h else w
@@ -667,12 +640,6 @@ internal fun shelfPill(w: Float, h: Float, count: Int, horizontal: Boolean, alig
     val start = (long - length) * align
     return if (horizontal) Rect(start, 0f, start + length, h) else Rect(0f, start, w, start + length)
 }
-
-/** How far from the screen's edge an item still merges into it. */
-private val MELT_REACH = 36.dp
-
-/** How merged items on a page are with the screen's edges, by page (see [fuseAmount]). Read in draw blocks only. */
-internal val LocalMeltAt = androidx.compose.runtime.staticCompositionLocalOf<(Int) -> Float> { { 1f } }
 
 internal fun alignOf(a: HomeAlign) = when (a) {
     HomeAlign.Start -> 0f
@@ -939,15 +906,8 @@ private fun PageCanvas(
                 Box(Modifier.padding(horizontal = pad.width, vertical = pad.height)) {
                     // The grid is placed left to right in every language; what's in each item reads in the phone's own direction.
                     CompositionLocalProvider(LocalLayoutDirection provides LocalContentDirection.current) {
-                        // Fused to the screen's edge where it sits against one, with edge melting on: the card then squares its
-                        // outer corners and drops its outline there, and the join (meltToEdges) fills the margin out to the edge.
-                        val fusedSides = remember(cell.col, cell.spanX, s.homeColumns, s.edgeMelt, cell.look, cell.bg, cell.opts["alpha"]) { fusedSidesOf(cell, s) }
-                        val meltAt = LocalMeltAt.current
-                        val fuseNow = remember(cell.page, meltAt) { { meltAt(cell.page) } }
-                        CompositionLocalProvider(LocalFusedSides provides fusedSides, LocalFuseAmount provides fuseNow) {
                         if (cell.kind.isBuiltInWidget) CappedText { CellContent(cell, DpSize(size.width - pad.width * 2, size.height - pad.height * 2), apps, s, dots, waiting, itemInk, colors, resumeTick, homeIconSize(s, cell.spanX, cell.spanY, cw, ch), onLaunch, onMenu, onFolder) { w, h -> editor.natural[cell.id] = w to h } }
                         else CellContent(cell, DpSize(size.width - pad.width * 2, size.height - pad.height * 2), apps, s, dots, waiting, itemInk, colors, resumeTick, homeIconSize(s, cell.spanX, cell.spanY, cw, ch), onLaunch, onMenu, onFolder) { w, h -> editor.natural[cell.id] = w to h }
-                        }
                     }
                 }
                 if (editor.editing) {
@@ -1146,7 +1106,7 @@ internal fun FolderPopup(
         Alignment.Center,
     ) {
         Surface(
-            Modifier.fillMaxWidth().then(if (motion.fluid) Modifier.dropletIn(32.dp) else Modifier.graphicsLayer { scaleX = appear; scaleY = appear }).pointerInput(Unit) { detectTapGestures { } },
+            Modifier.fillMaxWidth().graphicsLayer { scaleX = appear; scaleY = appear }.pointerInput(Unit) { detectTapGestures { } },
             shape = RoundedCornerShape(32.dp), color = scheme.surfaceContainerHigh,
         ) {
             Column(Modifier.padding(20.dp)) {
@@ -1366,57 +1326,11 @@ fun HomePages(
     val widgetUpdate = remember(arrangement) { { id: String, f: (HomeCell) -> HomeCell -> arrangement.change(id, f) } }
     val noteEditor = remember { { c: HomeCell -> noting = c } }
     val countdownEditor = remember { { c: HomeCell -> counting = c } }
-    // How merged each page's items are with the screen's edges: by how far their page is from resting, and not at all
-    // while arranging. Both are springs, so the merging undoes and redoes itself smoothly, both ways, as pages turn.
-    val meltOn = animateFloatAsState(if (editor.editing) 0f else 1f, motion.settle(), label = "meltOn")
-    val meltAt = remember(pager) { { page: Int -> fuseAmount(page - (pager.currentPage + pager.currentPageOffsetFraction)) * meltOn.value } }
     CompositionLocalProvider(
-        LocalMeltAt provides meltAt,
         LocalHomeEditing provides editor.editing, LocalInkAt provides inkAt, LocalShelfPeek provides peek,
         LocalWidgetUpdate provides widgetUpdate, LocalNoteEditor provides noteEditor, LocalCountdownEditor provides countdownEditor,
     ) {
         Box(modifier.fillMaxSize().onGloballyPositioned { outer = it }) {
-        // Zpic's widgets and the shelf near the screen's edges melt into them, joined by a neck of their own colour that
-        // thins and parts as they move away, as when a page is swiped. Hidden while arranging, where the page shrinks.
-        if (s.edgeMelt) {
-            val melt = with(LocalDensity.current) { MELT_REACH.toPx() }
-            val pad4 = with(LocalDensity.current) { 4.dp.toPx() }
-            val shelfFill = tonalSurface(scheme)
-            val paints = remember(items, scheme, ink, shown.isEmpty(), shown.size, s.homeColumns, s.edgeMelt) {
-                items.mapNotNull { c ->
-                    if (fusedSidesOf(c, s) == 0) return@mapNotNull null
-                    val wc = if (c.kind.isBuiltInWidget) widgetColors(c, ink, scheme, WidgetPaint(c.tint?.let { Color(it) }, c.bg?.let { Color(it) }, c.radius?.dp)) else null
-                    val color = when {
-                        // An empty shelf draws nothing, so it has nothing to melt.
-                        c.kind == HomeKind.Shelf -> if (shown.isEmpty()) null else c.bg?.let { Color(it) } ?: shelfFill
-                        wc != null -> wc.surface
-                        else -> null
-                    }?.takeIf { it.alpha > .05f } ?: return@mapNotNull null
-                    c to color
-                }
-            }
-            val density = LocalDensity.current
-            if (paints.isNotEmpty()) Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - zoomT.value }) {
-                if (frame.width <= 0f) return@Canvas
-                val cw = frame.width / s.homeColumns; val ch = frame.height / s.homeRows
-                val at = pager.currentPage + pager.currentPageOffsetFraction
-                for ((c, color) in paints) {
-                    val shift = (c.page - at) * frame.width
-                    if (kotlin.math.abs(shift) >= frame.width) continue
-                    // As merged as the card itself is (see LocalFuseAmount): none of it shows once its page has turned away.
-                    val amount = meltAt(c.page)
-                    if (amount <= .001f) continue
-                    // Shaped where the card rests and moved with its page, so the join's shape depends on how merged it
-                    // is and nothing else: the screen's edge doesn't seem to grab the card as it passes.
-                    val cellRect = Rect(frame.left + c.col * cw + pad4, frame.top + c.row * ch + pad4, frame.left + (c.col + c.spanX) * cw - pad4, frame.top + (c.row + c.spanY) * ch - pad4)
-                    // The shelf melts from its pill, which is only as big as what's waiting.
-                    val r = if (c.kind == HomeKind.Shelf) shelfPill(cellRect.width, cellRect.height, shown.size, shelfHorizontal(s, cellRect.width, cellRect.height), alignOf(s.shelfAlign), density.density).translate(cellRect.topLeft) else cellRect
-                    val radius = if (c.kind == HomeKind.Shelf) minOf(28.dp.toPx(), minOf(r.width, r.height) / 2f)
-                    else with(density) { widgetRadius(r.width.toDp(), r.height.toDp(), WidgetPaint(radius = c.radius?.dp)).toPx() }
-                    translate(left = shift) { meltToEdges(r, radius, color, melt, amount) }
-                }
-            }
-        }
         // Everything but the page is dimmed, so the page reads as a card and its edges are obvious.
         val dimState = animateFloatAsState(if (editor.editing) .62f else 0f, motion.settle(), label = "dim")
         // Tapping the dimmed area around the page finishes arranging.
@@ -1536,11 +1450,7 @@ fun HomePages(
                     }
                 }
             }
-            if (pages > 1 && s.pageDots == com.zpic.launcher.data.PageDots.Dots && motion.fluid) LiquidDots(
-                pages, { pager.currentPage + pager.currentPageOffsetFraction }, ink.copy(alpha = .95f),
-                Modifier.align(Alignment.CenterHorizontally).padding(vertical = 4.dp).graphicsLayer { alpha = if (editor.editing) 0f else 1f },
-            )
-            else if (pages > 1 && s.pageDots == com.zpic.launcher.data.PageDots.Dots) Row(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp).graphicsLayer { alpha = if (editor.editing) 0f else 1f }, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (pages > 1 && s.pageDots == com.zpic.launcher.data.PageDots.Dots) Row(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp).graphicsLayer { alpha = if (editor.editing) 0f else 1f }, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 repeat(pages) { i ->
                     val on = pager.currentPage == i
                     val w by animateFloatAsState(if (on) 18f else 6f, motion.settle(), label = "pip")

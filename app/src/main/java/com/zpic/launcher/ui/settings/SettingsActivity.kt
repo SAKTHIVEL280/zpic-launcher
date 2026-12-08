@@ -924,8 +924,8 @@ private fun Look(s: Settings, up: Up) {
 private fun MotionGroups(s: Settings, up: Up) {
     val reduced = s.motion == MotionLevel.Reduced
     Group("Motion") {
-        Choice("Motion", MotionLevel.entries, s.motion, { when (it) { MotionLevel.Expressive -> "Fluid"; MotionLevel.Standard -> "Calm"; MotionLevel.Reduced -> "Reduced" } },
-            hint = when (s.motion) { MotionLevel.Expressive -> "Springy and liquid, with the bounce below"; MotionLevel.Standard -> "Smooth, with no bounce"; MotionLevel.Reduced -> "Quick fades instead of movement" },
+        Choice("Motion", MotionLevel.entries, s.motion, { when (it) { MotionLevel.Expressive -> "Expressive"; MotionLevel.Standard -> "Calm"; MotionLevel.Reduced -> "Reduced" } },
+            hint = when (s.motion) { MotionLevel.Expressive -> "Springy, with the bounce below"; MotionLevel.Standard -> "Smooth, with no bounce"; MotionLevel.Reduced -> "Quick fades instead of movement" },
             onPick = { v -> up { it.copy(motion = v) } })
         if (!reduced) {
             MotionPreview(s)
@@ -934,9 +934,7 @@ private fun MotionGroups(s: Settings, up: Up) {
         }
     }
     if (!reduced) Group("Effects") {
-        Toggle("Liquid motion", "The screen's edge swells softly as you swipe and the app pages rise on a gentle wave. Widgets stay still", s.motionFluid) { v -> up { it.copy(motionFluid = v) } }
         Toggle("Blur behind", "Home frosts behind the app pages, folders and notification cards. Heavier on older phones", s.blurBackdrop) { v -> up { it.copy(blurBackdrop = v) } }
-        Toggle("Melt into screen edges", "Widgets and the notification shelf near an edge flow into it, as if part of the screen", s.edgeMelt) { v -> up { it.copy(edgeMelt = v) } }
         Toggle("Living widgets", "Records turn, rings fill, a charging ring ripples. Only while home is on screen", s.motionWidgets) { v -> up { it.copy(motionWidgets = v) } }
         Toggle("Settle in on return", "Home's widgets and clock arrive each time you come home", s.motionEntrance) { v -> up { it.copy(motionEntrance = v) } }
         Toggle("Home moves with apps", "Home eases back as an app opens and settles in when you return", s.motionReturn) { v -> up { it.copy(motionReturn = v) } }
@@ -952,8 +950,8 @@ private fun MotionGroups(s: Settings, up: Up) {
 }
 
 /**
- * The motion settings, live: a drop bounces between two places with the current speed, bounce and liquid setting, so
- * each slider can be judged by eye. Tap it to send the drop across again.
+ * The motion settings, live: a dot travels between two places with the current speed and bounce, so each slider
+ * can be judged by eye. Tap it to send the dot across again.
  */
 @Composable
 private fun MotionPreview(s: Settings) {
@@ -961,11 +959,9 @@ private fun MotionPreview(s: Settings) {
     val motion = LocalMotion.current
     var side by remember { mutableStateOf(false) }
     val x = remember { androidx.compose.animation.core.Animatable(0f) }
-    val squash = remember { androidx.compose.animation.core.Animatable(0f) }
     // Re-run whenever a setting changes, so the slider's effect shows straight away.
-    LaunchedEffect(side, s.animSpeed, s.animBounce, s.motion, s.motionFluid) {
-        launch { x.animateTo(if (side) 1f else 0f, motion.spatial()) }
-        if (motion.fluid) { squash.snapTo(1f); squash.animateTo(0f, motion.jelly()) }
+    LaunchedEffect(side, s.animSpeed, s.animBounce, s.motion) {
+        x.animateTo(if (side) 1f else 0f, motion.spatial())
     }
     LaunchedEffect(Unit) { while (true) { delay(1800); side = !side } }
     RowSurface(Modifier.clickable { side = !side }, key = "Motion preview") {
@@ -976,10 +972,7 @@ private fun MotionPreview(s: Settings) {
             drawLine(scheme.outlineVariant, Offset(from, y), Offset(to, y), 2.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
             val p = x.value
             val cx = from + (to - from) * p
-            // Stretched along its travel while it moves fast, squashed as it lands: a drop, not a ball.
-            val sq = squash.value
-            val sx = 1f + sq * .35f; val sy = 1f - sq * .25f
-            drawOval(scheme.primary, Offset(cx - r * sx, y - r * sy), androidx.compose.ui.geometry.Size(r * 2 * sx, r * 2 * sy))
+            drawCircle(scheme.primary, r, Offset(cx, y))
         }
     }
 }

@@ -54,9 +54,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.layout.layout
 import com.zpic.launcher.data.AppEntry
 import com.zpic.launcher.data.AppVisibility
 import com.zpic.launcher.data.Surface
@@ -252,19 +250,7 @@ class MainActivity : ComponentActivity() {
         }
         // What a swipe on home will do, shown while it's being made (see GestureHint).
         val swipe = remember { com.zpic.launcher.ui.SwipeFeedback() }
-        val ripple = remember { com.zpic.launcher.ui.TapRipple() }
         val density = androidx.compose.ui.platform.LocalDensity.current
-        // The app pages' top edge as water: stiff enough to track the finger, loose enough to ripple when let go.
-        val sheetWave = com.zpic.launcher.ui.rememberWaveSurface(n = 40, tension = .24f, spring = .12f, damping = .88f)
-        LaunchedEffect(sheetWave) {
-            androidx.compose.runtime.snapshotFlow { drawer.edge.value to drawer.fingerX }.collect { (pull, x) ->
-                val w = window.decorView.width.coerceAtLeast(1).toFloat()
-                val at = x / w
-                // Subtle: a gentle rise toward the finger, never more than a fingertip's height.
-                val height = 26f * density.density * pull
-                sheetWave.aim { i -> val d = (i / (sheetWave.n - 1f) - at) / .17f; height * kotlin.math.exp(-d * d) }
-            }
-        }
         val effect = settings.drawerEffect
         DisposableEffect(Unit) {
             app.widgetHost.onLongPress = { id ->
@@ -380,7 +366,7 @@ class MainActivity : ComponentActivity() {
                 .background(Color.Black.copy(alpha = settings.wallpaperDim))
                 .pointerInput(settings.doubleTap, editor.editing, motion) {
                     if (!editor.editing) detectTapGestures(
-                        onDoubleTap = { at -> if (settings.doubleTap.action != Gesture.None) { haptics.tick(); if (motion.fluid) ripple.play(scope, at); latestGesture(settings.doubleTap) } },
+                        onDoubleTap = { at -> if (settings.doubleTap.action != Gesture.None) { haptics.tick(); latestGesture(settings.doubleTap) } },
                     )
                 }
                 // Holding empty space arranges home, but only once the hold is clear: a finger that rests and then
@@ -446,7 +432,7 @@ class MainActivity : ComponentActivity() {
                     // they took slow, slightly angled scrolls away from the list. The pages handle their own drags.
                     detectDragGesturesUnless(
                         skip = { drawer.isShown || pending != null },
-                        onDragStart = { at -> vertical = null; engaged = false; dx = 0f; dy = 0f; tracker = VelocityTracker(); swipe.start(at); drawer.fingerX = at.x },
+                        onDragStart = { at -> vertical = null; engaged = false; dx = 0f; dy = 0f; tracker = VelocityTracker(); swipe.start(at) },
                         onDragEnd = {
                             swipe.release(scope, motion)
                             val velocity = tracker.calculateVelocity()
@@ -469,7 +455,6 @@ class MainActivity : ComponentActivity() {
                             // Read again from the whole movement until the sheet follows the finger, so a thumb arc that
                             // starts nearly level and bends upward still counts as a swipe up.
                             if (!engaged) vertical = abs(dy) * 1.7f >= abs(dx)
-                            drawer.fingerX = change.position.x
                             if (vertical == true && (dy < 0 || drawer.value > 0f)) {
                                 // The moment it turns vertical, the sheet catches up with the whole climb so far.
                                 if (!engaged) { engaged = true; drawer.drag(-dy) } else drawer.drag(-delta.y)
@@ -514,20 +499,10 @@ class MainActivity : ComponentActivity() {
             )
             }
             if (motion.hints) com.zpic.launcher.ui.GestureHint(swipe, apps, settings)
-            if (motion.fluid) com.zpic.launcher.ui.TapRippleLayer(ripple, ink)
-            // The app pages are one shape: a sheet whose top edge is the water. It's laid out a little taller than the
-            // screen, the extra strip above it painted in the sheet's colour, and clipped to an outline whose top follows
-            // the wave and whose corners round off at its ends. One outline, so nothing can open between a swell and the
-            // sheet: drawing the swell as a separate layer on top left a gap at the corners and a seam along the edge.
-            val crest = with(density) { 36.dp.roundToPx() }
+            // The app pages are one plain sheet with rounded top corners that straighten as it opens.
             val sheetColor = (settings.drawerColor?.let { Color(it) } ?: androidx.compose.material3.MaterialTheme.colorScheme.surface).copy(alpha = settings.drawerOpacity)
             if (drawerShown) Box(
                 Modifier.fillMaxSize()
-                    .layout { m, c ->
-                        val h = c.maxHeight + crest
-                        val placeable = m.measure(c.copy(minHeight = h, maxHeight = h))
-                        layout(c.maxWidth, c.maxHeight) { placeable.place(0, -crest) }
-                    }
                     .graphicsLayer {
                     val p = drawer.value
                     // Past 1 the spring stretches the sheet from its base, so overshoot never bares the wallpaper below it.
@@ -542,18 +517,14 @@ class MainActivity : ComponentActivity() {
                     alpha = sheetAlpha(effect, p)
                     scaleY = (if (effect == com.zpic.launcher.data.DrawerEffect.Fade) .94f + .06f * p.coerceIn(0f, 1f) else 1f) + (p - 1f).coerceAtLeast(0f) * .04f
                     transformOrigin = TransformOrigin(.5f, 1f)
-                    sheetWave.frame.intValue
                     val corner = (1f - p).coerceIn(0f, 1f) * 36.dp.toPx()
-                    // The swell flattens as the sheet opens, and is gone once it's open: left to settle on its own it
-                    // lingered, the top edge still slanting, a sliver of wallpaper showing at the top of the screen.
-                    shape = com.zpic.launcher.ui.SheetShape(if (motion.fluid) sheetWave else null, corner, crest.toFloat(), (1f - p).coerceIn(0f, 1f))
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(corner, corner, 0f, 0f)
                     clip = true
                 }
-                    // The sheet's colour, strip and all: the clip shows only the part of the strip the wave lifts.
                     .drawBehind { drawRect(sheetColor) },
             ) {
                 // The sheet arrives first and its contents follow, so the list never floats over home's widgets mid-pull.
-                Box(Modifier.padding(top = with(density) { crest.toDp() }).graphicsLayer { alpha = ((drawer.value - .28f) / .32f).coerceIn(0f, 1f) }) {
+                Box(Modifier.graphicsLayer { alpha = ((drawer.value - .28f) / .32f).coerceIn(0f, 1f) }) {
                     AppDrawer(backdrop = false,
                         apps = apps, settings = settings, visibility = visibility, dots = dots, controller = drawer, haptics = haptics, onLaunch = open,
                         onMenu = { haptics.longPress(); menu = it },

@@ -169,50 +169,20 @@ fun tonalSurface(scheme: ColorScheme, box: Color = scheme.primaryContainer): Col
 /** The corners a widget card has at this size: generous, and never so round a small card turns into a blob. */
 fun widgetRadius(w: Dp, h: Dp, paint: WidgetPaint): Dp = paint.radius ?: min(28.dp, min(w, h) * .3f)
 
-fun Modifier.widgetSurface(c: WidgetColors, shape: Shape, fused: Boolean = false): Modifier =
+fun Modifier.widgetSurface(c: WidgetColors, shape: Shape): Modifier =
     if (c.surface.alpha <= 0f) this
-    // Glow: a halo of the accent around the card, and a rim brightest along the top as if lit from above. Fused to an
-    // edge it keeps the halo off that edge's side by keeping it flat: the edge is one surface with the card.
-    else if (c.glow != null) (if (!fused && c.surface.alpha > .95f) shadow(18.dp, shape, clip = false, ambientColor = c.glow, spotColor = c.glow) else this)
+    // Glow: a halo of the accent around the card, and a rim brightest along the top as if lit from above.
+    else if (c.glow != null) (if (c.surface.alpha > .95f) shadow(18.dp, shape, clip = false, ambientColor = c.glow, spotColor = c.glow) else this)
         .clip(shape).background(c.surface)
         .background(Brush.verticalGradient(0f to c.glow.copy(alpha = c.glow.alpha * .16f), .55f to Color.Transparent))
-        .then(if (!fused) Modifier.border(1.2.dp, Brush.verticalGradient(0f to c.glow.copy(alpha = c.glow.alpha * .85f), 1f to c.glow.copy(alpha = c.glow.alpha * .25f)), shape) else Modifier)
+        .border(1.2.dp, Brush.verticalGradient(0f to c.glow.copy(alpha = c.glow.alpha * .85f), 1f to c.glow.copy(alpha = c.glow.alpha * .25f)), shape)
     // Solid cards float a little off the wallpaper on a soft shadow tinted with their accent, like the floating cards
     // of Samsung's Fluid AI concept. Glass and faded cards stay flat: a shadow would show through them as a dark halo.
-    // A card fused to the screen's edge has neither shadow nor outline: it's part of the edge, not a card on it.
-    else (if (!fused && !c.glass && c.surface.alpha > .95f) shadow(8.dp, shape, clip = false, ambientColor = c.accent.copy(alpha = .3f), spotColor = Color.Black.copy(alpha = .3f)) else this)
+    else (if (!c.glass && c.surface.alpha > .95f) shadow(8.dp, shape, clip = false, ambientColor = c.accent.copy(alpha = .3f), spotColor = Color.Black.copy(alpha = .3f)) else this)
         .clip(shape).background(c.surface)
         // Glass catches the light along its top.
         .then(if (c.glass) Modifier.background(Brush.verticalGradient(0f to Color.White.copy(alpha = .1f), .5f to Color.Transparent)) else Modifier)
-        .then(if (!fused && c.edge.alpha > 0f) Modifier.border(1.dp, c.edge, shape) else Modifier)
-
-/** Which screen edges this item is fused to (see [meltToEdges]): [FUSED_LEFT], [FUSED_RIGHT], both or neither. */
-internal val LocalFusedSides = staticCompositionLocalOf { 0 }
-internal const val FUSED_LEFT = 1
-internal const val FUSED_RIGHT = 2
-
-/** A card's shape, its outer corners squared on the sides fused to the screen's edges. */
-internal fun fusedShape(radius: Dp, fused: Int, amount: Float = 1f): Shape = if (fused == 0 || amount <= 0f) RoundedCornerShape(radius)
-else {
-    // Part merged (a page turning, arranging starting), the squared corners are part rounded, in step with the join.
-    val sq = radius * (1f - amount.coerceIn(0f, 1f))
-    androidx.compose.foundation.shape.AbsoluteRoundedCornerShape(
-        topLeft = if (fused and FUSED_LEFT != 0) sq else radius, topRight = if (fused and FUSED_RIGHT != 0) sq else radius,
-        bottomRight = if (fused and FUSED_RIGHT != 0) sq else radius, bottomLeft = if (fused and FUSED_LEFT != 0) sq else radius,
-    )
-}
-
-/**
- * How merged into the screen's edge this item is right now, 0 to 1: 1 while its page rests, falling to 0 as the page
- * turns away or arranging starts. Read only in draw and layer blocks: it changes every frame of a swipe.
- */
-internal val LocalFuseAmount = staticCompositionLocalOf<() -> Float> { { 1f } }
-
-/** How merged an item on a page [d] pages from the one showing is: fully at rest, none from a fifth of a page away. */
-internal fun fuseAmount(d: Float): Float {
-    val t = (kotlin.math.abs(d) / .2f).coerceIn(0f, 1f)
-    return 1f - t * t * (3f - 2f * t)
-}
+        .then(if (c.edge.alpha > 0f) Modifier.border(1.dp, c.edge, shape) else Modifier)
 
 /**
  * The space a widget has, and the layout that suits it. A widget fills whatever it's given: these say which of its
@@ -286,10 +256,8 @@ internal fun WidgetFrame(
     val press = animateFloatAsState(if (pressed) 1f else 0f, motion.settle(), label = "press")
     BoxWithConstraints(modifier.fillMaxSize()) {
         val w = maxWidth; val h = maxHeight
-        val fused = LocalFusedSides.current
         val radius = widgetRadius(w, h, paint)
-        val shape = remember(w, h, paint.radius, fused) { fusedShape(radius, fused) }
-        val amount = LocalFuseAmount.current
+        val shape = remember(w, h, paint.radius) { RoundedCornerShape(radius) }
         val pad = if (colors.surface.alpha <= 0f) 2.dp else min(maxPadding, min(w, h) * padding)
         val scale = cell.textScale()
         val size = remember(w, h, pad, scale) { WidgetSize(w - pad * 2, h - pad * 2, scale) }
@@ -299,9 +267,7 @@ internal fun WidgetFrame(
                     val v = press.value
                     scaleX = 1f - v * depth; scaleY = 1f - v * depth
                 }
-                // Fused, the corners follow how merged it is, frame by frame, in the layer: nothing recomposes as pages turn.
-                .then(if (fused != 0 && colors.surface.alpha > 0f) Modifier.graphicsLayer { this.shape = fusedShape(radius, fused, amount()); clip = true }.background(colors.surface)
-                else Modifier.widgetSurface(colors, shape, false))
+                .widgetSurface(colors, shape)
                 .then(if (enabled && motion.press) Modifier.pointerInput(Unit) {
                     // Watches the touch without taking it, so the buttons inside still get their taps.
                     try {

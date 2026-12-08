@@ -79,12 +79,8 @@ data class Settings(
     val motion: MotionLevel = MotionLevel.Expressive,
     val animSpeed: Float = 1f,
     val animBounce: Float = .5f,
-    /** Liquid motion: the screen's edge swells as you swipe and the app pages' sheet rises on a gentle wave. Never inside widgets. */
-    val motionFluid: Boolean = true,
     /** Home blurs behind the app pages, folders and notification cards. Off by default: it's heavy on slower phones. */
     val blurBackdrop: Boolean = false,
-    /** Zpic's widgets and the shelf near the screen's edges melt into them. */
-    val edgeMelt: Boolean = true,
     /** Home follows the finger on a swipe left, right or down, and springs back. */
     val motionGestures: Boolean = true,
     /** While swiping on home, a small label says what letting go will do. */
@@ -231,7 +227,7 @@ data class Settings(
     @Personal val musicApp: String? = null,
     /** Brightness of the wallpaper Zpic last set, region by region, so text can pick a readable colour. */
     @Personal val wallLuma: com.zpic.launcher.system.WallLuma? = null,
-    /** Start by default, so a shelf across the page sits against its left edge, melted into it. */
+    /** Start by default, so a shelf across the page sits against its left edge. */
     val shelfAlign: HomeAlign = HomeAlign.Start,
     @Personal val iconOverrides: Map<String, IconOverride> = emptyMap(),
     @Personal val launchCounts: Map<String, Int> = emptyMap(),

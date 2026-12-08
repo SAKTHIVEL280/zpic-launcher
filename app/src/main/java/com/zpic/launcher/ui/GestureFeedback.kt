@@ -36,8 +36,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -52,9 +50,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -117,14 +113,10 @@ class SwipeFeedback {
     var armed by mutableStateOf(false)
         private set
     private var settling: Job? = null
-    /** Where the swipe started, px: the drop is pulled from the edge level with the finger. */
-    var origin = Offset.Zero
-        private set
 
     fun start(at: Offset = Offset.Zero) {
         settling?.cancel()
         travel.floatValue = 0f
-        origin = at
     }
 
     fun track(b: GestureBinding?, direction: Int, amount: Float, fire: Float, haptics: Haptics?) {
@@ -165,8 +157,6 @@ class SwipeFeedback {
  */
 @Composable
 fun GestureHint(swipe: SwipeFeedback, apps: List<AppEntry>, s: Settings) {
-    // The fluid hint stays composed: its water must be free to settle after the swipe ends. Still, it draws nothing.
-    if (LocalMotion.current.fluid) { EdgeWaveHint(swipe, apps, s); return }
     val b = swipe.binding ?: return
     val dir = swipe.dir
     if (dir == 0) return
@@ -282,110 +272,5 @@ fun GestureDemo(kind: GestureKind, action: Gesture, modifier: Modifier = Modifie
             }.clip(CircleShape).background(scheme.primaryContainer),
             Alignment.Center,
         ) { Icon(action.icon, null, Modifier.fillMaxSize(.56f), tint = scheme.onPrimaryContainer) }
-    }
-}
-
-/**
- * The fluid hint, kept small: the screen's edge rises a little, level with where the swipe started, around a small
- * circle carrying the action's icon, the circle and the edge reading as one surface, the way a card's edge flows
- * around a camera hole. It grows only slightly as the swipe goes on, fills with the theme's colour the moment letting
- * go would run it, and sinks back into the edge, rippling once, when let go. Simulated ([WaveSurface]), and asleep,
- * drawing nothing, while the edge is still.
- */
-@Composable
-private fun EdgeWaveHint(swipe: SwipeFeedback, apps: List<AppEntry>, s: Settings) {
-    val scheme = MaterialTheme.colorScheme
-    val motion = LocalMotion.current
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    // Fine enough that a narrow swell spans plenty of columns, with tension balanced against the pull: with few columns
-    // and strong tension the water flattened a narrow swell to a sliver.
-    val wave = rememberWaveSurface(n = 120, tension = .12f, spring = .16f, damping = .86f)
-    // The last swipe's side and action, kept while its swell settles after the swipe has ended.
-    val last = remember { arrayOf<Any?>(0, null) }
-    if (swipe.dir != 0) last[0] = swipe.dir
-    swipe.binding?.let { last[1] = it }
-    val dir = last[0] as Int
-    val b = last[1] as GestureBinding?
-    val armed = swipe.armed
-    val fill by animateColorAsState(if (armed) scheme.primary else scheme.secondaryContainer, motion.effects(), label = "fill")
-    val ink by animateColorAsState(if (armed) scheme.onPrimary else scheme.onSecondaryContainer, motion.effects(), label = "ink")
-    val icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(b?.action?.icon ?: Icons.Outlined.Block)
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val w = constraints.maxWidth.toFloat(); val hgt = constraints.maxHeight.toFloat()
-        val length = if (dir == 2) w else hgt
-        LaunchedEffect(wave, dir) {
-            androidx.compose.runtime.snapshotFlow { swipe.progress to swipe.armed }.collect { (p, on) ->
-                // A fingertip's height at most: subtle is the point.
-                val reach = with(density) { 20.dp.toPx() * FastOutSlowInEasing.transform(p.coerceAtMost(1f)) + (if (on) 6.dp.toPx() else 0f) }
-                val at = (if (dir == 2) swipe.origin.x else swipe.origin.y) / length.coerceAtLeast(1f)
-                // A narrow swell, about two fingers wide along the edge, whatever the screen's size.
-                val sigma = with(density) { 30.dp.toPx() } / length.coerceAtLeast(1f)
-                wave.aim { i -> val d = (i / (wave.n - 1f) - at) / sigma; if (p <= .001f) 0f else reach * kotlin.math.exp(-d * d) }
-            }
-        }
-        val path = remember { Path() }
-        Canvas(Modifier.fillMaxSize()) {
-            wave.frame.intValue
-            if (dir == 0 || wave.h.max() < .5f) return@Canvas
-            path.reset()
-            val toPoint: (Float, Float) -> Offset = when (dir) {
-                1 -> { a, out -> Offset(out, a) }
-                -1 -> { a, out -> Offset(size.width - out, a) }
-                else -> { a, out -> Offset(a, out) }
-            }
-            val start = toPoint(0f, 0f); path.moveTo(start.x, start.y)
-            wave.outline(path, length, toPoint)
-            val end = toPoint(length, 0f); path.lineTo(end.x, end.y); path.close()
-            drawPath(path, fill)
-            // The circle sits in the crest, standing a little proud of it, in the same colour: one shape with the edge.
-            var peak = 0
-            for (i in 1 until wave.n) if (wave.h[i] > wave.h[peak]) peak = i
-            val top = wave.h[peak]
-            // A fixed, small circle, growing in only over the first part of the swell.
-            val grow = (top / 12.dp.toPx()).coerceIn(0f, 1f)
-            val r = 13.dp.toPx() * (.4f + .6f * grow)
-            if (top > 2.dp.toPx() && b != null) {
-                val c = toPoint(peak * length / (wave.n - 1), top - r * .6f)
-                drawCircle(fill, r, c)
-                val k = r * 1.15f
-                translate(c.x - k / 2, c.y - k / 2) {
-                    with(icon) { draw(Size(k, k), alpha = grow, colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(ink)) }
-                }
-            }
-        }
-    }
-}
-
-/** A tap's ripple, as on water: where it landed and how far it has spread. */
-@Stable
-class TapRipple {
-    var at by mutableStateOf(Offset.Zero)
-        private set
-    val spread = androidx.compose.animation.core.Animatable(1f)
-    private var job: Job? = null
-    fun play(scope: CoroutineScope, where: Offset) {
-        at = where
-        job?.cancel()
-        job = scope.launch { spread.snapTo(0f); spread.animateTo(1f, tween(720, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) }
-    }
-}
-
-/**
- * Two rings spreading from a double-tap, the second a beat behind the first, with a drop at the centre that sinks
- * away: what the tap did is felt where the finger was.
- */
-@Composable
-fun TapRippleLayer(ripple: TapRipple, color: Color) {
-    Canvas(Modifier.fillMaxSize()) {
-        val t = ripple.spread.value
-        if (t >= 1f) return@Canvas
-        val max = 90.dp.toPx()
-        for (ring in 0..1) {
-            val p = ((t - ring * .18f) / (1f - ring * .18f)).coerceIn(0f, 1f)
-            if (p <= 0f) continue
-            drawCircle(color.copy(alpha = (1f - p) * .55f), max * FastOutSlowInEasing.transform(p) * (1f - ring * .25f), ripple.at, style = Stroke((1f - p) * 3.dp.toPx() + .5f))
-        }
-        val drop = (1f - t / .4f).coerceIn(0f, 1f)
-        if (drop > 0f) drawCircle(color.copy(alpha = drop * .5f), 10.dp.toPx() * (1f - drop * .3f), ripple.at)
     }
 }
