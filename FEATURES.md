@@ -27,7 +27,7 @@ option** at the bottom of Customize.
 |---|---|---|
 | Clock style and design | Clock → Style | 15 styles and their designs, picked from live preview cards: Stacked, Inline, Slim, Bold, Dot matrix, Two-tone, Condensed, Cards, Analog, In words, Small, Segment, Rings, Editorial, Column |
 | Animation | Clock → Animation | Digits roll, flip, fade, rebuild pixel by pixel or stay still; entrance and its speed; seconds; pulsing separator |
-| Size | Clock → Look | Fills its frame (pull one edge: only taller or only wider) or Keeps its shape |
+| Size | Clock → Look, or Stretch on the clock's toolbar | Keeps its shape (the default: the time grows evenly) or Stretches taller (the digits grow taller in a tall frame, like a lock-screen clock). Only the time adapts; the date stays its size |
 | Weight, alignment, colour | Clock → Look | *(typeface and date colour under More options)* |
 | Time and date | Clock → Time and date | Hour format, leading zero, AM/PM, date and its format and place, next alarm, next event, battery |
 
@@ -46,6 +46,9 @@ Each widget's own Style (from its toolbar) sets its design, look (or Automatic),
 text size, corners and colours.
 
 ## Widgets
+
+The widget picker has two pages: Zpic's own widgets as live previews, and Android's, grouped by app, with one search
+over both. Music players show previous and next whenever there's room.
 
 Glance, Search (voice, Google Lens), Music (record, album art, bar, minimal), Calendar, Date, Agenda, Timer,
 Stopwatch, Note and Checklist, Voice notes, World clock, Countdown, Quick actions, Photo, Storage and memory,
@@ -66,7 +69,7 @@ any size down to half an app space.
 
 - **Icons:** style, glyph colour, shape, match widgets, tint detailed icons, own colours, icon packs.
 - **Wallpaper:** 60 designs with colour and detail, your photos, home and lock, keep the lock screen matched, dim.
-- **Gestures:** swipe up, down, left, right and double-tap, each with a demo; hints, follow the finger, distance.
+- **Gestures:** swipe up, down, left, right and double-tap, plus pinch in, pinch out and two-finger swipes up and down, each with a demo; hints, follow the finger, distance. With several home pages, a swipe right on the first page or left on the last runs its gesture.
 - **Notifications:** the shelf (tap, order, layout, alignment, apps left out) and dots.
 - **Focus:** a pause before distracting apps, daily open limits, focus modes with schedules, hidden apps.
 

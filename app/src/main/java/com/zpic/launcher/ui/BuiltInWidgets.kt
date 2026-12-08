@@ -517,8 +517,8 @@ private fun Titles(ui: MusicUi, title: Color, sub: Color, ws: WidgetSize, modifi
 }
 
 /**
- * Where the track is, as Material 3 Expressive's wavy line: it waves while the music plays and lies flat when it
- * pauses, as Android's own media controls do. Drawn every frame only while it waves.
+ * Where the track is, as Material 3 Expressive's wavy line: wavy while the music plays and flat when it pauses. The
+ * wave is a still shape: it never travels, since nothing in Zpic moves like water.
  */
 @Composable
 private fun Track(ui: MusicUi, colors: WidgetColors, modifier: Modifier = Modifier, color: Color = colors.accent, track: Color = colors.track) {
@@ -531,12 +531,9 @@ private fun Track(ui: MusicUi, colors: WidgetColors, modifier: Modifier = Modifi
     androidx.compose.material3.LinearWavyProgressIndicator(
         progress = { tick.value; source() }, modifier = modifier.fillMaxWidth().height(14.dp), color = color, trackColor = track,
         stroke = with(density) { Stroke(3.dp.toPx(), cap = StrokeCap.Round) }, trackStroke = with(density) { Stroke(3.dp.toPx(), cap = StrokeCap.Round) },
-        amplitude = { amplitude }, waveSpeed = if (waving) WavyProgressIndicatorDefaultsSpeed else 0.dp,
+        amplitude = { amplitude }, waveSpeed = 0.dp,
     )
 }
-
-/** How fast the music track's wave travels while it plays. */
-private val WavyProgressIndicatorDefaultsSpeed = 24.dp
 
 /** Four bars that rise and fall while music plays: drawn, so they cost a redraw and nothing else. Still when motion is off. */
 @Composable
@@ -846,7 +843,7 @@ private fun Ring(swept: () -> Float, color: Color, track: Color, wave: State<Flo
     }
 }
 
-/** Material 3 Expressive's wavy progress ring, sized to [side]: wavy and moving while [active], smooth when not. */
+/** Material 3 Expressive's wavy progress ring, sized to [side]: wavy while [active], smooth when not. The wave never travels. */
 @Composable
 internal fun WavyRing(progress: () -> Float, color: Color, track: Color, active: Boolean, side: Dp, still: Boolean = false) {
     val density = LocalDensity.current
@@ -855,8 +852,8 @@ internal fun WavyRing(progress: () -> Float, color: Color, track: Color, active:
     androidx.compose.material3.CircularWavyProgressIndicator(
         progress = progress, modifier = Modifier.size(side).padding(side * .02f), color = color, trackColor = track,
         stroke = stroke, trackStroke = stroke, gapSize = side * .04f, amplitude = { amplitude },
-        // The wave travels only while it waves: a flat ring left travelling kept home drawing frames for nothing.
-        wavelength = (side * .22f).coerceIn(8.dp, 40.dp), waveSpeed = if (still || !active || !LocalWidgetAmbient.current) 0.dp else (side * .22f).coerceIn(8.dp, 40.dp),
+        // A still wave: a travelling one is water-like motion, which Zpic has none of, and it kept home drawing frames.
+        wavelength = (side * .22f).coerceIn(8.dp, 40.dp), waveSpeed = 0.dp,
     )
 }
 
