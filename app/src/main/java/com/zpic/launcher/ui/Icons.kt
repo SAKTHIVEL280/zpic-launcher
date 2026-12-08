@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
@@ -66,6 +67,53 @@ private val morphs = HashMap<IconShape, Morph>()
 
 /** Every icon shape can flow into a circle, which is what a press does. */
 private fun morphFor(shape: IconShape) = morphs.getOrPut(shape) { Morph(polygon(shape), polygon(IconShape.Circle)) }
+
+/** The icon shape's outline as a path filling a [side] by [side] square at ([x], [y]). */
+internal fun iconShapePath(shape: IconShape, x: Float, y: Float, side: Float): androidx.compose.ui.graphics.Path {
+    val p = polygon(shape).toPath()
+    p.transform(Matrix().apply { setScale(side, side); postTranslate(x, y) })
+    return p.asComposePath()
+}
+
+/** Shapes with straight sides, which stretch into a strip by joining two ends; the rest are blobs. */
+internal val IconShape.stretches get() = this == IconShape.Circle || this == IconShape.Squircle || this == IconShape.Square
+
+/**
+ * The notification shelf's outline, in the icon shape. A shape with straight sides (circle, squircle, square) makes
+ * a strip with that shape's ends, so a squircle icon gets a squircle-ended shelf. A blob (cookie, clover, sunny,
+ * arch) puts one bump of its shape around each of the [count] apps, the first and last a half-thickness in from the
+ * ends where the shelf lays its icons, joined by a bar as thick as an icon.
+ */
+class ShelfShape(private val shape: IconShape, private val count: Int, private val horizontal: Boolean) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val long = if (horizontal) size.width else size.height
+        val t = if (horizontal) size.height else size.width
+        if (long <= 0f || t <= 0f) return Outline.Rectangle(androidx.compose.ui.geometry.Rect(Offset.Zero, size))
+        val side = minOf(t, long)
+        val n = if (shape.stretches) 2 else count.coerceAtLeast(2)
+        // Centres along the strip: from half a thickness in at one end to half a thickness in at the other.
+        val first = side / 2f; val last = long - side / 2f
+        val centres = if (last - first < 1f) listOf(long / 2f) else List(n) { i -> first + (last - first) * i / (n - 1) }
+        var out = androidx.compose.ui.graphics.Path()
+        fun add(p: androidx.compose.ui.graphics.Path) { out = androidx.compose.ui.graphics.Path().apply { op(out, p, androidx.compose.ui.graphics.PathOperation.Union) } }
+        centres.forEach { c ->
+            val a = c - side / 2f; val b = (t - side) / 2f
+            add(if (horizontal) iconShapePath(shape, a, b, side) else iconShapePath(shape, b, a, side))
+        }
+        if (centres.size > 1) {
+            // The bar between the first and last bump: the full thickness for straight-sided shapes, so the ends and
+            // the sides meet flush; an icon's thickness for blobs, so their bumps show.
+            val bar = if (shape.stretches) t else t * .64f
+            val r = if (horizontal) androidx.compose.ui.geometry.Rect(centres.first(), (t - bar) / 2f, centres.last(), (t + bar) / 2f)
+            else androidx.compose.ui.geometry.Rect((t - bar) / 2f, centres.first(), (t + bar) / 2f, centres.last())
+            add(androidx.compose.ui.graphics.Path().apply { addRect(r) })
+        }
+        return Outline.Generic(out)
+    }
+
+    override fun equals(other: Any?) = other is ShelfShape && other.shape == shape && other.count == count && other.horizontal == horizontal
+    override fun hashCode() = (shape.ordinal * 31 + count) * 2 + if (horizontal) 1 else 0
+}
 
 class MorphShape(private val morph: Morph, private val progress: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {

@@ -457,7 +457,7 @@ private fun NotificationShelf(waiting: List<Pair<AppEntry, WaitingApp>>, s: Sett
     if (waiting.isEmpty() && !editing) return
     val ordered = if (s.shelfNewestFirst) waiting else waiting.reversed()
     // Inside a filled cell the cell is the pill; on its own the shelf draws its own.
-    val pill = if (filled) Modifier.padding(8.dp) else Modifier.clip(RoundedCornerShape(28.dp)).background(fill?.let { Color(it) } ?: scheme.surfaceContainerHigh.copy(alpha = .86f)).padding(8.dp)
+    val pill = if (filled) Modifier.padding(8.dp) else Modifier.clip(ShelfShape(s.iconShape, ordered.size.coerceAtMost(if (horizontal) 6 else 5), horizontal)).background(fill?.let { Color(it) } ?: scheme.surfaceContainerHigh.copy(alpha = .86f)).padding(8.dp)
     val content: @Composable () -> Unit = {
         if (waiting.isEmpty()) Text("Shelf", color = scheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(6.dp))
         ordered.take(if (horizontal) 6 else 5).forEach { (app, w) ->
@@ -602,7 +602,8 @@ private fun CellContent(
                 Box(Modifier.fillMaxSize()) {
                     Box(
                         Modifier.absoluteOffset { IntOffset(x.roundToInt(), y.roundToInt()) }.size(with(density) { w.toDp() }, with(density) { h.toDp() })
-                            .clip(RoundedCornerShape(with(density) { (minOf(w, h) / 2f).toDp() })).background(cell.bg?.let { Color(it) } ?: tonalSurface(MaterialTheme.colorScheme)),
+                            .clip(ShelfShape(s.iconShape, (if (editing && waiting.isEmpty()) 0 else waiting.size).coerceAtMost(if (horizontal) 6 else 5), horizontal))
+                            .background(cell.bg?.let { Color(it) } ?: tonalSurface(MaterialTheme.colorScheme)),
                     ) {
                         FitBox(Modifier.fillMaxSize(), maxScale = 1.6f, alignX = .5f, alignY = .5f) { NotificationShelf(waiting, s, colors, horizontal, onLaunch, cell.bg, filled = true) }
                     }
