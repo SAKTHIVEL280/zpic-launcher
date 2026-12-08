@@ -1316,7 +1316,7 @@ private fun AppsPage(s: Settings, up: Up) {
 private fun IconsPage(s: Settings, up: Up) {
     val app = LocalContext.current.applicationContext as ZpicApp
     val apps by app.apps.apps.collectAsState()
-    val colors = rememberIconColors(MaterialTheme.colorScheme.onSurface, s.glyphInk, bg = s.iconBgColor, fg = s.iconFgColor)
+    val colors = rememberIconColors(MaterialTheme.colorScheme.onSurface, s)
     Group {
         RowSurface {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -1337,6 +1337,7 @@ private fun IconsPage(s: Settings, up: Up) {
         }, hint = null, onPick = { v -> up { it.copy(iconStyle = v) } })
         if (s.iconStyle == IconStyle.Ghost) Choice("Glyph colour", GlyphInk.entries, s.glyphInk, { if (it == GlyphInk.Theme) "Match theme" else "White" }, onPick = { v -> up { it.copy(glyphInk = v) } })
         Choice("Shape", IconShape.entries, s.iconShape, onPick = { v -> up { it.copy(iconShape = v) } })
+        if (s.iconStyle != IconStyle.System && s.iconStyle != IconStyle.Ghost) Toggle("Match widgets", "Icon backgrounds take your widgets' card colour, and symbols their accent. Your own icon colours win", s.iconMatchWidgets) { v -> up { it.copy(iconMatchWidgets = v) } }
         // Only themed styles recolour icons, so only they have pictures to tint.
         if (s.iconStyle != IconStyle.System && s.iconStyle != IconStyle.Monogram) Toggle(
             "Tint detailed icons",

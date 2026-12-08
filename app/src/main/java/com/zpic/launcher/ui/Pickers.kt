@@ -125,7 +125,7 @@ private fun PickIcon(item: PickItem, s: Settings?) {
     val context = LocalContext.current
     when {
         item.app != null && s != null -> {
-            val colors = rememberIconColors(MaterialTheme.colorScheme.onSurface, s.glyphInk, bg = s.iconBgColor, fg = s.iconFgColor)
+            val colors = rememberIconColors(MaterialTheme.colorScheme.onSurface, s)
             AppIcon(item.app, s, 40, colors)
         }
         item.packageIcon != null -> {

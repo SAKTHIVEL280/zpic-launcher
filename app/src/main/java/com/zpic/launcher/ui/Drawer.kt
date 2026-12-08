@@ -152,7 +152,7 @@ fun AppDrawer(
 ) = DrawerColours(settings) {
     val colors = MaterialTheme.colorScheme
     // Glyph icons here sit on the drawer surface, not the wallpaper, so they take its ink.
-    val iconColors = rememberIconColors(colors.onSurface, settings.glyphInk, bg = settings.iconBgColor, fg = settings.iconFgColor)
+    val iconColors = rememberIconColors(colors.onSurface, settings)
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var touched by remember { mutableStateOf<Char?>(null) }

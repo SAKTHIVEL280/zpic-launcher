@@ -85,7 +85,7 @@ import com.zpic.launcher.data.rank
 @Composable
 internal fun AppChecklist(apps: List<AppEntry>, s: Settings, picked: MutableList<String>, modifier: Modifier = Modifier) {
     var query by remember { mutableStateOf("") }
-    val colors = rememberIconColors(MaterialTheme.colorScheme.onSurface, s.glyphInk, bg = s.iconBgColor, fg = s.iconFgColor)
+    val colors = rememberIconColors(MaterialTheme.colorScheme.onSurface, s)
     val visibility = remember(s.modes, s.manualMode, s.hidden) { AppVisibility.now(s) }
     val shown = remember(apps, query, visibility) {
         val all = apps.shownOn(visibility, Surface.Pickers) { it.key }

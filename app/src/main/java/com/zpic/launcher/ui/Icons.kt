@@ -106,6 +106,20 @@ fun rememberIconColors(ink: Color, glyph: GlyphInk = GlyphInk.Theme, onWallpaper
     }
 }
 
+/**
+ * The icon colours for these settings: your own icon colours when set, else, with Icons match widgets on, the
+ * card colour and accent of the look widgets take, so icons and widgets read as one set; else the theme's.
+ */
+@Composable
+fun rememberIconColors(ink: Color, s: com.zpic.launcher.data.Settings, onWallpaper: Boolean = false): IconColors {
+    val scheme = MaterialTheme.colorScheme
+    val base = s.baseWidgetLook()
+    val match = if (!s.iconMatchWidgets || (s.iconBgColor != null && s.iconFgColor != null)) null else remember(scheme, base, ink) {
+        widgetColors(com.zpic.launcher.data.HomeCell("icon", com.zpic.launcher.data.HomeKind.Note, col = 0, row = 0), ink, scheme, base = base).takeIf { it.surface.alpha > .05f }
+    }
+    return rememberIconColors(ink, s.glyphInk, onWallpaper, bg = s.iconBgColor ?: match?.surface?.toArgb(), fg = s.iconFgColor ?: match?.accent?.toArgb())
+}
+
 /** A colour moved part of the way to white, or to black for light ones: the second tone of a two-tone icon. */
 private fun lerpArgb(argb: Int, t: Float): Int = Color(argb).let { lerp(it, if (it.luminance() > .5f) Color.Black else Color.White, t).toArgb() }
 

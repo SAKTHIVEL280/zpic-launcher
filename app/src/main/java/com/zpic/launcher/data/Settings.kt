@@ -204,6 +204,8 @@ data class Settings(
     val suggestions: Boolean = true,
 
     val iconStyle: IconStyle = IconStyle.Tonal,
+    /** Icon backgrounds and symbols take the widgets' card colour and accent. */
+    val iconMatchWidgets: Boolean = false,
     val iconShape: IconShape = IconShape.Squircle,
     val glyphInk: GlyphInk = GlyphInk.Theme,
     /** Icon backgrounds and symbols for the tonal, surface and glyph styles; null uses the theme's. */
