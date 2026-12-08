@@ -1159,6 +1159,8 @@ private fun ClockGallery(options: List<Pair<String, Settings>>, selected: Int, c
                             else CompositionLocalProvider(com.zpic.launcher.ui.LocalHomeEditing provides true) {
                                 FitBox(Modifier.fillMaxSize(), maxScale = 1f, alignX = .5f) { ClockFace(face, face.homeTextColor?.let { Color(it) } ?: if (light) Color.Black else Color.White, 0, Alignment.CenterHorizontally) }
                             }
+                            // Over the clock: its own tap handling (off here, but still there) caught taps meant for the card.
+                            Box(Modifier.matchParentSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { haptics?.tick(); onPick(i) })
                         }
                         Text(name, style = MaterialTheme.typography.labelLarge, color = if (on) scheme.primary else scheme.onSurface, maxLines = 1)
                     }
@@ -1207,7 +1209,7 @@ private fun ClockPage(s: Settings, up: Up) {
         }
     }
     Group("Animation") {
-        Choice("Digits change by", ClockMotion.entries, s.clockMotion, { it.title }, hint = "Pixels suits the Nothing styles", onPick = { v -> up { it.copy(clockMotion = v) } })
+        Choice("Digits change by", ClockMotion.entries, s.clockMotion, { it.title }, hint = "Pixels suits the Dot matrix designs", onPick = { v -> up { it.copy(clockMotion = v) } })
         Toggle("Entrance", "The clock assembles itself each time you come home", s.clockIntro) { v -> up { it.copy(clockIntro = v) }; if (v) replay++ }
         if (s.clockIntro) Range("Entrance speed", s.clockIntroSpeed, .5f..2f, format = { "${(it * 100).roundToInt()}%" }) { v -> up { it.copy(clockIntroSpeed = v) }; replay++ }
         Toggle("Seconds", if (s.clock == ClockStyle.Analog) "A sweeping second hand" else "Small seconds beside the minutes", s.clockSeconds) { v -> up { it.copy(clockSeconds = v) } }
@@ -1233,7 +1235,7 @@ private fun ClockPage(s: Settings, up: Up) {
             if (c != null) up { it.copy(clockTint = ClockTint.Custom, clockColor = c) }
         }
         More(listOf("Typeface", "Date and info lines")) {
-        Choice("Typeface", listOf<FontChoice?>(null) + FontChoice.entries, s.clockFont, { it?.title ?: "Same as the app" }, hint = "The Nothing pixel faces keep their own", onPick = { v -> up { it.copy(clockFont = v) } })
+        Choice("Typeface", listOf<FontChoice?>(null) + FontChoice.entries, s.clockFont, { it?.title ?: "Same as the app" }, hint = "The Dot matrix faces keep their own", onPick = { v -> up { it.copy(clockFont = v) } })
         ColorRow("Date and info lines", s.dateColor, autoText = "Same as the text on the wallpaper") { c -> up { it.copy(dateColor = c) } }
         }
     }

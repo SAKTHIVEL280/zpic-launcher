@@ -105,7 +105,7 @@ val clockDesigns: Map<ClockStyle, List<String>> = mapOf(
     ClockStyle.Inline to listOf("Colon", "Dot", "Compact"),
     ClockStyle.OneUi to listOf("Slim", "Light", "Two lines"),
     ClockStyle.Ios to listOf("Bold", "Outline", "Soft"),
-    ClockStyle.Dots to listOf("Pixel blocks", "Dot matrix", "Hollow dots"),
+    ClockStyle.Dots to listOf("Round dots", "Stacked dots", "Blocks", "Rings"),
     ClockStyle.Accent to listOf("Hour", "Minute", "Duo"),
     ClockStyle.Hyper to listOf("Condensed", "Stacked", "Outline"),
     ClockStyle.Cards to listOf("Rounded", "Pill", "Flip cards"),
@@ -133,8 +133,15 @@ val ClockStyle.title: String get() = when (this) {
 /** The design chosen for [style], or its default. */
 fun Settings.clockDesign(style: ClockStyle = clock): String {
     val designs = clockDesigns[style].orEmpty()
-    return clockVariants[style.name]?.takeIf { it in designs } ?: designs.firstOrNull().orEmpty()
+    val saved = clockVariants[style.name]?.let { renamedDesigns[it] ?: it }
+    return saved?.takeIf { it in designs } ?: designs.firstOrNull().orEmpty()
 }
+
+/** Designs saved under the names they had before, by the names they have now. */
+private val renamedDesigns = mapOf("Pixel blocks" to "Blocks", "Dot matrix" to "Round dots", "Hollow dots" to "Rings")
+
+/** The dot-matrix face's one accent: a signal red dot, the only colour on an otherwise single-colour face. */
+private val SignalRed = Color(0xFFE5322D)
 
 // ---------------------------------------------------------------- Time
 
@@ -185,9 +192,9 @@ fun HomeAlign.horizontal(): Alignment.Horizontal = when (this) {
 
 // ---------------------------------------------------------------- Pixel faces
 
-/** The dot-matrix face's digits: a 5 × 7 grid, the zero slashed. */
+/** The dot-matrix face's digits on the classic 5 × 7 grid of matrix displays, rounded and open. */
 private val dotDigits = mapOf(
-    '0' to "01110 10001 10011 10101 11001 10001 01110", '1' to "00100 01100 00100 00100 00100 00100 01110",
+    '0' to "01110 10001 10001 10001 10001 10001 01110", '1' to "00100 01100 00100 00100 00100 00100 01110",
     '2' to "01110 10001 00001 00110 01000 10000 11111", '3' to "11111 00010 00100 00010 00001 10001 01110",
     '4' to "00010 00110 01010 10010 11111 00010 00010", '5' to "11111 10000 11110 00001 00001 10001 01110",
     '6' to "00110 01000 10000 11110 10001 10001 01110", '7' to "11111 00001 00010 00100 01000 01000 01000",
@@ -195,7 +202,7 @@ private val dotDigits = mapOf(
 )
 
 /**
- * The pixel-block face's digits, after Nothing's lock screen clock: solid strokes one block wide on a 5 × 7 grid,
+ * The pixel-block face's digits: solid strokes one block wide on a 5 × 7 grid,
  * the outer corners cut, the one with a flag and no foot, the nine with a hook.
  */
 private val blockDigits = mapOf(
@@ -278,7 +285,7 @@ private fun PixelDigit(ch: Char, cell: Dp, ink: Color, look: PixelLook, weight: 
                 val cx = (x + .5f) * step
                 val cy = mid + ((y + .5f + dy) * step - mid) * sy
                 when (look) {
-                    PixelLook.Dots -> drawCircle(c, step * minOf(.42f * weight, .47f) * scale, Offset(cx, cy))
+                    PixelLook.Dots -> drawCircle(c, step * minOf(.44f * weight, .48f) * scale, Offset(cx, cy))
                     PixelLook.Rings -> drawCircle(c, step * .36f * scale, Offset(cx, cy), style = Stroke(step * .13f * weight))
                     // Lighter weights draw each block smaller, standing apart; regular and up join them into strokes.
                     PixelLook.Blocks -> if (scale >= .999f && sy >= .999f && weight >= .99f) {
@@ -298,10 +305,12 @@ private fun PixelDigit(ch: Char, cell: Dp, ink: Color, look: PixelLook, weight: 
             }
             if (!solid.isEmpty) drawPath(solid, c)
         }
-        // Unlit dots stay faintly visible on dot faces, as on a real matrix display.
+        // Unlit dots stay faintly visible on dot faces, as on a real matrix display: full size and dim on the round
+        // dots, so every digit sits on one even grid; small on the rings.
         if (look != PixelLook.Blocks) for (y in 0 until 7) for (x in 0 until 5) {
             val enter = entered(ip, index, x, y)
-            drawCircle(ink.copy(alpha = ink.alpha * .1f * enter), step * .16f, Offset((x + .5f) * step, (y + .5f) * step))
+            val r = if (look == PixelLook.Dots) step * minOf(.44f * weight, .48f) else step * .16f
+            drawCircle(ink.copy(alpha = ink.alpha * (if (look == PixelLook.Dots) .07f else .1f) * enter), r, Offset((x + .5f) * step, (y + .5f) * step))
         }
         if (!moving) { glyph(to, 0f, 1f, 1f) { _, _ -> 1f }; return@Canvas }
         when (effective) {
@@ -328,14 +337,18 @@ private fun PixelDigit(ch: Char, cell: Dp, ink: Color, look: PixelLook, weight: 
     }
 }
 
-/** The separator for the pixel faces: two cells in the middle rows, pulsing with the seconds if asked. */
+/**
+ * The separator for the pixel faces: two cells in the middle rows, pulsing with the seconds if asked; or, given an
+ * [accent], one dot of it in the middle row, the face's only colour.
+ */
 @Composable
-private fun PixelColon(cell: Dp, ink: Color, look: PixelLook, blink: () -> Float, weight: Float = 1f) {
+private fun PixelColon(cell: Dp, ink: Color, look: PixelLook, blink: () -> Float, weight: Float = 1f, accent: Color? = null) {
     val intro = LocalClockIntro.current
     Canvas(Modifier.size(cell * 2, cell * 7)) {
         val step = cell.toPx()
         val a = blink() * ease(intro() * 1.6f - .3f)
         if (a <= .01f) return@Canvas
+        if (accent != null) { drawCircle(accent.copy(alpha = accent.alpha * a), step * minOf(.5f * weight, .56f), Offset(step, 3.5f * step)); return@Canvas }
         val c = ink.copy(alpha = ink.alpha * a)
         for (row in listOf(2, 4)) {
             val cx = step; val cy = (row + .5f) * step
@@ -349,11 +362,32 @@ private fun PixelColon(cell: Dp, ink: Color, look: PixelLook, blink: () -> Float
 }
 
 @Composable
-private fun PixelTime(hour: String, minute: String, seconds: String?, ink: Color, look: PixelLook, weight: Float, motion: ClockMotion, blink: () -> Float) {
-    val cell = 9.dp
+private fun PixelTime(
+    hour: String, minute: String, seconds: String?, ink: Color, look: PixelLook, weight: Float, motion: ClockMotion, blink: () -> Float,
+    stacked: Boolean = false, accent: Color? = null,
+) {
+    // Seven rows of 14 dp: as tall as the other styles' digits, so it starts the same size before it scales to its frame.
+    val cell = 14.dp
+    if (stacked) {
+        // Hours over minutes, a row of empty grid between them; the accent dot rides beside the hours.
+        Column(verticalArrangement = Arrangement.spacedBy(cell)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                hour.forEachIndexed { i, ch -> key(i) { PixelDigit(ch, cell, ink, look, weight, motion, i); if (i < hour.lastIndex) Spacer(Modifier.width(cell)) } }
+                if (accent != null) { Spacer(Modifier.width(cell * .5f)); PixelColon(cell, ink, look, blink, weight, accent) }
+            }
+            Row(verticalAlignment = Alignment.Bottom) {
+                minute.forEachIndexed { i, ch -> key(10 + i) { PixelDigit(ch, cell, ink, look, weight, motion, hour.length + i); if (i < minute.lastIndex) Spacer(Modifier.width(cell)) } }
+                if (seconds != null) {
+                    Spacer(Modifier.width(cell * 1.2f))
+                    seconds.forEachIndexed { i, ch -> key(20 + i) { PixelDigit(ch, cell * .55f, ink.copy(alpha = ink.alpha * .8f), look, weight, motion, 6 + i, quick = true); if (i == 0) Spacer(Modifier.width(cell * .55f)) } }
+                }
+            }
+        }
+        return
+    }
     Row(verticalAlignment = Alignment.Bottom) {
         hour.forEachIndexed { i, ch -> key(i) { PixelDigit(ch, cell, ink, look, weight, motion, i); Spacer(Modifier.width(cell)) } }
-        PixelColon(cell, ink, look, blink, weight)
+        PixelColon(cell, ink, look, blink, weight, accent)
         Spacer(Modifier.width(cell))
         minute.forEachIndexed { i, ch -> key(10 + i) { PixelDigit(ch, cell, ink, look, weight, motion, hour.length + i + 1); if (i < minute.lastIndex) Spacer(Modifier.width(cell)) } }
         if (seconds != null) {
@@ -699,8 +733,10 @@ fun ClockFace(s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Ho
                         Row(verticalAlignment = Alignment.Bottom) { Ticker(hour, b, motion); colon(b, ":"); Ticker(minute, b, motion, offset = 3); secondsTag(b) }
                     }
                     ClockStyle.Dots -> beside {
-                        val look = when (design) { "Dot matrix" -> PixelLook.Dots; "Hollow dots" -> PixelLook.Rings; else -> PixelLook.Blocks }
-                        PixelTime(hour, minute, second, face, look, s.clockWeight.stroke(), motion, blink)
+                        val look = when (design) { "Blocks" -> PixelLook.Blocks; "Rings" -> PixelLook.Rings; else -> PixelLook.Dots }
+                        // The round-dot faces have one colour beside the face's own: a signal red dot (or your own colour).
+                        val dot = if (look == PixelLook.Dots) (if (custom) secondTone else SignalRed) else null
+                        PixelTime(hour, minute, second, face, look, s.clockWeight.stroke(), motion, blink, stacked = design == "Stacked dots", accent = dot)
                     }
                     ClockStyle.Accent -> beside {
                         val strong = big(88, FontWeight.Medium); val light = big(88, FontWeight.Light)
