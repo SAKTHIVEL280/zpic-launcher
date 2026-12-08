@@ -1507,7 +1507,7 @@ private fun GesturesPage(s: Settings, up: Up) {
         GestureRow("Double-tap", GestureKind.DoubleTap, s.doubleTap, s) { v -> up { it.copy(doubleTap = v) } }
     }
     Group("Feel") {
-        Toggle("Show what a swipe will do", "While you swipe, a drop (or a label) says what letting go does", s.gestureHints) { v -> up { it.copy(gestureHints = v) } }
+        Toggle("Show what a swipe will do", "While you swipe, a small label says what letting go does", s.gestureHints) { v -> up { it.copy(gestureHints = v) } }
         Toggle("Home follows your finger", "Home gives a little as you swipe, then springs back", s.motionGestures) { v -> up { it.copy(motionGestures = v) } }
         Range("Swipe distance", s.gestureReach, .5f..2f, format = { when { it < .8f -> "Short"; it > 1.3f -> "Long"; else -> "Normal" } }) { v -> up { it.copy(gestureReach = v) } }
     }
