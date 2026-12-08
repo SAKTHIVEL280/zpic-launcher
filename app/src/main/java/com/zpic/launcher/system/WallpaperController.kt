@@ -70,8 +70,32 @@ class WallpaperController(
         apply(centerCrop(bitmap, w, h), target)
     }
 
-    suspend fun applyArt(design: ArtDesign, spec: ArtSpec, target: WallpaperTarget) = withContext(Dispatchers.Default) {
-        apply(WallpaperArt.render(design, spec, portraitW, portraitH), target)
+    /**
+     * Sets a scene still. Set on both screens, each gets its own moment: the lock screen the scene before it opens,
+     * home the scene after, so the two belong together. [samePicture] puts home's moment on both instead.
+     */
+    suspend fun applyScene(scene: Scene, tones: Tones, target: WallpaperTarget, samePicture: Boolean = false) = withContext(Dispatchers.Default) {
+        val home = if (target != WallpaperTarget.Lock) Scenes.render(scene, tones, 1f, portraitW, portraitH) else null
+        val lock = if (target != WallpaperTarget.Home) (if (samePicture && home != null) home else Scenes.render(scene, tones, 0f, portraitW, portraitH)) else null
+        if (home != null) apply(home, WallpaperTarget.Home)
+        if (lock != null) apply(lock, WallpaperTarget.Lock)
+    }
+
+    /** Whether Zpic's moving wallpaper is the one on the home screen now. */
+    val movingIsSet: Boolean get() = runCatching { manager.wallpaperInfo?.let { it.packageName == context.packageName && it.serviceName == MotionWallpaper::class.java.name } }.getOrNull() == true
+
+    /** Opens the system's preview of Zpic's moving wallpaper, where it's set (and, on newer phones, for which screens). */
+    fun movingIntent(): Intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
+        .putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, android.content.ComponentName(context, MotionWallpaper::class.java))
+
+    /** For phones without that preview: the system's list of moving wallpapers, Zpic's among them. */
+    fun movingListIntent(): Intent = Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER)
+
+    /** What the moving wallpaper reports about its home moment: how bright each part is, and its accent for the theme. */
+    fun publish(home: Bitmap) {
+        val id = runCatching { manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM) }.getOrDefault(-1)
+        runCatching { onMeasured(measureWallpaper(home).copy(id = id)) }
+        runCatching { onApplied(accentOf(android.app.WallpaperColors.fromBitmap(home))) }
     }
 
     /** Drops the separate lock wallpaper, after which the system shows the home wallpaper on the lock screen too. */
@@ -103,8 +127,9 @@ class WallpaperController(
         return intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
-    suspend fun renderFull(design: ArtDesign, spec: ArtSpec): Bitmap = withContext(Dispatchers.Default) {
-        WallpaperArt.render(design, spec, portraitW, portraitH)
+    /** A scene's moment at the screen's full size, for the phone's own wallpaper app to set. */
+    suspend fun renderFull(scene: Scene, tones: Tones, p: Float = 1f): Bitmap = withContext(Dispatchers.Default) {
+        Scenes.render(scene, tones, p, portraitW, portraitH)
     }
 
     private fun centerCrop(src: Bitmap, w: Int, h: Int): Bitmap {

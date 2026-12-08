@@ -74,6 +74,19 @@
         </provider>
 
         <service
+            android:name=".system.MotionWallpaper"
+            android:exported="true"
+            android:label="@string/motion_wallpaper_label"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/motion_wallpaper" />
+        </service>
+
+        <service
             android:name=".system.LockService"
             android:exported="false"
             android:label="@string/lock_service_label"

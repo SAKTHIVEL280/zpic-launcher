@@ -1,0 +1,184 @@
+package com.zpic.launcher.system
+
+import android.app.KeyguardManager
+import android.app.WallpaperColors
+import android.app.WallpaperManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.service.wallpaper.WallpaperService
+import android.view.Choreographer
+import android.view.SurfaceHolder
+import androidx.core.content.ContextCompat
+import com.zpic.launcher.ZpicApp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Zpic's moving wallpaper: the scene picked in Zpic, showing its lock screen moment while the phone is locked and
+ * turning into its home screen moment as it unlocks. It draws only while that happens (about a second and a half
+ * per unlock) and otherwise sits still, so it costs nothing at rest.
+ */
+private const val WATCH_MS = 150L
+
+class MotionWallpaper : WallpaperService() {
+    override fun onCreateEngine(): Engine = SceneEngine()
+
+    private inner class SceneEngine : Engine() {
+        private val app get() = application as ZpicApp
+        private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
+        private val handler = Handler(Looper.getMainLooper())
+        private val scope = MainScope()
+        private var scene = Scenes.default
+        private var tones = scene.tones.first()
+        private var progress = 1f
+        private var from = 1f
+        private var startNs = 0L
+        private var playing = false
+        private var visible = false
+        private var colors: WallpaperColors? = null
+
+        /** On Android 14 and later the lock screen can have its own engine: that one always shows the lock moment. */
+        private val lockOnly get() = Build.VERSION.SDK_INT >= 34 && wallpaperFlags == WallpaperManager.FLAG_LOCK
+        private val locked get() = lockOnly || keyguard.isKeyguardLocked
+
+        private val frame = object : Choreographer.FrameCallback {
+            override fun doFrame(now: Long) {
+                if (!playing) return
+                val f = ((now - startNs) / 1_000_000f / UNLOCK_MS).coerceIn(0f, 1f)
+                progress = from + (1f - from) * f
+                draw()
+                if (f < 1f) Choreographer.getInstance().postFrameCallback(this)
+                else { playing = false; if (isPreview) handler.postDelayed(previewAgain, 2200) }
+            }
+        }
+
+        /**
+         * Some phones never tell a wallpaper about USER_PRESENT, so while the lock screen is up it also looks, a few
+         * times a second, for the moment it goes. That's all it does, and only while the lock screen is showing.
+         */
+        private val watch: Runnable = object : Runnable {
+            override fun run() {
+                if (lockOnly) return
+                if (!keyguard.isKeyguardLocked) play() else handler.postDelayed(this, WATCH_MS)
+            }
+        }
+
+        /** The system's preview, where you decide whether to set it, plays the unlock over and over. */
+        private val previewAgain = Runnable { show(0f); handler.postDelayed(previewPlay, 900) }
+        private val previewPlay = Runnable { play() }
+
+        private val screen = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                when (intent.action) {
+                    // Back to the lock moment while the screen is dark, ready for the next unlock.
+                    Intent.ACTION_SCREEN_OFF -> { handler.removeCallbacks(watch); show(0f) }
+                    Intent.ACTION_USER_PRESENT -> { handler.removeCallbacks(watch); play() }
+                    // A phone with no lock screen never sends USER_PRESENT: it's unlocked the moment the screen is on.
+                    Intent.ACTION_SCREEN_ON -> if (!locked) play() else { show(0f); handler.removeCallbacks(watch); handler.postDelayed(watch, WATCH_MS) }
+                }
+            }
+        }
+
+        override fun onCreate(holder: SurfaceHolder) {
+            super.onCreate(holder)
+            setTouchEventsEnabled(false)
+            progress = if (locked) 0f else 1f
+            if (!isPreview) ContextCompat.registerReceiver(
+                this@MotionWallpaper, screen,
+                IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) },
+                // Only the system can send these, but USER_PRESENT doesn't reach a receiver marked not exported.
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+            scope.launch {
+                app.settings.settings.map { it.wallScene to it.wallTones }.distinctUntilChanged().collect { (id, t) ->
+                    scene = Scenes.byId(id)
+                    tones = scene.tones.getOrElse(t) { scene.tones.first() }
+                    colors = null
+                    notifyColorsChanged()
+                    draw()
+                    if (!isPreview && !lockOnly) publish()
+                }
+            }
+        }
+
+        override fun onDestroy() {
+            playing = false
+            handler.removeCallbacksAndMessages(null)
+            Choreographer.getInstance().removeFrameCallback(frame)
+            if (!isPreview) runCatching { unregisterReceiver(screen) }
+            scope.cancel()
+            super.onDestroy()
+        }
+
+        override fun onVisibilityChanged(visible: Boolean) {
+            this.visible = visible
+            if (!visible) {
+                handler.removeCallbacksAndMessages(null)
+                return
+            }
+            if (isPreview) { handler.removeCallbacksAndMessages(null); previewAgain.run(); return }
+            if (locked && !lockOnly) handler.postDelayed(watch, WATCH_MS)
+            // Unlocked while the screen was on but the wallpaper hidden (say, straight into an app): it's home's moment now.
+            if (!locked && progress < 1f && !playing) progress = 1f
+            draw()
+        }
+
+        override fun onSurfaceRedrawNeeded(holder: SurfaceHolder) = draw()
+        override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { super.onSurfaceChanged(holder, format, width, height); draw() }
+
+        override fun onComputeColors(): WallpaperColors? {
+            colors?.let { return it }
+            // Its home moment is what the theme should follow: that's what sits behind Zpic.
+            return runCatching { WallpaperColors.fromBitmap(Scenes.render(scene, tones, 1f, 108, 240)) }.getOrNull().also { colors = it }
+        }
+
+        private fun show(p: Float) {
+            playing = false
+            Choreographer.getInstance().removeFrameCallback(frame)
+            progress = p
+            draw()
+        }
+
+        private fun play() {
+            if (lockOnly || progress >= 1f) return
+            from = progress
+            startNs = System.nanoTime()
+            if (!playing) { playing = true; Choreographer.getInstance().postFrameCallback(frame) }
+        }
+
+        private fun draw() {
+            val holder = surfaceHolder ?: return
+            val frame = holder.surfaceFrame
+            if (frame.width() <= 0 || frame.height() <= 0) return
+            val canvas = runCatching { holder.lockHardwareCanvas() }.getOrNull() ?: return
+            try { Scenes.draw(canvas, frame.width().toFloat(), frame.height().toFloat(), scene, tones, progress) }
+            finally { runCatching { holder.unlockCanvasAndPost(canvas) } }
+        }
+
+        /** Tells Zpic how bright each part of the home moment is, so its text stays readable on it. */
+        private fun publish() {
+            scope.launch {
+                // The system gives the wallpaper its new id a moment after the engine starts.
+                delay(800)
+                val manager = WallpaperManager.getInstance(this@MotionWallpaper)
+                if (manager.wallpaperInfo?.serviceName != MotionWallpaper::class.java.name) return@launch
+                val metrics = resources.displayMetrics
+                val w = minOf(metrics.widthPixels, metrics.heightPixels) / 2
+                val h = maxOf(metrics.widthPixels, metrics.heightPixels) / 2
+                val home = withContext(Dispatchers.Default) { Scenes.render(scene, tones, 1f, w, h) }
+                app.wallpaper.publish(home)
+            }
+        }
+    }
+}

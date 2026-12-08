@@ -242,6 +242,9 @@ data class Settings(
     val tintPictureIcons: Boolean = true,
 
     val wallpaperDim: Float = 0.15f,
+    /** The scene Zpic's moving wallpaper plays (`Scenes`), and which of its colour sets. */
+    val wallScene: String? = null,
+    val wallTones: Int = 0,
     val lockFollowsHome: Boolean = false,
 
     val swipeDown: GestureBinding = GestureBinding(Gesture.Notifications),

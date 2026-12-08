@@ -59,6 +59,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -188,13 +189,17 @@ import com.zpic.launcher.data.Settings
 import com.zpic.launcher.data.setHidden
 import com.zpic.launcher.data.ThemeMode
 import com.zpic.launcher.data.label
-import com.zpic.launcher.system.ArtDesign
-import com.zpic.launcher.system.ArtSpec
-import com.zpic.launcher.system.artDesigns
-import com.zpic.launcher.system.artSwatches
+import com.zpic.launcher.system.Scene
+import com.zpic.launcher.system.Scenes
+import com.zpic.launcher.system.Tones
+import com.zpic.launcher.system.UNLOCK_MS
 import com.zpic.launcher.system.DotsService
 import com.zpic.launcher.system.SystemActions
-import com.zpic.launcher.system.WallpaperArt
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.PlayCircle
 import com.zpic.launcher.system.WallpaperTarget
 import com.zpic.launcher.ui.AppIcon
 import com.zpic.launcher.ui.baseWidgetLook
@@ -281,7 +286,7 @@ private data class Page(val title: String, val hint: String, val icon: ImageVect
 private val pages = listOf(
     Page("Look and feel", "Colour, theme, type, motion", Icons.Outlined.Palette, "Make it yours"),
     Page("Clock", "Styles, weight, colour", Icons.Outlined.Schedule, "Make it yours"),
-    Page("Wallpaper", "${artDesigns.size} designs, lock screen", Icons.Outlined.Wallpaper, "Make it yours"),
+    Page("Wallpaper", "${Scenes.all.size} moving designs, photos", Icons.Outlined.Wallpaper, "Make it yours"),
     Page("Icons", "Style, shape, icon packs", Icons.Outlined.Category, "Make it yours"),
     Page("Home screen", "Grid, dock, pinned apps", Icons.Outlined.Home, "Layout"),
     Page("App pages", "List, icons, smart groups, search", Icons.Outlined.Apps, "Layout"),
@@ -1540,53 +1545,86 @@ private fun IconsPage(s: Settings, up: Up) {
     }
 }
 
+/** A scene at one moment, drawn off the main thread. */
 @Composable
-private fun ArtImage(design: ArtDesign, spec: ArtSpec, w: Int, h: Int, modifier: Modifier) {
-    val bitmap by produceState<Bitmap?>(null, design, spec) {
-        // Holding the last image while the next renders keeps sliders from flickering.
-        delay(40)
-        value = withContext(Dispatchers.Default) { WallpaperArt.render(design, spec, w, h) }
+private fun SceneImage(scene: Scene, tones: Tones, p: Float, w: Int, h: Int, modifier: Modifier) {
+    val bitmap by produceState<Bitmap?>(null, scene, tones, p) {
+        value = withContext(Dispatchers.Default) { Scenes.render(scene, tones, p, w, h) }
     }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-        bitmap?.let { Image(it.asImageBitmap(), design.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        bitmap?.let { Image(it.asImageBitmap(), "${scene.name}, ${tones.name}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
     }
 }
 
+/**
+ * A scene playing its unlock as the phone will: the lock screen's moment, the change, then home's, over again. A
+ * label says which moment is showing; a tap plays it from the start.
+ */
 @Composable
-private fun ArtSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
-    Column {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Slider(value, onChange, valueRange = range)
+private fun ScenePlayer(scene: Scene, tones: Tones, modifier: Modifier) {
+    val p = remember { Animatable(0f) }
+    var round by remember { mutableIntStateOf(0) }
+    LaunchedEffect(scene, tones, round) {
+        while (true) {
+            p.snapTo(0f); delay(1000)
+            p.animateTo(1f, tween(UNLOCK_MS.toInt(), easing = androidx.compose.animation.core.LinearEasing))
+            delay(2600)
+        }
+    }
+    Box(modifier.clickable(onClickLabel = "Play again") { round++ }) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            drawIntoCanvas { Scenes.draw(it.nativeCanvas, size.width, size.height, scene, tones, p.value) }
+        }
+        val moment = when { p.value <= 0f -> "Lock screen"; p.value >= 1f -> "Home screen"; else -> "Unlocking" }
+        Surface(Modifier.align(Alignment.BottomCenter).padding(14.dp), shape = CircleShape, color = Color.Black.copy(alpha = .5f)) {
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (p.value <= 0f) Icons.Outlined.Lock else if (p.value >= 1f) Icons.Outlined.Home else Icons.Outlined.LockOpen, null, Modifier.size(16.dp), tint = Color.White)
+                Text(moment, Modifier.padding(start = 6.dp), color = Color.White, style = MaterialTheme.typography.labelMedium)
+            }
+        }
     }
 }
 
+/** A colour set at a glance: its three telling colours in one round chip. */
 @Composable
-private fun ArtEditor(design: ArtDesign, target: WallpaperTarget, onTarget: (WallpaperTarget) -> Unit, onDismiss: () -> Unit, onSystem: (ArtSpec) -> Unit, onApply: (ArtSpec) -> Unit) {
+private fun ToneChip(scene: Scene, tones: Tones, on: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    var spec by remember(design) { mutableStateOf(ArtSpec()) }
+    Column(Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        androidx.compose.foundation.Canvas(Modifier.size(48.dp).then(if (on) Modifier.border(3.dp, scheme.primary, CircleShape) else Modifier).padding(if (on) 5.dp else 0.dp).clip(CircleShape)) {
+            val cs = scene.swatch.map { Color(tones[it]) }
+            drawRect(cs[0])
+            drawArc(cs[1], -90f, 180f, true)
+            drawCircle(cs[2], size.minDimension * .2f)
+        }
+        Text(tones.name, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium, color = if (on) scheme.primary else scheme.onSurface)
+    }
+}
+
+@Composable
+private fun SceneSheet(
+    scene: Scene, first: Int, target: WallpaperTarget, onTarget: (WallpaperTarget) -> Unit, onDismiss: () -> Unit,
+    onMoving: (Int) -> Unit, onStill: (Int) -> Unit, onSystem: (Int) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var pick by remember(scene) { mutableIntStateOf(first) }
+    val tones = scene.tones[pick]
     ModalBottomSheet(onDismiss, sheetState = rememberFullSheetState()) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("${design.family} · ${design.name}", style = MaterialTheme.typography.titleLarge)
-            ArtImage(design, spec, 360, 760, Modifier.align(Alignment.CenterHorizontally).size(width = 150.dp, height = 316.dp).clip(RoundedCornerShape(28.dp)))
-            Text("Colour", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(artSwatches) { hue ->
-                    val on = kotlin.math.abs(spec.hue - hue) < 1f
-                    val swatch = Color(ColorUtils.HSLToColor(floatArrayOf(hue, .6f, .5f)))
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(swatch).clickable { spec = spec.copy(hue = hue) }, Alignment.Center) {
-                        if (on) Icon(Icons.Outlined.Check, "Selected", tint = Color.White)
-                    }
-                }
+            Column {
+                Text(scene.name, style = MaterialTheme.typography.titleLarge)
+                Text(scene.about, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
             }
-            ArtSlider("Hue", spec.hue, 0f..360f) { spec = spec.copy(hue = it) }
-            ArtSlider("Colourfulness", spec.chroma, 0f..1f) { spec = spec.copy(chroma = it) }
-            ArtSlider("Second colour", spec.accentShift, 0f..180f) { spec = spec.copy(accentShift = it) }
-            ArtSlider("Detail", spec.density, .5f..1.8f) { spec = spec.copy(density = it) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Light version", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Switch(spec.light, { spec = spec.copy(light = it) })
+            ScenePlayer(scene, tones, Modifier.align(Alignment.CenterHorizontally).size(width = 172.dp, height = 362.dp).clip(RoundedCornerShape(30.dp)))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                scene.tones.forEachIndexed { i, t -> ToneChip(scene, t, i == pick) { pick = i } }
             }
-            Text("Apply to", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+            Text("Moving", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+            Text("The lock screen shows the first moment; unlocking turns it into the second. It only moves as you unlock, so it costs no battery the rest of the time.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            Button({ onMoving(pick) }, Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.PlayCircle, null, Modifier.size(18.dp)); Spacer(Modifier.size(8.dp)); Text("Set moving wallpaper")
+            }
+            Text("Still", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+            Text("On both screens, the lock screen gets the first moment and home the second.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
                 WallpaperTarget.entries.forEachIndexed { i, o ->
                     ToggleButton(
@@ -1599,8 +1637,8 @@ private fun ArtEditor(design: ArtDesign, target: WallpaperTarget, onTarget: (Wal
                     ) { Text(o.screens(), maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
                 }
             }
-            Button({ onApply(spec) }, Modifier.fillMaxWidth()) { Text("Set wallpaper") }
-            androidx.compose.material3.OutlinedButton({ onSystem(spec) }, Modifier.fillMaxWidth()) { Text("Set with my phone's wallpaper app") }
+            androidx.compose.material3.FilledTonalButton({ onStill(pick) }, Modifier.fillMaxWidth()) { Text("Set still wallpaper") }
+            androidx.compose.material3.OutlinedButton({ onSystem(pick) }, Modifier.fillMaxWidth()) { Text("Set with my phone's wallpaper app") }
         }
     }
 }
@@ -1613,7 +1651,10 @@ private fun WallpaperPage(s: Settings, up: Up) {
     var target by rememberSaveable { mutableStateOf(WallpaperTarget.Both) }
     var busy by remember { mutableStateOf(false) }
     var separate by remember { mutableStateOf(app.wallpaper.hasSeparateLock) }
-    var open by remember { mutableStateOf<ArtDesign?>(null) }
+    var open by remember { mutableStateOf<Pair<Scene, Int>?>(null) }
+    // Re-read on return from the system's wallpaper screens.
+    val resumed = LocalResumes.current
+    val moving = remember(resumed, s.wallScene, s.wallTones) { app.wallpaper.movingIsSet }
 
     fun run(block: suspend () -> Unit) {
         busy = true
@@ -1630,6 +1671,14 @@ private fun WallpaperPage(s: Settings, up: Up) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         if (uri != null) run { app.wallpaper.applyImage(uri, effective(target, s)) }
     }
+    val setMoving = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (app.wallpaper.movingIsSet) {
+            // Before Android 14 a lock screen with its own picture hides the moving one; asked for both, it follows home.
+            if (android.os.Build.VERSION.SDK_INT < 34 && target != WallpaperTarget.Home) scope.launch { runCatching { app.wallpaper.makeLockFollowHome() } }
+            app.wallpaperState.refresh()
+            SystemActions.toast(context, "Moving wallpaper set")
+        }
+    }
     Group {
         // For photos and the designs below alike.
         Choice("Set wallpapers on", WallpaperTarget.entries, target, { it.screens() }, onPick = { target = it })
@@ -1640,34 +1689,59 @@ private fun WallpaperPage(s: Settings, up: Up) {
             }
         }
     }
-    artDesigns.groupBy { it.family }.forEach { (family, designs) ->
+    Text(
+        "Each design is a moment that changes as you unlock: tap one to watch it, then set it moving or still.",
+        Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Scenes.all.forEach { scene ->
         Column {
-            Text(family, Modifier.padding(start = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
-                items(designs, key = { it.id }) { design ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        ArtImage(design, ArtSpec(), 200, 430, Modifier.size(width = 104.dp, height = 220.dp).clip(RoundedCornerShape(24.dp)).clickable(enabled = !busy) { open = design })
-                        Text(design.name, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium)
+            Text(scene.name, Modifier.padding(start = 16.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text(scene.about, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Each colour set a phone-shaped card, the three sharing the width.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                scene.tones.indices.forEach { i ->
+                    val tones = scene.tones[i]
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box {
+                            SceneImage(scene, tones, 1f, 240, 510, Modifier.fillMaxWidth().aspectRatio(.47f).clip(RoundedCornerShape(24.dp)).clickable(enabled = !busy) { open = scene to i })
+                            if (moving && s.wallScene == scene.id && s.wallTones == i) Surface(Modifier.align(Alignment.TopCenter).padding(8.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
+                                Text("Moving now", Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary)
+                            }
+                        }
+                        Text(tones.name, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
         }
     }
-    open?.let { design ->
-        ArtEditor(design, target, { target = it }, { open = null }, { spec ->
-            open = null
-            scope.launch {
-                // Writing a full-screen PNG takes long enough to freeze the screen, so it's done off the main thread.
-                val intent = runCatching {
-                    val art = app.wallpaper.renderFull(design, spec)
-                    withContext(Dispatchers.IO) { app.wallpaper.systemSetIntent(art) }
-                }.getOrNull()
-                if (intent == null || !SystemActions.start(context, intent)) SystemActions.toast(context, "Your phone has no wallpaper app for this")
-            }
-        }) { spec ->
-            open = null
-            run { app.wallpaper.applyArt(design, spec, effective(target, s)) }
-        }
+    open?.let { (scene, first) ->
+        SceneSheet(
+            scene, first, target, { target = it }, { open = null },
+            onMoving = { i ->
+                open = null
+                // Saved first: the moving wallpaper reads it as soon as the system starts it.
+                up { it.copy(wallScene = scene.id, wallTones = i) }
+                if (app.wallpaper.movingIsSet) SystemActions.toast(context, "Moving wallpaper changed")
+                else if (runCatching { setMoving.launch(app.wallpaper.movingIntent()) }.isFailure && runCatching { setMoving.launch(app.wallpaper.movingListIntent()) }.isFailure) {
+                    SystemActions.toast(context, "Your phone can't set moving wallpapers")
+                }
+            },
+            onStill = { i ->
+                open = null
+                run { app.wallpaper.applyScene(scene, scene.tones[i], effective(target, s), samePicture = s.lockFollowsHome) }
+            },
+            onSystem = { i ->
+                open = null
+                scope.launch {
+                    // Writing a full-screen PNG takes long enough to freeze the screen, so it's done off the main thread.
+                    val intent = runCatching {
+                        val art = app.wallpaper.renderFull(scene, scene.tones[i])
+                        withContext(Dispatchers.IO) { app.wallpaper.systemSetIntent(art) }
+                    }.getOrNull()
+                    if (intent == null || !SystemActions.start(context, intent)) SystemActions.toast(context, "Your phone has no wallpaper app for this")
+                }
+            },
+        )
     }
     Group("Lock screen") {
         Toggle("Keep lock screen matched", "What's on your home screen shows on the lock screen too, even if set from another app", s.lockFollowsHome) { v ->
@@ -1692,7 +1766,7 @@ private fun effective(target: WallpaperTarget, s: Settings) =
 /** What goes through the accessibility service, and so needs it allowed. */
 private val serviceGestures = setOf(Gesture.Lock, Gesture.Recents, Gesture.Screenshot)
 
-private val gestureChoices = listOf(Gesture.None, Gesture.Notifications, Gesture.QuickSettings, Gesture.Drawer, Gesture.Search, Gesture.Recents, Gesture.Screenshot, Gesture.Lock, Gesture.Settings, Gesture.App)
+private val gestureChoices = listOf(Gesture.None, Gesture.Notifications, Gesture.QuickSettings, Gesture.Drawer, Gesture.Search, Gesture.Recents, Gesture.Screenshot, Gesture.Lock, Gesture.Arrange, Gesture.Settings, Gesture.App)
 
 @Composable
 private fun GesturesPage(s: Settings, up: Up) {

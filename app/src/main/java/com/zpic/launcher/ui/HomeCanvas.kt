@@ -925,8 +925,9 @@ private fun PageCanvas(
                     val shade = if (itemInk.luminance() > .5f) Color.Black else Color.White
                     val a = .42f * protect
                     val area = this.size
+                    // Fades out inside the item's own edges: drawn larger, the shade was cut off at them in a hard line.
                     scale(area.width / area.height.coerceAtLeast(1f), 1f) {
-                        drawCircle(Brush.radialGradient(listOf(shade.copy(alpha = a), shade.copy(alpha = a * .7f), Color.Transparent), center, area.height * .72f), area.height * .72f)
+                        drawCircle(Brush.radialGradient(0f to shade.copy(alpha = a), .55f to shade.copy(alpha = a * .7f), 1f to Color.Transparent, center = center, radius = area.height * .5f), area.height * .5f)
                     }
                 }
                 Box(Modifier.padding(horizontal = pad.width, vertical = pad.height)) {
