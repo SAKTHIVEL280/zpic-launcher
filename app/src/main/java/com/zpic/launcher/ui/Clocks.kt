@@ -95,7 +95,7 @@ import kotlin.math.sin
 val LocalHomeEditing = androidx.compose.runtime.compositionLocalOf { false }
 
 /** How far the clock's entrance has got, 0 to 1. Read only in draw and layer blocks, so it never recomposes. */
-private val LocalClockIntro = staticCompositionLocalOf<() -> Float> { { 1f } }
+internal val LocalClockIntro = staticCompositionLocalOf<() -> Float> { { 1f } }
 
 // ---------------------------------------------------------------- Designs
 
@@ -112,6 +112,10 @@ val clockDesigns: Map<ClockStyle, List<String>> = mapOf(
     ClockStyle.Analog to listOf("Minimal", "Numbers", "Ticks"),
     ClockStyle.Words to listOf("lowercase", "UPPERCASE", "Sentence"),
     ClockStyle.Small to listOf("Plain", "Pill", "Outline"),
+    ClockStyle.Segment to listOf("Plain", "Italic", "Ghost"),
+    ClockStyle.Rings to listOf("Rings", "Arc", "Minute dots"),
+    ClockStyle.Editorial to listOf("Serif", "Italic", "Mixed"),
+    ClockStyle.Column to listOf("Column", "Thin", "Two-tone"),
 )
 
 /** What each style is called: by what it looks like, never by whose phone it resembles. */
@@ -127,6 +131,10 @@ val ClockStyle.title: String get() = when (this) {
     ClockStyle.Analog -> "Analog"
     ClockStyle.Words -> "In words"
     ClockStyle.Small -> "Small"
+    ClockStyle.Segment -> "Segment"
+    ClockStyle.Rings -> "Rings"
+    ClockStyle.Editorial -> "Editorial"
+    ClockStyle.Column -> "Column"
     ClockStyle.Hidden -> "No clock"
 }
 
@@ -829,6 +837,50 @@ fun ClockFace(s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Ho
                             Ticker(hour, style, motion); colon(style, ":"); Ticker(minute, style, motion, offset = 3); secondsTag(style)
                             if (meridiem != null) Text(ampm, style = style)
                         }
+                    }
+                    // A seven-segment display, drawn segment by segment.
+                    ClockStyle.Segment -> beside {
+                        SegmentTime(hour, minute, face, 96.dp, if (design == "Italic") .12f else 0f, design == "Ghost", s.clockWeight.stroke(), motion, blink)
+                    }
+                    // Minutes and hours as progress around a dial, the time in its middle.
+                    ClockStyle.Rings -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        val minuteOf60 = (now.get(Calendar.MINUTE) + now.get(Calendar.SECOND) / 60f) / 60f
+                        val hourOf12 = ((h24 % 12) + now.get(Calendar.MINUTE) / 60f) / 12f
+                        RingDial(minuteOf60, hourOf12, 200.dp, face, accent, design, s.clockWeight.stroke()) {
+                            if (design == "Arc") Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Ticker(hour, big(76, FontWeight.Medium), motion)
+                                Ticker(minute, big(28, FontWeight.Normal).copy(color = face.copy(alpha = .7f)), motion, offset = 2)
+                            } else Row(verticalAlignment = Alignment.Bottom) {
+                                val b = big(46, FontWeight.Medium)
+                                Ticker(hour, b, motion); colon(b, ":"); Ticker(minute, b, motion, offset = 3)
+                            }
+                        }
+                        tag()
+                    }
+                    // A magazine's cover line: a large serif hour, the minutes small beside it over the weekday.
+                    ClockStyle.Editorial -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        val serif = FontFamily.Serif
+                        val hourStyle = when (design) {
+                            "Italic" -> big(132, FontWeight.Light, serif).copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                            "Mixed" -> big(132, FontWeight.Bold, serif)
+                            else -> big(132, FontWeight.Normal, serif)
+                        }
+                        val minuteStyle = if (design == "Mixed") big(52, FontWeight.Thin) else big(52, FontWeight.Light, serif).copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                        Ticker(hour, hourStyle.copy(lineHeight = 132.sp), motion)
+                        Column(Modifier.padding(start = 10.dp)) {
+                            Row(verticalAlignment = Alignment.Bottom) { Ticker(minute, minuteStyle.copy(color = face.copy(alpha = .85f)), motion, offset = 2); secondsTag(minuteStyle) }
+                            val weekday = remember(now.get(Calendar.DAY_OF_YEAR), locale) { java.text.SimpleDateFormat("EEEE", locale).format(now.time).uppercase(locale) }
+                            Text(weekday, after, style = big(13, FontWeight.Medium).copy(letterSpacing = 3.sp, color = face.copy(alpha = .7f), lineHeight = 16.sp))
+                            if (meridiem != null) Text(meridiem, after, style = big(13, FontWeight.Medium).copy(letterSpacing = 3.sp, color = face.copy(alpha = .7f), lineHeight = 16.sp))
+                        }
+                    }
+                    // One digit a line, condensed: for a narrow strip down the side of home.
+                    ClockStyle.Column -> Column(horizontalAlignment = horizontal) {
+                        val b = big(84, if (design == "Thin") FontWeight.Thin else FontWeight.Medium, condensed).copy(lineHeight = 78.sp)
+                        val ms = if (design == "Two-tone") b.copy(color = accent) else b.copy(color = face.copy(alpha = .78f))
+                        hour.forEachIndexed { i, ch -> Ticker(ch.toString(), b, motion, offset = i) }
+                        minute.forEachIndexed { i, ch -> Ticker(ch.toString(), ms, motion, offset = 2 + i) }
+                        tag()
                     }
                     ClockStyle.Hidden -> Unit
                 }

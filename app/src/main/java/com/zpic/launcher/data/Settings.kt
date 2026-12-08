@@ -25,7 +25,7 @@ enum class FontChoice(val title: String, val family: String?) {
 enum class MotionLevel { Expressive, Standard, Reduced }
 /** One style for every surface at once: widgets, dock, folders, the shelf and the app pages. */
 enum class SurfaceStyle(val title: String) { Standard("Standard"), Blur("Blur") }
-enum class ClockStyle { Stacked, Inline, OneUi, Ios, Dots, Accent, Hyper, Cards, Analog, Words, Small, Hidden }
+enum class ClockStyle { Stacked, Inline, OneUi, Ios, Dots, Accent, Hyper, Cards, Analog, Words, Small, Segment, Rings, Editorial, Column, Hidden }
 enum class ClockWeight { Thin, Light, Regular, Medium, Bold }
 /** How the clock fills its frame: stretched to it, width and height each, or scaled evenly in its own shape. */
 enum class ClockFit(val title: String) { Fill("Fills its frame"), Shape("Keeps its shape") }
