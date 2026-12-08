@@ -493,56 +493,6 @@ private fun TwoLine(title: String, hint: String?, modifier: Modifier = Modifier)
     }
 }
 
-/**
- * The choices people change most, right on the first page, each a row of chips that applies at once: no page to
- * find, no sheet to open. Everything they set has more beside it in its own page.
- */
-@Composable
-private fun QuickPicks(s: Settings, up: Up) {
-    Group("Quick picks") {
-        QuickRow("Style", com.zpic.launcher.data.SurfaceStyle.entries, s.surfaceStyle, { it.title }) { v -> up { it.copy(surfaceStyle = v) } }
-        if (!s.pureBlack) QuickRow("Theme", ThemeMode.entries, s.themeMode, { it.name }) { v -> up { it.copy(themeMode = v) } }
-        QuickRow("Motion", MotionLevel.entries, s.motion, { when (it) { MotionLevel.Expressive -> "Expressive"; MotionLevel.Standard -> "Calm"; MotionLevel.Reduced -> "Reduced" } }) { v -> up { it.copy(motion = v) } }
-        QuickRow("Icons", IconStyle.entries, s.iconStyle, {
-            when (it) { IconStyle.System -> "Full colour"; IconStyle.Tonal -> "Tonal"; IconStyle.Surface -> "Surface"; IconStyle.TwoTone -> "Two-tone"; IconStyle.Ghost -> "Glyph only"; IconStyle.Monogram -> "Monogram" }
-        }) { v -> up { it.copy(iconStyle = v) } }
-        QuickRow("Clock", ClockStyle.entries, s.clock, { it.title }) { v -> up { it.copy(clock = v) } }
-        QuickRow("App pages", DrawerMode.entries, s.drawerMode, {
-            when (it) { DrawerMode.Text -> "Names"; DrawerMode.Icons -> "Icons"; DrawerMode.Custom -> "Custom"; DrawerMode.Groups -> "Smart groups" }
-        }) { v -> up { it.copy(drawerMode = v) } }
-    }
-}
-
-/** One quick pick: its name, then its options as chips that scroll sideways, the chosen one filled and scrolled into view. */
-@Composable
-private fun <T> QuickRow(title: String, options: List<T>, selected: T, name: (T) -> String, onPick: (T) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val haptics = LocalHaptics.current
-    val row = rememberScrollState()
-    // The chosen chip's left and right edges, and the row's width: scrolled to only when it would start out hidden.
-    var chosen by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var width by remember { mutableIntStateOf(0) }
-    LaunchedEffect(chosen, width) { val c = chosen ?: return@LaunchedEffect; if (width > 0 && c.second > width) row.scrollTo((c.first - 48).coerceAtLeast(0)) }
-    RowSurface(key = title) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = scheme.onSurfaceVariant)
-            Row(Modifier.fillMaxWidth().onGloballyPositioned { width = it.size.width }.horizontalScroll(row), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                options.forEach { o ->
-                    val on = o == selected
-                    Text(
-                        name(o),
-                        Modifier.then(if (on) Modifier.onGloballyPositioned { if (chosen == null) { val x = it.positionInParent().x.toInt(); chosen = x to x + it.size.width } } else Modifier)
-                            .clip(CircleShape).background(if (on) scheme.primary else Color.Transparent)
-                            .then(if (on) Modifier else Modifier.border(1.dp, scheme.outlineVariant, CircleShape))
-                            .clickable { haptics?.tick(); onPick(o) }.padding(horizontal = 16.dp, vertical = 9.dp),
-                        style = MaterialTheme.typography.labelLarge, color = if (on) scheme.onPrimary else scheme.onSurface, maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
-}
-
 /** First run: only what someone must decide, and a way past it. */
 @Composable
 private fun Welcome(s: Settings, up: Up) {
@@ -618,7 +568,6 @@ private fun Index(s: Settings, up: Up, query: String, onQuery: (String) -> Unit,
             }
         }
     }
-    QuickPicks(s, up)
     // One quiet tile for every page: the same shape and the theme's own tone, so the list reads as one set.
     pages.groupBy { it.section }.forEach { (section, list) ->
         Group(section) {

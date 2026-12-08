@@ -6,10 +6,6 @@ pages or their settings button, or set a gesture to Customize.
 Rows marked *(More options)* are folded at first; tap More options in their group, or turn on **Show every
 option** at the bottom of Customize.
 
-## Quick picks (first page of Customize)
-
-Style, Theme, Motion, Icons, Clock and App pages, each a row of chips that applies at once.
-
 ## Look and feel
 
 | Option | Where | What it does |

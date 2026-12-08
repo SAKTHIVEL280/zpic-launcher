@@ -26,7 +26,7 @@ A free, open-source alternative to launchers like Nova, Niagara, Lawnchair and O
 - **Hold** anything on home and drag it, or hold empty space to arrange. Pull a corner to resize. Drop an app on another to make a folder.
 - **Long-press an app** to pin, rename, hide, add a pause, see its shortcuts or uninstall.
 - **Four app pages:** names A to Z, icons, custom pages or smart groups (Customize → App pages).
-- **Customize** opens on Quick picks (style, theme, motion, icons, clock, app pages). Every page has a bar to jump between its sections, fine-tuning waits under More options, and search, there or on home, finds any option by name. [FEATURES.md](FEATURES.md) lists everything and where it is.
+- **Customize:** every page has a bar to jump between its sections, fine-tuning waits under More options, and search, there or on home, finds any option by name. [FEATURES.md](FEATURES.md) lists everything and where it is.
 
 ## What's in it
 
