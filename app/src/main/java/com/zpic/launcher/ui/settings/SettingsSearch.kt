@@ -65,6 +65,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Seconds", "Clock", "clock second hand"),
     SettingEntry("Pulsing separator", "Clock", "colon blink", shownWhen = "a digital clock style is chosen"),
     SettingEntry("Weight", "Clock", "clock bold thin font look"),
+    SettingEntry("Size", "Clock", "clock stretch fill frame height width tall wide resize adaptive shape scale"),
     SettingEntry("Alignment", "Clock", "clock left right centre center position"),
     SettingEntry("Colour", "Clock", "clock color tint custom own"),
     SettingEntry("Typeface", "Clock", "clock font serif mono condensed"),

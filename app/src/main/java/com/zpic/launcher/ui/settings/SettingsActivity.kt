@@ -1033,6 +1033,10 @@ private fun ClockPage(s: Settings, up: Up) {
         if (s.clock != ClockStyle.Analog && s.clock != ClockStyle.Words) Toggle("Pulsing separator", "The colon breathes once a second", s.clockBlink) { v -> up { it.copy(clockBlink = v) } }
     }
     Group("Look") {
+        Choice("Size", com.zpic.launcher.data.ClockFit.entries, s.clockFit, { it.title }, hint = when (s.clockFit) {
+            com.zpic.launcher.data.ClockFit.Fill -> "Pull any edge on home: taller makes the digits taller, wider makes them wider"
+            com.zpic.launcher.data.ClockFit.Shape -> "Grows evenly with its frame; Fit trims the space around it"
+        }, onPick = { v -> up { it.copy(clockFit = v) } })
         Choice("Weight", listOf<ClockWeight?>(null) + ClockWeight.entries, s.clockWeight, { it?.name ?: "Style default" }, onPick = { v -> up { it.copy(clockWeight = v) } })
         Choice("Alignment", listOf<HomeAlign?>(null) + HomeAlign.entries, s.clockAlign, {
             when (it) { null -> "Same as pinned apps"; HomeAlign.Start -> "Left"; HomeAlign.Center -> "Centre"; HomeAlign.End -> "Right" }

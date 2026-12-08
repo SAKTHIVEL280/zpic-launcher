@@ -271,19 +271,38 @@ fun FitBox(
     onNatural: ((Int, Int) -> Unit)? = null,
     /** Lay text out at the box's width, so it wraps onto more lines instead of shrinking to fit one. */
     wrap: Boolean = false,
+    /** Scale width and height each to fill the box, so a taller frame makes taller content (within [STRETCH_MAX]): measured, 2.5 times out of shape squashed the digits past reading. */
+    stretch: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     Layout(content, modifier) { measurables, c ->
         // An empty shelf draws nothing, and that has to be a valid state.
         val p = measurables.firstOrNull()?.measure(if (wrap) Constraints(maxWidth = c.maxWidth) else Constraints()) ?: return@Layout layout(c.maxWidth, c.maxHeight) {}
         onNatural?.invoke(p.width, p.height)
-        val scale = min(min(c.maxWidth.toFloat() / p.width.coerceAtLeast(1), c.maxHeight.toFloat() / p.height.coerceAtLeast(1)), maxScale)
+        val fx = c.maxWidth.toFloat() / p.width.coerceAtLeast(1)
+        val fy = c.maxHeight.toFloat() / p.height.coerceAtLeast(1)
+        val (sx, sy) = stretchScales(fx, fy, maxScale, stretch)
         layout(c.maxWidth, c.maxHeight) {
-            val x = ((c.maxWidth - p.width * scale) * alignX).toInt()
-            val y = ((c.maxHeight - p.height * scale) * alignY).toInt()
-            p.placeWithLayer(x, y) { scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0f, 0f) }
+            val x = ((c.maxWidth - p.width * sx) * alignX).toInt()
+            val y = ((c.maxHeight - p.height * sy) * alignY).toInt()
+            p.placeWithLayer(x, y) { scaleX = sx; scaleY = sy; transformOrigin = TransformOrigin(0f, 0f) }
         }
     }
+}
+
+/** How far stretched content may be pulled out of its shape: one way up to this many times the other. */
+internal const val STRETCH_MAX = 1.6f
+
+/**
+ * The horizontal and vertical scale for content [fx] and [fy] times smaller than its box. Even, by the tighter of the
+ * two, unless [stretch]: then each fills its own axis, as far as [STRETCH_MAX] times the other, both capped by [max].
+ */
+internal fun stretchScales(fx: Float, fy: Float, max: Float, stretch: Boolean): Pair<Float, Float> {
+    if (!stretch) { val k = minOf(fx, fy, max); return k to k }
+    var sx = minOf(fx, max); var sy = minOf(fy, max)
+    if (sy > sx * STRETCH_MAX) sy = sx * STRETCH_MAX
+    if (sx > sy * STRETCH_MAX) sx = sy * STRETCH_MAX
+    return sx to sy
 }
 
 /** The single source of truth for what the arrange mode is doing right now. */
@@ -553,7 +572,7 @@ private fun CellContent(
                 else -> s
             }
             // The small clock stays small: grown six times, its date line ended up as big as the time.
-            FitBox(maxScale = if (s.clock == ClockStyle.Small) 2.2f else 6f, alignX = alignOf(s.clockAlignment()), onNatural = onNatural) { ClockFace(face, ink, resumeTick, s.clockAlignment().horizontal()) }
+            FitBox(maxScale = if (s.clock == ClockStyle.Small) 2.2f else 6f, alignX = alignOf(s.clockAlignment()), onNatural = onNatural, stretch = s.clockFit == com.zpic.launcher.data.ClockFit.Fill) { ClockFace(face, ink, resumeTick, s.clockAlignment().horizontal()) }
         }
         HomeKind.Intention -> if (s.intention.isNotBlank()) FitBox(maxScale = 2f, alignX = alignOf(s.align), wrap = true) { Intention(s, ink) }
         else if (editing) Text("Today's intention. Tap Edit to write it", color = ink.copy(alpha = .7f), fontSize = 13.sp)
@@ -613,15 +632,15 @@ internal fun builtInMinimum(cell: HomeCell, cols: Int, rows: Int): Pair<Int, Int
 }
 
 /** How a selected item may be resized: Android widgets by what they declare, the rest by what they can draw at. */
-private fun limitsFor(sel: HomeCell, editor: HomeEditor, context: Context, cwPx: Float, chPx: Float, cols: Int, rows: Int): SpanLimits {
+private fun limitsFor(sel: HomeCell, editor: HomeEditor, context: Context, cwPx: Float, chPx: Float, cols: Int, rows: Int, s: Settings): SpanLimits {
     if (sel.kind == HomeKind.Widget) return widgetLimits(AppWidgetManager.getInstance(context).getAppWidgetInfo(sel.widgetId)?.spec(context), cwPx, chPx, cols, rows, sel)
     val (minX, minY) = builtInMinimum(sel, cols, rows)
     // Content that scales to fit its frame resizes in its own shape on a corner; anything that lays itself out is free.
-    return SpanLimits(minX = minX, minY = minY, aspect = if (sel.kind.scalesToFit) editor.aspect(sel.id, cwPx, chPx) else 0f)
+    return SpanLimits(minX = minX, minY = minY, aspect = if (sel.kind.scalesToFit(s)) editor.aspect(sel.id, cwPx, chPx) else 0f)
 }
 
-/** Items whose content scales to fill its frame, so their frame should keep the content's shape. */
-internal val HomeKind.scalesToFit get() = this == HomeKind.Clock
+/** Items whose content scales evenly to fit its frame, so their frame should keep the content's shape: the clock, unless it fills its frame. */
+internal fun HomeKind.scalesToFit(s: Settings) = this == HomeKind.Clock && s.clockFit == com.zpic.launcher.data.ClockFit.Shape
 
 /** Whether a shelf of this size lays its apps out in a row. */
 internal fun shelfHorizontal(s: Settings, w: Float, h: Float) = when (s.shelfLayout) {
@@ -970,7 +989,7 @@ private fun PageCanvas(
             // Keyed on the style too: a new style can need more room. The clock's shape is read again as each drag
             // starts, since its face may have just switched between one line and two.
             val limits = remember(sel.id, sel.widgetId, sel.style, sel.spanX, sel.spanY, cwPx, chPx, s.homeColumns, s.homeRows) {
-                limitsFor(sel, editor, context, cwPx, chPx, s.homeColumns, s.homeRows)
+                limitsFor(sel, editor, context, cwPx, chPx, s.homeColumns, s.homeRows, s)
             }
             ResizeFrame(
                 sel, items, cwPx, chPx, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), s.homeColumns, s.homeRows, limits, editor, onCommit,
@@ -978,7 +997,7 @@ private fun PageCanvas(
                     editor.selected = items.firstOrNull { it.page == page && p.x >= it.col * cwPx && p.x < (it.col + it.spanX) * cwPx && p.y >= it.row * chPx && p.y < (it.row + it.spanY) * chPx }?.id
                 },
             ) {
-                limitsFor(sel, editor, context, cwPx, chPx, s.homeColumns, s.homeRows)
+                limitsFor(sel, editor, context, cwPx, chPx, s.homeColumns, s.homeRows, s)
             }
         }
         // Hidden while resizing, so it never sits on top of the edge being dragged.
@@ -1304,7 +1323,7 @@ fun HomePages(
                 val ch = editor.pageSize.height.toFloat().coerceAtLeast(1f) / s.homeRows
                 val canWiden = c.kind != HomeKind.Widget ||
                     widgetLimits(AppWidgetManager.getInstance(context).getAppWidgetInfo(c.widgetId)?.spec(context), cw, ch, s.homeColumns, s.homeRows, c).let { it.canX && it.maxX >= s.homeColumns }
-                if (c.kind.scalesToFit) {
+                if (c.kind.scalesToFit(s)) {
                     // Trims the empty space beside or under a clock, leaving the frame the shape of what's in it.
                     val (minX, minY) = builtInMinimum(c, s.homeColumns, s.homeRows)
                     fitToAspect(arrangement.items, c, editor.aspect(c.id, cw, ch), s.homeColumns, s.homeRows, minX, minY)?.let { fitted ->

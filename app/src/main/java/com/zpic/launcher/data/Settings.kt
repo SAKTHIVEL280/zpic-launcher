@@ -22,6 +22,8 @@ enum class MotionLevel { Expressive, Standard, Reduced }
 enum class SurfaceStyle(val title: String) { Standard("Standard"), Blur("Blur") }
 enum class ClockStyle { Stacked, Inline, OneUi, Ios, Dots, Accent, Hyper, Cards, Analog, Words, Small, Hidden }
 enum class ClockWeight { Thin, Light, Regular, Medium, Bold }
+/** How the clock fills its frame: stretched to it, width and height each, or scaled evenly in its own shape. */
+enum class ClockFit(val title: String) { Fill("Fills its frame"), Shape("Keeps its shape") }
 /** How the clock's digits change: roll up, flip over, fade, rebuild pixel by pixel, or not at all. */
 enum class ClockMotion(val title: String) { Roll("Roll"), Flip("Flip"), Fade("Fade"), Pixels("Pixels"), Still("None") }
 enum class ClockTint { Wallpaper, Ink, Primary, Secondary, Tertiary, Custom }
@@ -120,6 +122,7 @@ data class Settings(
     val clockBlink: Boolean = false,
     /** The clock assembles itself each time home comes back. */
     val clockIntro: Boolean = true,
+    val clockFit: ClockFit = ClockFit.Fill,
     val clockTint: ClockTint = ClockTint.Wallpaper,
     /** The clock's own colour when [clockTint] is Custom, as ARGB. */
     val clockColor: Int = 0xFFFFFFFF.toInt(),
