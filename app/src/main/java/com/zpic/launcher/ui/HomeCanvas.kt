@@ -1702,21 +1702,6 @@ internal fun CappedText(most: Float = 1.15f, content: @Composable () -> Unit) {
     else CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(d.density, most), content = content)
 }
 
-private fun clockName(c: com.zpic.launcher.data.ClockStyle) = when (c) {
-    com.zpic.launcher.data.ClockStyle.Stacked -> "Pixel stacked"
-    com.zpic.launcher.data.ClockStyle.Inline -> "Android inline"
-    com.zpic.launcher.data.ClockStyle.OneUi -> "One UI slim"
-    com.zpic.launcher.data.ClockStyle.Ios -> "iOS bold"
-    com.zpic.launcher.data.ClockStyle.Dots -> "Nothing"
-    com.zpic.launcher.data.ClockStyle.Accent -> "OxygenOS two-tone"
-    com.zpic.launcher.data.ClockStyle.Hyper -> "HyperOS condensed"
-    com.zpic.launcher.data.ClockStyle.Cards -> "Material cards"
-    com.zpic.launcher.data.ClockStyle.Analog -> "Analog"
-    com.zpic.launcher.data.ClockStyle.Words -> "In words"
-    com.zpic.launcher.data.ClockStyle.Small -> "Small"
-    com.zpic.launcher.data.ClockStyle.Hidden -> "No clock"
-}
-
 /** Quick changes to one of home's own items, made in a sheet over home so arranging carries on. */
 @Composable
 private fun QuickSheet(kind: HomeKind, apps: List<AppEntry>, s: Settings, onMore: () -> Unit, onDismiss: () -> Unit) {
@@ -1743,7 +1728,7 @@ private fun QuickSheet(kind: HomeKind, apps: List<AppEntry>, s: Settings, onMore
                         if (c != null) repo.update { it.copy(clockTint = com.zpic.launcher.data.ClockTint.Custom, clockColor = c) }
                     }
                     section("Style")
-                    com.zpic.launcher.data.ClockStyle.entries.forEach { c -> PickRow(clockName(c), s.clock == c) { repo.update { it.copy(clock = c) } } }
+                    com.zpic.launcher.data.ClockStyle.entries.forEach { c -> PickRow(c.title, s.clock == c) { repo.update { it.copy(clock = c) } } }
                     val designs = clockDesigns[s.clock].orEmpty()
                     if (designs.size > 1) {
                         section("Design")

@@ -114,6 +114,22 @@ val clockDesigns: Map<ClockStyle, List<String>> = mapOf(
     ClockStyle.Small to listOf("Plain", "Pill", "Outline"),
 )
 
+/** What each style is called: by what it looks like, never by whose phone it resembles. */
+val ClockStyle.title: String get() = when (this) {
+    ClockStyle.Stacked -> "Stacked"
+    ClockStyle.Inline -> "Inline"
+    ClockStyle.OneUi -> "Slim"
+    ClockStyle.Ios -> "Bold"
+    ClockStyle.Dots -> "Dot matrix"
+    ClockStyle.Accent -> "Two-tone"
+    ClockStyle.Hyper -> "Condensed"
+    ClockStyle.Cards -> "Cards"
+    ClockStyle.Analog -> "Analog"
+    ClockStyle.Words -> "In words"
+    ClockStyle.Small -> "Small"
+    ClockStyle.Hidden -> "No clock"
+}
+
 /** The design chosen for [style], or its default. */
 fun Settings.clockDesign(style: ClockStyle = clock): String {
     val designs = clockDesigns[style].orEmpty()

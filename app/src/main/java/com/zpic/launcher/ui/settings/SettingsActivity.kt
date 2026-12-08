@@ -505,7 +505,7 @@ private fun QuickPicks(s: Settings, up: Up) {
         QuickRow("Icons", IconStyle.entries, s.iconStyle, {
             when (it) { IconStyle.System -> "Full colour"; IconStyle.Tonal -> "Tonal"; IconStyle.Surface -> "Surface"; IconStyle.TwoTone -> "Two-tone"; IconStyle.Ghost -> "Glyph only"; IconStyle.Monogram -> "Monogram" }
         }) { v -> up { it.copy(iconStyle = v) } }
-        QuickRow("Clock", ClockStyle.entries, s.clock, { it.title() }) { v -> up { it.copy(clock = v) } }
+        QuickRow("Clock", ClockStyle.entries, s.clock, { it.title }) { v -> up { it.copy(clock = v) } }
         QuickRow("App pages", DrawerMode.entries, s.drawerMode, {
             when (it) { DrawerMode.Text -> "Names"; DrawerMode.Icons -> "Icons"; DrawerMode.Custom -> "Custom"; DrawerMode.Groups -> "Smart groups" }
         }) { v -> up { it.copy(drawerMode = v) } }
@@ -1128,19 +1128,45 @@ private fun MotionPreview(s: Settings) {
     }
 }
 
-private fun ClockStyle.title() = when (this) {
-    ClockStyle.Stacked -> "Pixel stacked"
-    ClockStyle.Inline -> "Android inline"
-    ClockStyle.OneUi -> "One UI slim"
-    ClockStyle.Ios -> "iOS bold"
-    ClockStyle.Dots -> "Nothing"
-    ClockStyle.Accent -> "OxygenOS two-tone"
-    ClockStyle.Hyper -> "HyperOS condensed"
-    ClockStyle.Cards -> "Material cards"
-    ClockStyle.Analog -> "Analog"
-    ClockStyle.Words -> "In words"
-    ClockStyle.Small -> "Small"
-    ClockStyle.Hidden -> "No clock"
+/**
+ * Clocks to choose between, each drawn live in a small card on the wallpaper's colours, its name under it. The
+ * chosen one is ringed. Only the time is shown (no date or alarm lines), and taps go to the card, not to the clock.
+ */
+@Composable
+private fun ClockGallery(options: List<Pair<String, Settings>>, selected: Int, columns: Int = 2, onPick: (Int) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val haptics = LocalHaptics.current
+    val seed = LocalWallpaperSeed.current
+    val back = seed?.let { Color(it) } ?: Color(0xFF15171C)
+    val light = ColorUtils.calculateLuminance(back.toArgb()) > .5
+    val wall = if (seed == null) back else Color(ColorUtils.blendARGB(seed, if (light) android.graphics.Color.WHITE else android.graphics.Color.BLACK, .45f))
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        options.chunked(columns).forEachIndexed { r, row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEachIndexed { c, (name, look) ->
+                    val i = r * columns + c
+                    val on = i == selected
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            Modifier.fillMaxWidth().height(if (columns > 2) 76.dp else 96.dp).clip(RoundedCornerShape(18.dp))
+                                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(wall, back)))
+                                .then(if (on) Modifier.border(2.5.dp, scheme.primary, RoundedCornerShape(18.dp)) else Modifier)
+                                .clickable { haptics?.tick(); onPick(i) }.padding(10.dp),
+                            Alignment.Center,
+                        ) {
+                            val face = look.copy(showDate = false, showAlarm = false, showBattery = false, calendarGlance = false, clockSeconds = false, clockBlink = false)
+                            if (look.clock == ClockStyle.Hidden) Text("None", color = (if (light) Color.Black else Color.White).copy(alpha = .6f), style = MaterialTheme.typography.titleMedium)
+                            else CompositionLocalProvider(com.zpic.launcher.ui.LocalHomeEditing provides true) {
+                                FitBox(Modifier.fillMaxSize(), maxScale = 1f, alignX = .5f) { ClockFace(face, face.homeTextColor?.let { Color(it) } ?: if (light) Color.Black else Color.White, 0, Alignment.CenterHorizontally) }
+                            }
+                        }
+                        Text(name, style = MaterialTheme.typography.labelLarge, color = if (on) scheme.primary else scheme.onSurface, maxLines = 1)
+                    }
+                }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1163,9 +1189,22 @@ private fun ClockPage(s: Settings, up: Up) {
         if (s.clockIntro) RowSurface(Modifier.clickable { replay++ }) { Text("Replay entrance", color = colors.primary, style = MaterialTheme.typography.titleSmall) }
     }
     Group("Style") {
-        Choice("Clock style", ClockStyle.entries, s.clock, { it.title() }, onPick = { v -> up { it.copy(clock = v) }; replay++ })
+        // Every style shown as itself, live, on your wallpaper's colours: picked by looking, not by reading names.
+        RowSurface(key = "Clock style") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TwoLine("Clock style", s.clock.title)
+                ClockGallery(ClockStyle.entries.map { c -> c.title to s.copy(clock = c) }, ClockStyle.entries.indexOf(s.clock)) { i -> up { it.copy(clock = ClockStyle.entries[i]) }; replay++ }
+            }
+        }
         val designs = clockDesigns[s.clock].orEmpty()
-        if (designs.size > 1) Choice("Design", designs, s.clockDesign(), onPick = { v -> up { it.copy(clockVariants = it.clockVariants + (it.clock.name to v)) } })
+        if (designs.size > 1) RowSurface(key = "Design") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TwoLine("Design", s.clockDesign())
+                ClockGallery(designs.map { d -> d to s.copy(clockVariants = s.clockVariants + (s.clock.name to d)) }, designs.indexOf(s.clockDesign()), columns = 3) { i ->
+                    up { it.copy(clockVariants = it.clockVariants + (it.clock.name to designs[i])) }; replay++
+                }
+            }
+        }
     }
     Group("Animation") {
         Choice("Digits change by", ClockMotion.entries, s.clockMotion, { it.title }, hint = "Pixels suits the Nothing styles", onPick = { v -> up { it.copy(clockMotion = v) } })
