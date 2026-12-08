@@ -66,6 +66,7 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntOffsetAsState
@@ -1834,8 +1835,15 @@ private fun Dock(
 ) {
     val scheme = MaterialTheme.colorScheme
     val docked = remember(apps, s.dock) { s.dock.mapNotNull { k -> apps.firstOrNull { it.key == k } }.take(DOCK_MAX) }
-    if (docked.isEmpty() && !s.dockSearch) return
+    val panels = s.dockPanelList
+    val motion = LocalMotion.current
+    if (docked.isEmpty() && !s.dockSearch && panels.isEmpty() && !s.dockMusic) return
     val openSearch = LocalOpenSearch.current
+    var panel by remember { mutableStateOf<DockPanel?>(null) }
+    if (editing && panel != null) panel = null
+    BackHandler(enabled = panel != null) { panel = null }
+    // What's playing and the music player, kept as one item for the dock: it isn't on home's grid.
+    val musicCell = remember { HomeCell("dock-music", HomeKind.Media, col = 0, row = 0, style = MusicStyle.Bar.name) }
     val background = when (s.dockStyle) {
         DockStyle.Plain -> Modifier
         DockStyle.Pill -> Modifier.clip(RoundedCornerShape(percent = 50)).background(s.dockColor?.let { Color(it) } ?: scheme.surfaceContainerHigh.copy(alpha = .72f * s.surfaceAlpha)).padding(vertical = 10.dp)
@@ -1847,6 +1855,8 @@ private fun Dock(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp).graphicsLayer { alpha = if (editing) 0f else 1f },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        DockPanelArea(panel, s) { panel = null }
+        if (s.dockMusic && !editing) Box(Modifier.padding(bottom = 8.dp).animateContentSize(motion.layout())) { MusicWidget(musicCell, scheme.onSurface, s, dock = true) }
         val row = Modifier.fillMaxWidth().then(background)
         // The tap handlers outlive recompositions, so they call the latest launch, with the current pauses and limits.
         val launch by rememberUpdatedState(onLaunch)
@@ -1860,7 +1870,7 @@ private fun Dock(
         }
         // Icons shrink a little so the whole dock fits on screen; it scrolls only when they'd get too small to tap.
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val slots = docked.size + if (s.dockSearch) 1 else 0
+        val slots = (docked.size + (if (s.dockSearch) 1 else 0) + panels.size).coerceAtLeast(1)
         val roomy = (maxWidth - 24.dp - 8.dp * (slots + 1)) / slots
         val size = minOf(s.iconSize.coerceAtMost(56), roomy.value.toInt())
         val scrolls = size < 40
@@ -1875,11 +1885,12 @@ private fun Dock(
                 Alignment.Center,
             ) { Icon(Icons.Outlined.Search, null, Modifier.size((shown * .46f).dp), tint = Color(colors.tonalFg)) }
         }
+        val extras: @Composable () -> Unit = { panels.forEach { p -> DockPanelButton(p, panel == p, shown, colors, editing) { panel = if (panel == p) null else p } } }
         if (scrolls) Row(
             row.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically,
-        ) { docked.forEach { icon(it) }; if (s.dockSearch) search() }
-        else Row(row, horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) { docked.forEach { icon(it) }; if (s.dockSearch) search() }
+        ) { docked.forEach { icon(it) }; if (s.dockSearch) search(); extras() }
+        else Row(row, horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) { docked.forEach { icon(it) }; if (s.dockSearch) search(); extras() }
         }
     }
 }

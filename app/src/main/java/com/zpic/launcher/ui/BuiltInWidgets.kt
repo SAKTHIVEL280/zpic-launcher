@@ -386,7 +386,7 @@ private class MusicUi(val title: String, val subtitle: String, val playing: Bool
 private class MusicActions(val playPause: () -> Unit, val next: () -> Unit, val previous: () -> Unit, val open: () -> Unit)
 
 @Composable
-fun MusicWidget(cell: HomeCell, ink: Color, s: Settings, preview: Boolean = false) {
+fun MusicWidget(cell: HomeCell, ink: Color, s: Settings, preview: Boolean = false, dock: Boolean = false) {
     val context = LocalContext.current
     val app = context.applicationContext as ZpicApp
     val scope = rememberCoroutineScope()
@@ -435,6 +435,8 @@ fun MusicWidget(cell: HomeCell, ink: Color, s: Settings, preview: Boolean = fals
         },
     )
     val colors = rememberWidgetColors(cell, ink)
+    // In the dock it's there only while there's music, as a slim bar.
+    if (dock) { if (now != null) Box(Modifier.fillMaxWidth().height(60.dp)) { BarPlayer(cell, ui, actions, colors) }; return }
     when (cell.musicStyle()) {
         MusicStyle.Disc -> DiscPlayer(cell, ui, actions, colors)
         MusicStyle.Card -> CardPlayer(cell, ui, actions, colors)
@@ -711,7 +713,7 @@ private fun MusicAppPicker(current: String?, onDismiss: () -> Unit, onPick: (Str
 // ---------------------------------------------------------------- Battery
 
 @Composable
-private fun rememberBattery(): Pair<Int, Boolean> {
+internal fun rememberBattery(): Pair<Int, Boolean> {
     val context = LocalContext.current
     var state by remember { mutableStateOf(-1 to false) }
     DisposableEffect(Unit) {

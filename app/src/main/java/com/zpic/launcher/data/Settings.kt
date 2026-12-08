@@ -156,6 +156,10 @@ data class Settings(
     val dockStyle: DockStyle = DockStyle.Plain,
     /** A search button at the dock's end, opening Zpic's search. */
     val dockSearch: Boolean = false,
+    /** What's playing, with play and skip, in a strip above the dock while there's music. */
+    val dockMusic: Boolean = false,
+    /** Buttons at the end of the dock that open a panel above it: "Calendar", "Battery". */
+    val dockPanels: List<String> = emptyList(),
     /** The dock's background colour; null uses the theme's. */
     val dockColor: Int? = null,
     val homeLabels: Boolean = true,

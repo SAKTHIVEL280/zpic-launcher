@@ -1126,6 +1126,13 @@ private fun HomePage(s: Settings, up: Up) {
             FilledTonalButton({ picking = true }) { Text(if (s.dock.isEmpty()) "Choose apps" else "Edit apps") }
         }
         if (s.showDock && s.dock.isNotEmpty()) Toggle("Search button", "A search button at the end of the dock", s.dockSearch) { v -> up { it.copy(dockSearch = v) } }
+        if (s.showDock && s.dock.isNotEmpty()) Toggle("Music in the dock", "What's playing, with play and skip, above the dock while there's music. Needs notification access", s.dockMusic) { v -> up { it.copy(dockMusic = v) } }
+        if (s.showDock && s.dock.isNotEmpty()) com.zpic.launcher.ui.DockPanel.entries.forEach { p ->
+            Toggle("${p.title} panel", when (p) {
+                com.zpic.launcher.ui.DockPanel.Calendar -> "A button at the end of the dock that opens your next events"
+                com.zpic.launcher.ui.DockPanel.Battery -> "A button at the end of the dock that opens the battery's level and charging"
+            }, p.name in s.dockPanels) { v -> up { it.copy(dockPanels = if (v) (it.dockPanels + p.name).distinct() else it.dockPanels - p.name) } }
+        }
         if (s.showDock && s.dock.isNotEmpty()) Choice("Background", DockStyle.entries, s.dockStyle, { when (it) { DockStyle.Plain -> "None"; DockStyle.Pill -> "Pill"; DockStyle.Bar -> "Card" } }, onPick = { v -> up { it.copy(dockStyle = v) } })
         if (s.showDock && s.dock.isNotEmpty() && s.dockStyle != DockStyle.Plain) ColorRow("Dock colour", s.dockColor, autoText = "From your theme", withAlpha = true) { c -> up { it.copy(dockColor = c) } }
         if (picking) DockSheet(allApps, s, { picking = false }) { keys -> up { it.copy(dock = keys, showDock = keys.isNotEmpty()) }; picking = false }
