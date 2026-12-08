@@ -1,17 +1,16 @@
 # Zpic Launcher: store listing
 
 **Short description (80 characters max)**
-A calm, Material You home screen with a free grid, smart groups and themed icons.
+A calm home screen: wallpapers that change as you unlock, a clock worth a look.
 
 **Full description**
-Zpic is a home screen that stays out of your way. It feels like stock Android, with Material You colour and expressive motion, and everything else is yours to arrange.
+Zpic feels like your phone's own launcher, until you want it to be more. A calm home screen with Material You colour and expressive motion, and all the depth you want one layer down.
 
-- Home grid: place the clock, widgets, apps and folders anywhere, across as many pages as you like
-- Four app pages: names A to Z, icons, custom pages, or smart groups
-- Themed icons for every app, even ones built from flat images
-- 12 clock styles, and 60 wallpapers you can recolour
-- Notification shelf, gestures, a dock, and a daily intention
-- Focus modes and a gentle pause before distracting apps
+- Wallpapers that unlock with you: eight original scenes whose lock screen moment turns into home's as you unlock, drawing nothing at rest
+- A clock worth looking at: fifteen styles from live previews, with digits that roll, flip, pull focus or rebuild dot by dot
+- Home arranged your way: a fine grid, pages, folders, widget stacks, a notification shelf, an advanced dock and undo
+- Widgets that belong: Glance, music, calendar, timer, notes, voice notes, world clock, screen time and games, fitting any size
+- Four app pages, themed icons for every app, gestures including pinches, focus modes and a gentle pause
 - No ads, no account, no tracking
 
 **Category:** Personalization

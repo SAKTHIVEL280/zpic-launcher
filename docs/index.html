@@ -3,69 +3,134 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Zpic Launcher: free, open-source minimal Android launcher with Material You</title>
-<meta name="description" content="Zpic is a free, open-source Android launcher with a minimal home screen, Material You colours, a text-only A to Z app list, themed icons for every app, smart app groups and no ads.">
+<title>Zpic Launcher: a calm, minimal Android launcher with wallpapers that change as you unlock</title>
+<meta name="description" content="Zpic is a free, open-source Android launcher: a calm home screen with Material You colour, a clock worth looking at, wallpapers that change as you unlock, widgets that fit any size and customization one layer down. No ads, no tracking.">
 <link rel="canonical" href="https://sakthivel280.github.io/zpic-launcher/">
 <link rel="icon" href="icon.png">
+<meta name="theme-color" content="#0f1020" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f6fb" media="(prefers-color-scheme: light)">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Zpic Launcher: minimal, open-source Android launcher">
-<meta property="og:description" content="Minimal home screen, Material You colours, themed icons, smart groups. Free, no ads, no tracking.">
+<meta property="og:title" content="Zpic Launcher: a calm, minimal Android launcher">
+<meta property="og:description" content="Wallpapers that change as you unlock, a clock worth looking at, Material You colour. Free and open source, no ads, no tracking.">
 <meta property="og:url" content="https://sakthivel280.github.io/zpic-launcher/">
 <meta property="og:image" content="https://sakthivel280.github.io/zpic-launcher/social.png">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
 {"@context":"https://schema.org","@graph":[
-{"@type":"SoftwareApplication","name":"Zpic Launcher","applicationCategory":"UtilitiesApplication","operatingSystem":"Android 10 or later","softwareVersion":"1.8.1","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"url":"https://sakthivel280.github.io/zpic-launcher/","downloadUrl":"https://github.com/SAKTHIVEL280/zpic-launcher/releases/latest","codeRepository":"https://github.com/SAKTHIVEL280/zpic-launcher","image":"https://sakthivel280.github.io/zpic-launcher/icon.png","screenshot":"https://sakthivel280.github.io/zpic-launcher/screenshots/home.png","description":"A free, open-source minimal Android launcher with Material You colours, a text-only app list, themed icons and smart app groups."},
+{"@type":"SoftwareApplication","name":"Zpic Launcher","applicationCategory":"UtilitiesApplication","operatingSystem":"Android 10 or later","softwareVersion":"1.9.0","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"url":"https://sakthivel280.github.io/zpic-launcher/","downloadUrl":"https://github.com/SAKTHIVEL280/zpic-launcher/releases/latest","codeRepository":"https://github.com/SAKTHIVEL280/zpic-launcher","image":"https://sakthivel280.github.io/zpic-launcher/icon.png","screenshot":"https://sakthivel280.github.io/zpic-launcher/screenshots/home.png","description":"A free, open-source minimal Android launcher with Material You colour, wallpapers that change as you unlock, fifteen clock styles, widgets that fit any size, themed icons and smart app groups."},
 {"@type":"FAQPage","mainEntity":[
-{"@type":"Question","name":"What is Zpic Launcher?","acceptedAnswer":{"@type":"Answer","text":"Zpic is a free, open-source home screen app for Android 10 and later. It has a minimal grid home screen, Material You colours, and four app page layouts."}},
+{"@type":"Question","name":"What is Zpic Launcher?","acceptedAnswer":{"@type":"Answer","text":"Zpic is a free, open-source home screen app for Android 10 and later: a calm home screen with Material You colour, a clock with fifteen styles, wallpapers that change as you unlock, widgets that fit any size, and customization kept one layer down."}},
 {"@type":"Question","name":"Is Zpic Launcher free?","acceptedAnswer":{"@type":"Answer","text":"Yes. It is free and open source under the Apache 2.0 licence, with no ads and no tracking. It goes online only to check GitHub for its own updates, which you can turn off."}},
-{"@type":"Question","name":"Does Zpic theme icons for apps without a themed icon?","acceptedAnswer":{"@type":"Answer","text":"Yes. Zpic uses an app's monochrome icon when it has one. Otherwise it derives a logo from the icon image, and falls back to a letter."}},
-{"@type":"Question","name":"Is Zpic on the Play Store?","acceptedAnswer":{"@type":"Answer","text":"Not yet. Install the APK from GitHub Releases."}}
+{"@type":"Question","name":"What are moving wallpapers?","acceptedAnswer":{"@type":"Answer","text":"Each of Zpic's eight wallpapers is a moment that turns into another, like night lifting over hills. Set moving, the lock screen shows the first moment and unlocking plays the change into the home screen's. It draws nothing the rest of the time, so it costs no battery at rest."}},
+{"@type":"Question","name":"Does Zpic theme icons for apps without a themed icon?","acceptedAnswer":{"@type":"Answer","text":"Yes. Zpic uses an app's monochrome icon when it has one. Otherwise it lifts the logo off the icon image, and falls back to a letter."}},
+{"@type":"Question","name":"Is Zpic on the Play Store?","acceptedAnswer":{"@type":"Answer","text":"Not yet. Install the APK from GitHub Releases; Zpic then keeps itself up to date."}}
 ]}]}
 </script>
 <style>
-:root{--bg:#f6f6fb;--fg:#15172b;--mute:#555a78;--card:#fff;--line:#e2e3ee;--accent:#2a2f6b}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1020;--fg:#eceefb;--mute:#a4a8c4;--card:#1a1b30;--line:#2c2e48;--accent:#9da8ff}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 system-ui,sans-serif}
-main{max-width:920px;margin:auto;padding:48px 16px}h1{font-size:clamp(32px,6vw,48px);line-height:1.1;margin:16px 0}h2{margin-top:48px}
-.lead{font-size:20px;color:var(--mute)}.btn{display:inline-block;background:var(--accent);color:var(--bg);padding:12px 22px;border-radius:99px;text-decoration:none;font-weight:600;margin:8px 8px 0 0}
-.shots{display:flex;gap:12px;overflow-x:auto;padding:8px 0}.shots img{height:440px;border-radius:20px;border:1px solid var(--line)}
-table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--line);padding:10px 8px;text-align:left}dt{font-weight:600;margin-top:16px}dd{margin:4px 0 0;color:var(--mute)}a{color:var(--accent)}
+:root{--bg:#f6f6fb;--fg:#15172b;--mute:#5a5f7d;--card:#ffffff;--line:#e3e4ef;--accent:#3a43a8;--on:#ffffff;--glow:rgba(91,110,225,.18)}
+@media (prefers-color-scheme:dark){:root{--bg:#0d0e1c;--fg:#eceefb;--mute:#a6aac6;--card:#16172b;--line:#272944;--accent:#a9b3ff;--on:#0d0e1c;--glow:rgba(120,135,255,.22)}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:3px}
+main{max-width:1040px;margin:auto;padding:0 20px 72px}
+.hero{position:relative;text-align:center;padding:72px 0 40px}
+.hero:before{content:"";position:absolute;inset:-40px -20% auto;height:520px;background:radial-gradient(60% 60% at 50% 30%,var(--glow),transparent 70%);z-index:-1}
+.hero img.icon{width:96px;height:96px;border-radius:26px;box-shadow:0 18px 48px var(--glow)}
+h1{font-size:clamp(34px,6vw,56px);line-height:1.05;letter-spacing:-.02em;margin:22px auto 14px;max-width:16ch}
+.lead{font-size:clamp(18px,2.4vw,21px);color:var(--mute);max-width:40ch;margin:0 auto}
+.cta{margin-top:28px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.btn{display:inline-block;padding:13px 24px;border-radius:99px;text-decoration:none;font-weight:600;border:1px solid var(--line);color:var(--fg);background:var(--card);transition:transform .2s cubic-bezier(.2,0,0,1)}
+.btn.primary{background:var(--accent);color:var(--on);border-color:transparent}
+.btn:hover{transform:translateY(-1px)}
+.note{color:var(--mute);font-size:14px;margin-top:14px}
+.shots{display:flex;gap:16px;overflow-x:auto;padding:28px 4px 8px;scroll-snap-type:x proximity;scroll-padding-left:4px}
+.shots img:first-child{margin-left:auto}.shots img:last-child{margin-right:auto}
+.shots img{height:min(560px,72vh);border-radius:28px;border:1px solid var(--line);scroll-snap-align:start;box-shadow:0 24px 60px rgba(0,0,0,.18)}
+h2{font-size:clamp(26px,3.6vw,34px);letter-spacing:-.01em;margin:72px 0 8px}
+.sub{color:var(--mute);margin:0 0 24px;max-width:60ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:22px 22px 20px}
+.card h3{margin:0 0 6px;font-size:18px}
+.card p{margin:0;color:var(--mute);font-size:16px}
+a.card{display:block;text-decoration:none;color:inherit;transition:border-color .2s}
+a.card:hover{border-color:var(--accent)}
+table{border-collapse:collapse;width:100%;background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+td,th{border-bottom:1px solid var(--line);padding:14px 16px;text-align:left;vertical-align:top}
+tr:last-child td,tr:last-child th{border-bottom:0}
+th{width:28%;font-weight:600}
+td{color:var(--mute)}
+details{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 20px;margin:10px 0}
+summary{font-weight:600;cursor:pointer}
+details p{color:var(--mute);margin:10px 0 2px}
+footer{margin-top:72px;padding-top:24px;border-top:1px solid var(--line);color:var(--mute);font-size:15px;display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
+@media (prefers-reduced-motion:reduce){.btn{transition:none}}
 </style>
 </head>
 <body><main>
-<img src="icon.png" width="88" height="88" alt="Zpic Launcher icon" style="border-radius:22px">
-<h1>Zpic Launcher: a minimal Android launcher with Material You</h1>
-<p class="lead">A free, open-source home screen for Android 10 and later. Calm by default, with a grid you control, themed icons for every app, and no ads or tracking.</p>
-<a class="btn" href="https://github.com/SAKTHIVEL280/zpic-launcher/releases/latest">Download the APK</a>
-<a class="btn" href="https://github.com/SAKTHIVEL280/zpic-launcher">View source on GitHub</a>
-<h2>Screenshots</h2>
-<div class="shots">
-<img src="screenshots/home.png" alt="Zpic minimal home screen with clock and pinned apps" loading="lazy">
-<img src="screenshots/edit.png" alt="Arranging the home screen on a grid" loading="lazy">
-<img src="screenshots/app-list.png" alt="Text-only A to Z app list with animated alphabet rail" loading="lazy">
-<img src="screenshots/groups.png" alt="Smart app groups" loading="lazy">
-<img src="screenshots/custom-page.png" alt="Custom paged app screen" loading="lazy">
-<img src="screenshots/wallpapers.png" alt="Wallpaper designs you can recolour" loading="lazy">
-<img src="screenshots/clock.png" alt="Clock styles" loading="lazy">
+
+<section class="hero">
+<img class="icon" src="icon.png" alt="Zpic Launcher icon">
+<h1>A calm home screen, with depth one layer down.</h1>
+<p class="lead">Zpic feels like your phone's own launcher, until you want it to be more. Free, open source, and nothing collected.</p>
+<div class="cta">
+<a class="btn primary" href="https://github.com/SAKTHIVEL280/zpic-launcher/releases/latest">Download the APK</a>
+<a class="btn" href="https://github.com/SAKTHIVEL280/zpic-launcher">View the source</a>
 </div>
-<h2>Features</h2>
+<p class="note">Android 10 and later · about 5 MB · updates itself from GitHub</p>
+</section>
+
+<div class="shots">
+<img src="screenshots/home.png" alt="Zpic's home screen with a stacked clock, Glance, music and search widgets over the Daybreak wallpaper" loading="lazy">
+<img src="screenshots/wallpapers.png" alt="The wallpaper picker: scenes that change as you unlock" loading="lazy">
+<img src="screenshots/clock.png" alt="Clock styles picked from live previews" loading="lazy">
+<img src="screenshots/edit.png" alt="Arranging the home screen on its grid" loading="lazy">
+<img src="screenshots/app-list.png" alt="The A to Z app list with its letter rail" loading="lazy">
+<img src="screenshots/groups.png" alt="Smart app groups" loading="lazy">
+</div>
+
+<h2>Made to be lived with</h2>
+<p class="sub">The parts you see every day, done carefully.</p>
+<div class="grid">
+<div class="card"><h3>Wallpapers that unlock with you</h3><p>Eight original scenes, each a moment that turns into another: night lifts over the hills, the moon slides off the sun, a bud opens, a door swings open onto light. The lock screen shows the first moment; unlocking plays the change. At rest it draws nothing.</p></div>
+<div class="card"><h3>A clock worth looking at</h3><p>Fifteen styles, from a split-flap card to a dot matrix with one red dot, each in its own designs and typefaces. Digits roll like an odometer, flip, pull focus or rebuild dot by dot.</p></div>
+<div class="card"><h3>Home, arranged your way</h3><p>A fine grid, pages, folders, widget stacks, a notification shelf and an advanced dock. Hold anything to move it, pull a corner to resize, pinch in to arrange, undo if you change your mind.</p></div>
+<div class="card"><h3>Widgets that belong</h3><p>Glance, music, calendar, timer, notes, voice notes, world clock, screen time, games and more, drawn by Zpic to fit any size and take your theme's colours.</p></div>
+<div class="card"><h3>Gestures for everything</h3><p>Swipes, double-tap, pinches and two-finger swipes, each bound to what you like, each shown being made before you choose.</p></div>
+<div class="card"><h3>Private by design</h3><p>No ads, no account, no tracking. Zpic goes online only to check GitHub for its own updates, and every permission waits until a feature you turn on needs it.</p></div>
+</div>
+
+<h2>Everything, at a glance</h2>
+<p class="sub">Every option is one search away inside Zpic. The <a href="https://github.com/SAKTHIVEL280/zpic-launcher/blob/main/FEATURES.md">full list</a> says where each one lives.</p>
 <table>
-<tr><th>Home screen</th><td>Fine grid of up to 16 columns and 20 rows, multiple pages, widgets, widget stacks, folders, a dock, undo and layout presets</td></tr>
-<tr><th>App pages</th><td>Text-only A to Z list, icon grid, custom pages, or smart groups</td></tr>
-<tr><th>Icons</th><td>Themed icons for every app, 7 shapes, and Nova-compatible icon packs</td></tr>
-<tr><th>Colour</th><td>Material You system colours, colours from your wallpaper, or your own</td></tr>
-<tr><th>Clocks and wallpapers</th><td>12 clock options and 60 original wallpapers you can recolour</td></tr>
-<tr><th>Focus</th><td>Scheduled focus modes, a pause before distracting apps, daily open counts and hidden apps</td></tr>
-<tr><th>Notifications</th><td>A notification shelf on the home screen that shows and opens notifications in place, plus notification dots</td></tr>
-<tr><th>Search</th><td>Apps, contacts and phone settings, with a built-in calculator</td></tr>
+<tr><th>Wallpaper</th><td>Daybreak, Eclipse, Bloom, Aperture, Doorway, Orbit, Paper and Signal, in three colour sets each, set moving or still; or your own photos</td></tr>
+<tr><th>Clock</th><td>Fifteen styles and their designs, typefaces, four ways for digits to change, an entrance at your speed, and a frame it keeps or stretches to fill</td></tr>
+<tr><th>Home screen</th><td>A grid up to 16 × 20, pages, widgets and stacks, folders, an advanced dock, a notification shelf, undo, presets and shareable layouts</td></tr>
+<tr><th>App pages</th><td>A to Z names, an icon grid, your own pages or smart groups, with category chips and a Recent card</td></tr>
+<tr><th>Icons</th><td>Themed icons for every app, even flat images; six styles, seven shapes and Nova-compatible icon packs</td></tr>
+<tr><th>Colour and style</th><td>Material You, colours from your wallpaper or your own; Standard or Blur surfaces; light, dark and pure black</td></tr>
+<tr><th>Motion</th><td>Expressive, Calm or Reduced, with speed and bounce; solid and calm, never liquid</td></tr>
+<tr><th>Focus</th><td>Scheduled focus modes, a short pause before distracting apps, daily open counts and hidden apps</td></tr>
+<tr><th>Search</th><td>Apps, contacts, Zpic's settings, phone settings, app shortcuts, a calculator and the web</td></tr>
 </table>
-<h2>FAQ</h2>
-<dl>
-<dt>What is Zpic Launcher?</dt><dd>Zpic is a free, open-source home screen app for Android 10 and later. It has a minimal grid home screen, Material You colours, and four app page layouts.</dd>
-<dt>Is Zpic Launcher free?</dt><dd>Yes. It is free and open source under the Apache 2.0 licence, with no ads and no tracking. It goes online only to check GitHub for its own updates, which you can turn off.</dd>
-<dt>Does Zpic theme icons for apps without a themed icon?</dt><dd>Yes. Zpic uses an app's monochrome icon when it has one. Otherwise it derives a logo from the icon image, and falls back to a letter.</dd>
-<dt>Is Zpic on the Play Store?</dt><dd>Not yet. Install the APK from GitHub Releases.</dd>
-</dl>
-<h2>Guides</h2><ul><li><a href="minimal-launcher-android.html">Minimal Android launcher, free and open source</a></li><li><a href="text-launcher-android.html">Text-only Android launcher with an A to Z app list</a></li><li><a href="material-you-launcher.html">Material You launcher for Android with themed icons</a></li><li><a href="themed-icons-launcher.html">Launcher that themes every app icon on Android</a></li><li><a href="open-source-launcher-alternative.html">Open-source launcher alternative for Android</a></li></ul>
+
+<h2>Questions</h2>
+<details><summary>Is Zpic free?</summary><p>Yes. It's free and open source under the Apache 2.0 licence, with no ads and no tracking. It goes online only to check GitHub for its own updates, which you can turn off.</p></details>
+<details><summary>What are moving wallpapers?</summary><p>Each wallpaper is a moment that turns into another. Set moving, the lock screen shows the first moment and unlocking plays the change into home's. It draws nothing the rest of the time, so it costs no battery at rest. Set still, the lock screen and home each get one of the two moments.</p></details>
+<details><summary>Does Zpic theme icons for apps without a themed icon?</summary><p>Yes. It uses an app's monochrome icon when there is one; otherwise it lifts the logo off the icon image, and falls back to a letter.</p></details>
+<details><summary>Is Zpic on the Play Store?</summary><p>Not yet. Install the APK from GitHub Releases, and Zpic keeps itself up to date from there.</p></details>
+
+<h2>Guides</h2>
+<div class="grid">
+<a class="card" href="minimal-launcher-android.html"><h3>Minimal Android launcher</h3><p>Free and open source, calm by default.</p></a>
+<a class="card" href="text-launcher-android.html"><h3>Text-only launcher</h3><p>An A to Z app list with a letter rail.</p></a>
+<a class="card" href="material-you-launcher.html"><h3>Material You launcher</h3><p>Colour from your wallpaper, themed icons.</p></a>
+<a class="card" href="themed-icons-launcher.html"><h3>Themed icons for every app</h3><p>Even the ones that ship none.</p></a>
+<a class="card" href="open-source-launcher-alternative.html"><h3>An open-source alternative</h3><p>To Nova, Niagara, Lawnchair and Olauncher.</p></a>
+</div>
+
+<footer>
+<span>Zpic Launcher · Apache 2.0</span>
+<span><a href="https://github.com/SAKTHIVEL280/zpic-launcher/releases/latest">Releases</a> · <a href="https://github.com/SAKTHIVEL280/zpic-launcher">Source</a> · <a href="https://github.com/SAKTHIVEL280/zpic-launcher/blob/main/store/PRIVACY.md">Privacy</a></span>
+</footer>
 </main></body></html>
