@@ -349,8 +349,8 @@ private fun SettingsRoot(settings: Settings, direct: String?, finish: () -> Unit
                     owner.lifecycle.addObserver(observer)
                     onDispose { owner.lifecycle.removeObserver(observer) }
                 }
-                CompositionLocalProvider(LocalFound provides found, LocalResumes provides resumes, LocalSections provides sections) { when (current) {
-                    null -> if (settings.onboarded) Index(settings, update, query, { query = it }) { page, row -> found = row; route = page } else Welcome(settings, update)
+                CompositionLocalProvider(LocalFound provides found, LocalResumes provides resumes, LocalSections provides sections, LocalShowAll provides settings.showAllOptions) { when (current) {
+                    null -> if (settings.onboarded) Index(settings, update, query, { query = it }) { page, row -> found = row; if (page == "Customize") query = "" else route = page } else Welcome(settings, update)
                     "Look and feel" -> Look(settings, update)
                     "Clock" -> ClockPage(settings, update)
                     "Home screen" -> HomePage(settings, update)
@@ -394,6 +394,29 @@ private fun RowSurface(modifier: Modifier = Modifier, key: String? = null, conte
     val tint = MaterialTheme.colorScheme.primaryContainer
     val flash = if (found == null) Modifier else Modifier.bringIntoViewRequester(found.requester).drawBehind { drawRect(tint.copy(alpha = found.flash.value)) }
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceBright).then(flash).then(modifier).padding(horizontal = 20.dp, vertical = 16.dp)) { content() }
+}
+
+/** Settings shows every option, folded ones included (Show every option on the first page). */
+private val LocalShowAll = compositionLocalOf { false }
+
+/**
+ * Fine-tuning that most people never need, folded into one "More options" row that names what's inside. It opens
+ * in place with a tap, stays open while the page is, and is always open with Show every option on, or when search
+ * opened one of its [rows] (their titles, so search can find them).
+ */
+@Composable
+private fun More(rows: List<String>, content: @Composable () -> Unit) {
+    val found = LocalFound.current
+    var open by rememberSaveable(rows.first()) { mutableStateOf(false) }
+    if (open || LocalShowAll.current || found in rows) { content(); return }
+    val scheme = MaterialTheme.colorScheme
+    val haptics = LocalHaptics.current
+    RowSurface(Modifier.clickable { haptics?.tick(); open = true }, key = "More: " + rows.first()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TwoLine("More options", rows.joinToString(", "), Modifier.weight(1f))
+            Icon(Icons.Outlined.ExpandMore, null, Modifier.padding(start = 12.dp).size(22.dp), tint = scheme.onSurfaceVariant)
+        }
+    }
 }
 
 /** One titled group on a page, for the section bar: where it is, and how to scroll to it. */
@@ -605,6 +628,9 @@ private fun Index(s: Settings, up: Up, query: String, onQuery: (String) -> Unit,
                 }
             }
         }
+    }
+    Group {
+        Toggle("Show every option", "Fine-tuning folded under More options in each page shows straight away", s.showAllOptions) { v -> up { it.copy(showAllOptions = v) } }
     }
 }
 
@@ -964,12 +990,14 @@ private fun Look(s: Settings, up: Up) {
         if (s.darkColours != null) Choice("Editing colours for", listOf(false, true), editingDark, { if (it) "Dark theme" else "Light theme" }, onPick = { editingDark = it })
         ColorRow("Text on the wallpaper", shown.homeTextColor, autoText = "Automatic: white or dark to suit the wallpaper") { c -> set(ColourSlot.HomeText, c) }
         Toggle("Text shadow", "A soft shadow under light text, for busy wallpapers", s.homeShadow) { v -> up { it.copy(homeShadow = v) } }
+        More(listOf("Clock colour", "Date and info lines", "Icon background", "Icon symbol", "Dock background", "App pages background")) {
         ColorRow("Clock colour", shown.colourOf(ColourSlot.Clock), autoText = "Wallpaper or theme colour, as set on the Clock page", inUse = s.clockColor) { c -> set(ColourSlot.Clock, c) }
         ColorRow("Date and info lines", shown.dateColor, autoText = "Same as the text on the wallpaper") { c -> set(ColourSlot.Date, c) }
         ColorRow("Icon background", shown.iconBgColor, autoText = "From your theme", hint = "Tonal, surface, two-tone and monogram icons. Full colour icons keep their own") { c -> set(ColourSlot.IconBg, c) }
         ColorRow("Icon symbol", shown.iconFgColor, autoText = "From your theme", hint = "Every icon style except full colour") { c -> set(ColourSlot.IconFg, c) }
         if (s.showDock && s.dockStyle != DockStyle.Plain) ColorRow("Dock background", shown.dockColor, autoText = "From your theme", withAlpha = true) { c -> set(ColourSlot.Dock, c) }
         ColorRow("App pages background", shown.drawerColor, autoText = "From your theme", hint = "Text on it adjusts to stay readable") { c -> set(ColourSlot.Drawer, c) }
+        }
         val anyColour = s.colours().isNotEmpty() || s.darkColours != null || com.zpic.launcher.data.gridOf(s).any { it.tint != null || it.bg != null }
         if (anyColour) {
             var resetting by remember { mutableStateOf(false) }
@@ -1045,9 +1073,11 @@ private fun MotionGroups(s: Settings, up: Up) {
     if (!reduced) Group("Effects") {
         if (s.surfaceStyle == com.zpic.launcher.data.SurfaceStyle.Blur) Note("Blur behind", "On with the Blur style")
         else Toggle("Blur behind", "Home frosts behind the app pages, folders and notification cards. Heavier on older phones", s.blurBackdrop) { v -> up { it.copy(blurBackdrop = v) } }
+        More(listOf("Living widgets", "Settle in on return", "Home moves with apps")) {
         Toggle("Living widgets", "Records turn, rings fill, a charging ring ripples. Only while home is on screen", s.motionWidgets) { v -> up { it.copy(motionWidgets = v) } }
         Toggle("Settle in on return", "Home's widgets and clock arrive each time you come home", s.motionEntrance) { v -> up { it.copy(motionEntrance = v) } }
         Toggle("Home moves with apps", "Home eases back as an app opens and settles in when you return", s.motionReturn) { v -> up { it.copy(motionReturn = v) } }
+        }
         Choice("Home pages", com.zpic.launcher.data.PageEffect.entries, s.pageEffect, { it.title }, hint = "How pages move as you swipe between them", onPick = { v -> up { it.copy(pageEffect = v) } })
         Choice("App pages open by", com.zpic.launcher.data.DrawerEffect.entries, s.drawerEffect, { it.title }, onPick = { v -> up { it.copy(drawerEffect = v) } })
     }
@@ -1151,8 +1181,10 @@ private fun ClockPage(s: Settings, up: Up) {
             pickingClock = false
             if (c != null) up { it.copy(clockTint = ClockTint.Custom, clockColor = c) }
         }
+        More(listOf("Typeface", "Date and info lines")) {
         Choice("Typeface", listOf<FontChoice?>(null) + FontChoice.entries, s.clockFont, { it?.name ?: "Same as the app" }, hint = "The Nothing pixel faces keep their own", onPick = { v -> up { it.copy(clockFont = v) } })
         ColorRow("Date and info lines", s.dateColor, autoText = "Same as the text on the wallpaper") { c -> up { it.copy(dateColor = c) } }
+        }
     }
     Group("Time and date") {
         Choice("Hour format", HourFormat.entries, s.hourFormat, { when (it) { HourFormat.System -> "System"; HourFormat.H12 -> "12-hour"; HourFormat.H24 -> "24-hour" } }, onPick = { v -> up { it.copy(hourFormat = v) } })
@@ -1215,10 +1247,12 @@ private fun HomePage(s: Settings, up: Up) {
         Range("Icon size", s.iconSize.toFloat(), 40f..72f, 15, { "${it.roundToInt()} dp" }) { v -> up { it.copy(iconSize = v.roundToInt()) } }
         Toggle("App labels", null, s.homeLabels) { v -> up { it.copy(homeLabels = v) } }
         if (s.homeLabels) Range("Label size", s.homeLabelSize.toFloat(), 9f..18f, 8, { "${it.roundToInt()} sp" }) { v -> up { it.copy(homeLabelSize = v.roundToInt()) } }
+        More(listOf("Lock layout", "Hide status bar", "Page indicator")) {
         Toggle("Lock layout", "Stops items being moved by accident", s.lockLayout) { v -> up { it.copy(lockLayout = v) } }
         Toggle("Hide status bar", "Swipe down from the edge to see it", s.hideStatusBar) { v -> up { it.copy(hideStatusBar = v) } }
         Choice("Page indicator", com.zpic.launcher.data.PageDots.entries, s.pageDots, { when (it) { com.zpic.launcher.data.PageDots.Dots -> "Dots"; com.zpic.launcher.data.PageDots.Line -> "Line"; com.zpic.launcher.data.PageDots.Hidden -> "Hidden" } },
             hint = "Shows with more than one page", onPick = { v -> up { it.copy(pageDots = v) } })
+        }
     }
     Group("Dock") {
         var picking by remember { mutableStateOf(false) }
@@ -1412,10 +1446,12 @@ private fun AppsPage(s: Settings, up: Up) {
     }
     Group("Search") {
         PermissionToggle("Search contacts", "Stays on your phone", Manifest.permission.READ_CONTACTS, s.searchContacts) { v -> up { it.copy(searchContacts = v) } }
+        More(listOf("Search app shortcuts", "Search bar", "Open keyboard with apps", "Open the only match")) {
         Toggle("Search app shortcuts", "Things apps can jump straight to, like a new message or a saved place", s.searchShortcuts) { v -> up { it.copy(searchShortcuts = v) } }
         Choice("Search bar", SearchPosition.entries, s.searchPosition, { when (it) { SearchPosition.Bottom -> "Bottom"; SearchPosition.Top -> "Top" } }, onPick = { v -> up { it.copy(searchPosition = v) } })
         Toggle("Open keyboard with apps", "Start typing as soon as the page opens", s.autoKeyboard) { v -> up { it.copy(autoKeyboard = v) } }
         Toggle("Open the only match", "Launch as soon as search finds one app", s.autoLaunch) { v -> up { it.copy(autoLaunch = v) } }
+        }
     }
 }
 

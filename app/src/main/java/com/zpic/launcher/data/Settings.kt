@@ -123,6 +123,8 @@ data class Settings(
     /** The clock assembles itself each time home comes back. */
     val clockIntro: Boolean = true,
     val clockFit: ClockFit = ClockFit.Fill,
+    /** Settings shows the fine-tuning it otherwise folds under More options. */
+    val showAllOptions: Boolean = false,
     val clockTint: ClockTint = ClockTint.Wallpaper,
     /** The clock's own colour when [clockTint] is Custom, as ARGB. */
     val clockColor: Int = 0xFFFFFFFF.toInt(),
