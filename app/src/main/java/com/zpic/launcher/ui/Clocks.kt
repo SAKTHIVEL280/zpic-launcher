@@ -138,6 +138,9 @@ val ClockStyle.title: String get() = when (this) {
     ClockStyle.Hidden -> "No clock"
 }
 
+/** Styles set in type, which the clock's own typeface changes; the rest draw their digits (dots, segments, hands). */
+val ClockStyle.takesTypeface: Boolean get() = this != ClockStyle.Dots && this != ClockStyle.Segment && this != ClockStyle.Analog && this != ClockStyle.Hidden
+
 /** The design chosen for [style], or its default. */
 fun Settings.clockDesign(style: ClockStyle = clock): String {
     val designs = clockDesigns[style].orEmpty()
@@ -826,7 +829,7 @@ fun ClockFace(s: Settings, ink: Color, resumeTick: Int, horizontal: Alignment.Ho
                         tag()
                     }
                     ClockStyle.Small -> {
-                        val b = base.merge(MaterialTheme.typography.headlineMedium).copy(fontSize = 28.sp, fontWeight = weight(FontWeight.Normal), fontFeatureSettings = "tnum")
+                        val b = base.merge(MaterialTheme.typography.headlineMedium).copy(fontSize = 28.sp, fontWeight = weight(FontWeight.Normal), fontFeatureSettings = "tnum").let { st -> clockFamily?.let { st.copy(fontFamily = it) } ?: st }
                         val frame = when (design) {
                             "Pill" -> Modifier.clip(RoundedCornerShape(50)).background(colors.surfaceContainerHigh.copy(alpha = .8f)).padding(horizontal = 16.dp, vertical = 6.dp)
                             "Outline" -> Modifier.border(1.5.dp, face.copy(alpha = .7f), RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 6.dp)

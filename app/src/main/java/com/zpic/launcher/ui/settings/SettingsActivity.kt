@@ -202,6 +202,7 @@ import com.zpic.launcher.ui.AppMultiPickerSheet
 import com.zpic.launcher.ui.GestureDemo
 import com.zpic.launcher.ui.GestureKind
 import com.zpic.launcher.ui.title
+import com.zpic.launcher.ui.takesTypeface
 import com.zpic.launcher.ui.icon
 import com.zpic.launcher.ui.ClockFace
 import com.zpic.launcher.ui.DOCK_MAX
@@ -1234,8 +1235,16 @@ private fun ClockPage(s: Settings, up: Up) {
             pickingClock = false
             if (c != null) up { it.copy(clockTint = ClockTint.Custom, clockColor = c) }
         }
-        More(listOf("Typeface", "Date and info lines")) {
-        Choice("Typeface", listOf<FontChoice?>(null) + FontChoice.entries, s.clockFont, { it?.title ?: "Same as the app" }, hint = "The Dot matrix faces keep their own", onPick = { v -> up { it.copy(clockFont = v) } })
+        // The clock's typeface, shown as the time in each font: for the styles set in type. Dot matrix, Segment and
+        // Analog draw their own digits, so there it isn't offered.
+        if (s.clock.takesTypeface) RowSurface(key = "Typeface") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TwoLine("Typeface", s.clockFont?.title ?: "The style's own")
+                val fonts = listOf<FontChoice?>(null) + FontChoice.entries
+                ClockGallery(fonts.map { f -> (f?.title ?: "Style's own") to s.copy(clockFont = f) }, fonts.indexOf(s.clockFont), columns = 3) { i -> up { it.copy(clockFont = fonts[i]) }; replay++ }
+            }
+        }
+        More(listOf("Date and info lines")) {
         ColorRow("Date and info lines", s.dateColor, autoText = "Same as the text on the wallpaper") { c -> up { it.copy(dateColor = c) } }
         }
     }
