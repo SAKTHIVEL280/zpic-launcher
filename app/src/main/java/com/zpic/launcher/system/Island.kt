@@ -231,6 +231,12 @@ class IslandHost(private val service: AccessibilityService) {
                         ms.isActive = true
                     }
                     "stop" -> { testSession?.release(); testSession = null }
+                    // A camera hole where the test phone has none: x and y of its middle and its size, px.
+                    "hole" -> {
+                        val d = frame.value.density
+                        frame.value = frame.value.copy(hole = IslandGeometry.Hole(i.getFloatExtra("x", 540f), i.getFloatExtra("y", 22f * d), i.getFloatExtra("size", 30f * d), i.getFloatExtra("size", 30f * d)))
+                    }
+                    "realhole" -> readFrame()
                     "windows" -> android.util.Log.i("ZISLAND", "windows: " + runCatching { service.windows.joinToString { w -> "${w.type}:${w.title}:${android.graphics.Rect().also { w.getBoundsInScreen(it) }}" } }.getOrDefault("?"))
                 }
             }
