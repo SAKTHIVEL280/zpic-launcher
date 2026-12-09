@@ -51,3 +51,7 @@ The words the code and its reviews use for Zpic's concepts. Architecture terms (
 **Your colours**: colours a person picks instead of the automatic ones: the clock (Custom clock tint), the text on the wallpaper, the date lines, icon background and symbol, the dock and the app pages. Null means automatic, chosen to suit the wallpaper and theme.
 
 **Item colour**: one home item's own text colour (`tint`) and, for Zpic's widgets, folders and the shelf, its background (`bg`). It wins over Your colours for that item.
+
+**Dynamic island**: the black shape Zpic's accessibility service draws around the camera cutout over every app (`IslandHost`, `IslandGeometry`). It is **compact** around the hole (music's cover and progress, the torch), **wide** for a moment's news (charging, sound mode) and a **card** when open (the player) or for a new notification. A hole to one side grows the island toward the middle. Its window is only as big as the island, so nothing else on screen loses a touch, and it steps aside when the status bar's window leaves the screen (full-screen apps).
+
+**Joined shelf**: the notification shelf against the left or right side of home, carried out to the screen's edge with its corners there curving outward along it. Home draws its body behind the pages (`LocalShelfJoins`), since the pages clip at their own edges; the shelf keeps its icons. Not while arranging.

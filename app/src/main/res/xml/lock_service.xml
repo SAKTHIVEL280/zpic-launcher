@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Subscribes to no events: locking only needs performGlobalAction, so nothing on screen is ever sent to Zpic. -->
+<!-- Locking only needs performGlobalAction. With the dynamic island on, the service also looks at which windows are on
+     screen (never what's in them), to step aside when an app hides the status bar for a full-screen video or game. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:canRetrieveWindowContent="false"
+    android:canRetrieveWindowContent="true"
+    android:notificationTimeout="150"
     android:description="@string/lock_service_desc" />

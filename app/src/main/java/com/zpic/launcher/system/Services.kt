@@ -8,13 +8,29 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Exists only to reach Android's global actions: locking (the one lock API that keeps fingerprint unlock working),
- * recent apps and a screenshot, each only when a gesture you chose asks for it.
+ * Exists to reach Android's global actions: locking (the one lock API that keeps fingerprint unlock working), recent
+ * apps and a screenshot, each only when a gesture you chose asks for it; and, when it's switched on, to draw the
+ * dynamic island over other apps (see IslandHost). It subscribes to no events and reads nothing on screen.
  */
 class LockService : AccessibilityService() {
-    override fun onServiceConnected() { instance = this }
-    override fun onUnbind(intent: android.content.Intent?): Boolean { instance = null; return super.onUnbind(intent) }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    private var islandHost: IslandHost? = null
+    override fun onServiceConnected() { instance = this; islandHost = IslandHost(this).also { it.start() } }
+    override fun onUnbind(intent: android.content.Intent?): Boolean { islandHost?.stop(); islandHost = null; instance = null; return super.onUnbind(intent) }
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) { super.onConfigurationChanged(newConfig); islandHost?.configChanged() }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // Only ever asked for while the island is on: which windows are showing, for the island to step aside.
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) islandHost?.windowsChanged(runCatching { windows }.getOrNull().orEmpty())
+    }
+
+    /** Hears about windows coming and going only while the island needs it; otherwise the service hears nothing. */
+    internal fun watchWindows(on: Boolean) {
+        val info = serviceInfo ?: return
+        info.eventTypes = if (on) AccessibilityEvent.TYPE_WINDOWS_CHANGED else 0
+        info.flags = if (on) info.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            else info.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS.inv()
+        runCatching { serviceInfo = info }
+        if (on) islandHost?.windowsChanged(runCatching { windows }.getOrNull().orEmpty())
+    }
     override fun onInterrupt() = Unit
 
     companion object {
@@ -22,6 +38,10 @@ class LockService : AccessibilityService() {
         fun lock(): Boolean = act(GLOBAL_ACTION_LOCK_SCREEN)
         /** Any of Android's own global actions, as the gesture asked: recent apps, a screenshot. */
         fun act(action: Int): Boolean = instance?.performGlobalAction(action) == true
+        /** Whether the service is running, so the island can draw. */
+        val running: Boolean get() = instance != null
+        /** Shows a sample on the island, to try it. False when the service isn't running. */
+        fun islandDemo(): Boolean = instance?.islandHost?.let { it.demo(); true } ?: false
     }
 }
 

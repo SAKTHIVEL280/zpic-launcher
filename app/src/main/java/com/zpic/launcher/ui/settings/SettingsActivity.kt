@@ -90,6 +90,7 @@ import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Feedback
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Camera
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -294,6 +295,7 @@ private val pages = listOf(
     Page("App pages", "List, icons, smart groups, search", Icons.Outlined.Apps, "Layout"),
     Page("Gestures", "Swipes, pinches, double-tap", Icons.Outlined.Swipe, "Behaviour"),
     Page("Notifications", "Shelf and dots", Icons.Outlined.Notifications, "Behaviour"),
+    Page("Dynamic island", "Music, alerts and charging around the camera", androidx.compose.material.icons.Icons.Outlined.Camera, "Behaviour"),
     Page("Focus", "Pauses, modes, hidden apps", Icons.Outlined.SelfImprovement, "Behaviour"),
     Page("Backup", "Save, restore, share", Icons.Outlined.Backup, "Zpic"),
     Page("Updates", "New and beta versions", Icons.Outlined.SystemUpdate, "Zpic"),
@@ -385,6 +387,7 @@ private fun SettingsRoot(settings: Settings, direct: String?, directRow: String?
                     "Wallpaper" -> WallpaperPage(settings, update)
                     "Gestures" -> GesturesPage(settings, update)
                     "Notifications" -> NotificationsPage(settings, update)
+                    "Dynamic island" -> IslandPage(settings, update)
                     "Focus" -> FocusPage(settings, update)
                     "Backup" -> BackupPage()
                     "Updates" -> UpdatesPage(settings, update)
@@ -2014,6 +2017,37 @@ private fun AppPickDialog(title: String, apps: List<AppEntry>, s: Settings, init
     AppMultiPickerSheet(title, apps, s, initial, onDismiss, done = { if (it == 0) "Done (none)" else "Done ($it)" }) { onDone(it.toSet()) }
 }
 
+/**
+ * The dynamic island: a black shape that grows out of the camera to show what's playing, a new notification, charging
+ * or the sound mode, over every app. It's drawn by Zpic's accessibility service, so it needs that on.
+ */
+@Composable
+private fun IslandPage(s: Settings, up: Up) {
+    @Suppress("UNUSED_VARIABLE") val resumed = LocalResumes.current
+    val context = LocalContext.current
+    val service = SystemActions.isLockServiceOn(context)
+    Group("Dynamic island") {
+        Toggle("Show the dynamic island", "Around your camera, in every app: what's playing, new notifications, charging and more. Tucked away when there's nothing to show", s.island) { v -> up { it.copy(island = v) } }
+        if (s.island && !service) Note("Needs one permission", "Turn on Zpic screen lock in Accessibility: it draws the island over other apps. It reads nothing on your screen.") {
+            FilledTonalButton({ SystemActions.start(context, Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Accessibility") }
+        }
+        if (s.island && (s.islandMusic || s.islandAlerts) && !SystemActions.isDotsOn(context)) Note("Music and notifications need notification access") {
+            FilledTonalButton({
+                SystemActions.start(context, Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS).putExtra("android.provider.extra.NOTIFICATION_LISTENER_COMPONENT_NAME", ComponentName(context, DotsService::class.java).flattenToString()))
+            }) { Text("Allow notification access") }
+        }
+        if (s.island && service) Note("Try it", "Shows a sample notification on the island") {
+            FilledTonalButton({ if (!com.zpic.launcher.system.LockService.islandDemo()) SystemActions.toast(context, "Turn on Zpic screen lock in Accessibility first") }) { Text("Show a sample") }
+        }
+    }
+    if (s.island) Group("What it shows") {
+        Toggle("Music", "The cover and how far through the track, around the camera. Tap to open the player, hold to open the app", s.islandMusic) { v -> up { it.copy(islandMusic = v) } }
+        Toggle("New notifications", "Each new one for a moment, then it tucks away. Tap to open it", s.islandAlerts) { v -> up { it.copy(islandAlerts = v) } }
+        Toggle("Charging", "When you plug in, with how full the battery is", s.islandCharging) { v -> up { it.copy(islandCharging = v) } }
+        Toggle("Sound mode and torch", "Silent, vibrate or sound on as you switch; the torch while it's on, tap to turn it off", s.islandSound) { v -> up { it.copy(islandSound = v) } }
+    }
+}
+
 @Composable
 private fun NotificationsPage(s: Settings, up: Up) {
     // Re-checked on return from Android's settings, where you may have just allowed what a note asks for.
@@ -2031,6 +2065,7 @@ private fun NotificationsPage(s: Settings, up: Up) {
             Choice("Tapping an app", ShelfTap.entries, s.shelfTap, { when (it) { ShelfTap.Peek -> "Notifications"; ShelfTap.Open -> "Open app" } }, onPick = { v -> up { it.copy(shelfTap = v) } })
             Choice("Order", listOf(true, false), s.shelfNewestFirst, { if (it) "Newest first" else "Oldest first" }, onPick = { v -> up { it.copy(shelfNewestFirst = v) } })
             Choice("Layout", com.zpic.launcher.data.ShelfLayout.entries, s.shelfLayout, { it.title }, hint = "Size the shelf to as little as half a row on home", onPick = { v -> up { it.copy(shelfLayout = v) } })
+            Toggle("Join the screen edge", "Placed against the left or right side, the shelf reaches the edge of the screen and flows into it", s.shelfJoinEdge) { v -> up { it.copy(shelfJoinEdge = v) } }
             Choice("Alignment", HomeAlign.entries, s.shelfAlign, {
                 when (it) { HomeAlign.Start -> "Start"; HomeAlign.Center -> "Middle"; HomeAlign.End -> "End" }
             }, hint = "Top to bottom on a tall shelf, left to right on a wide one", onPick = { v -> up { it.copy(shelfAlign = v) } })

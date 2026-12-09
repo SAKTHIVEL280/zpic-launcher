@@ -27,7 +27,7 @@ class SettingsSearchTest {
     }
 
     @Test fun everyResultOpensARealPage() {
-        val pages = setOf("Customize", "Look and feel", "Clock", "Home screen", "App pages", "Icons", "Wallpaper", "Gestures", "Notifications", "Focus", "Backup", "Updates", "Permissions", "Help and feedback")
+        val pages = setOf("Customize", "Look and feel", "Clock", "Home screen", "App pages", "Icons", "Wallpaper", "Gestures", "Notifications", "Dynamic island", "Focus", "Backup", "Updates", "Permissions", "Help and feedback")
         assertTrue(settingsIndex.all { it.page in pages })
         // No two results on one page would flash the same row.
         assertEquals(settingsIndex.size, settingsIndex.map { it.page to it.row }.toSet().size)

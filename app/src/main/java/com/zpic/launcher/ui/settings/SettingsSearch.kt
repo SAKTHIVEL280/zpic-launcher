@@ -140,6 +140,12 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Moving wallpaper", "Wallpaper", "live animated moving unlock lock screen aura dunes desert daybreak mountains horizon planet fold paper forms clay eclipse signal dots designs scenes"),
     SettingEntry("Keep lock screen matched", "Wallpaper", "lock screen wallpaper same"),
     SettingEntry("Dim wallpaper", "Wallpaper", "darken dim brightness"),
+    SettingEntry("Join the screen edge", "Notifications", "shelf edge side join melt corner screen"),
+    SettingEntry("Show the dynamic island", "Dynamic island", "dynamic island camera punch hole notch pill music notifications charging"),
+    SettingEntry("Music", "Dynamic island", "island music playing cover progress player"),
+    SettingEntry("New notifications", "Dynamic island", "island notification alert peek"),
+    SettingEntry("Charging", "Dynamic island", "island charging battery plug"),
+    SettingEntry("Sound mode and torch", "Dynamic island", "island silent vibrate ringer torch flashlight"),
     SettingEntry("Unlock speed", "Wallpaper", "moving wallpaper animation unlock speed fast slow quick reveal duration"),
     // Gestures
     SettingEntry("Swipe up", "Gestures", "gesture apps drawer"),

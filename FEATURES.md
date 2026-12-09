@@ -70,7 +70,8 @@ any size down to half an app space.
 - **Icons:** style, glyph colour, shape, match widgets, tint detailed icons, own colours, icon packs.
 - **Wallpaper:** Aura (blooms as you unlock, at the unlock speed you choose), 20 animated wallpapers that play their motion as you unlock, then rest (Drift, Float, Halo, Nebula, Sweep families) and 60 still ones (Mesh, Orbs, Horizon, Satin, Conic, Aurora, Hills, Light leak, Gradient, Discs, Planet, Ring), each with 3 colour sets chosen inside its sheet; set moving or still; your photos, home and lock, keep the lock screen matched, dim.
 - **Gestures:** swipe up, down, left, right and double-tap, plus pinch in, pinch out and two-finger swipes up, down, left and right, each with a demo; hints, follow the finger, distance. Once a swipe's hint shows, turning the finger doesn't change it into another swipe. With several home pages, a swipe right on the first page or left on the last runs its gesture.
-- **Notifications:** the shelf (tap, order, layout, alignment, apps left out) and dots. In the shelf's pop-up, a long notification unfolds to its full text, and chats show their recent messages.
+- **Dynamic island:** around any camera cutout (middle or side punch-hole, pill, notch, or none), in every app: music (cover and progress; tap for the player, hold to open the app), new notifications, charging, sound mode and torch; steps aside for full-screen apps. Needs the accessibility service; music and notifications need notification access.
+- **Notifications:** the shelf (tap, order, layout, alignment, apps left out; against the left or right side it joins the screen edge) and dots. In the shelf's pop-up, a long notification unfolds to its full text, and chats show their recent messages.
 - **Focus:** a pause before distracting apps, daily open limits, focus modes with schedules, hidden apps.
 
 ## Zpic

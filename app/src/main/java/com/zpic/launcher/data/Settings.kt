@@ -249,6 +249,14 @@ data class Settings(
     /** How long the moving wallpaper takes to turn from the lock screen's moment into home's as the phone unlocks, ms. */
     val wallUnlockMs: Int = 1500,
 
+    /** The dynamic island around the camera, drawn over every app by Zpic's accessibility service. Off until chosen. */
+    val island: Boolean = false,
+    val islandMusic: Boolean = true,
+    val islandAlerts: Boolean = true,
+    val islandCharging: Boolean = true,
+    /** The sound mode changing, and the torch while it's on. */
+    val islandSound: Boolean = true,
+
     val swipeDown: GestureBinding = GestureBinding(Gesture.Notifications),
     val swipeLeft: GestureBinding = GestureBinding(),
     val swipeRight: GestureBinding = GestureBinding(),
@@ -271,6 +279,8 @@ data class Settings(
     val shelfTap: ShelfTap = ShelfTap.Peek,
     val shelfNewestFirst: Boolean = true,
     val shelfLayout: ShelfLayout = ShelfLayout.Auto,
+    /** Against the left or right side of home, the shelf reaches the screen's edge and flows into it. */
+    val shelfJoinEdge: Boolean = true,
     /** The app the music widget plays when nothing is playing yet. Picked the first time play is tapped. */
     @Personal val musicApp: String? = null,
     /** Brightness of the wallpaper Zpic last set, region by region, so text can pick a readable colour. */

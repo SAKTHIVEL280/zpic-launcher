@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Zpic</string>
     <string name="lock_service_label">Zpic screen lock</string>
-    <string name="lock_service_desc">Only used to lock the screen, show recent apps or take a screenshot when you use a gesture you chose in Zpic. Zpic reads nothing on your screen.</string>
+    <string name="lock_service_desc">Used to lock the screen, show recent apps or take a screenshot when you use a gesture you chose in Zpic, and to show the Zpic dynamic island over other apps if you turn it on. For the island it notes which windows are showing, so it can step aside for full-screen apps; Zpic never reads what is in them.</string>
     <string name="dots_service_label">Zpic notification dots</string>
     <string name="motion_wallpaper_label">Zpic moving wallpaper</string>
     <string name="motion_wallpaper_desc">Shows the scene you picked in Zpic. It changes from its lock screen picture to its home screen picture each time you unlock.</string>

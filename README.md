@@ -27,6 +27,8 @@ Zpic feels like the phone's own launcher, until you want it to be more. Material
 
 - **Wallpapers worth a look.** Eighty-one, all painted by the pixel with fine film grain: Aura, whose colour rises and blooms as you unlock; twenty whose motion plays as you unlock and then rests (drifting colour, floating orbs, turning halos, nebulae, sweeping light); and sixty still ones (meshes, orbs, horizons, satin, aurora, hills, light leaks, grainy gradients, discs, planets, rings). Each comes in three colour sets, chosen inside it.
 - **A clock worth looking at.** Fifteen styles picked from live previews, from a split-flap card to a dot matrix with one red dot, in their own designs and typefaces. Digits roll like an odometer, flip, pull focus or rebuild dot by dot. Stretch it taller to fill a tall frame, like a lock-screen clock.
+- **A dynamic island around your camera.** Wherever the camera is (a punch-hole in the middle or to either side, a pill or a notch), a black island grows out of it in every app: the cover and progress of what's playing, opening into a player; each new notification for a moment; charging; the sound mode and the torch. It springs open and tucks away, steps aside for full-screen video and games, and is gone when there's nothing to show.
+
 - **Home, arranged your way.** A fine grid up to 16 × 20, several pages, folders, widget stacks, a notification shelf, an advanced dock and undo. Hold anything to move it, pull a corner to resize, pinch in to arrange.
 - **Widgets that belong.** Glance, music, calendar, timer, notes, voice notes, world clock, screen time, games and more, drawn by Zpic to fit any size and take your theme's colours. Android's own widgets get their own page in the picker.
 - **Gestures for everything.** Swipes, double-tap, pinches and two-finger swipes, each bound to what you like, each shown being made.
@@ -81,7 +83,7 @@ Zpic goes online for one thing: to read the list of its own releases on GitHub, 
 
 Everything else is off until you turn it on, and each is used only for the feature that asks:
 
-- **Accessibility**: only to lock the screen, open recent apps or take a screenshot from a gesture. Zpic reads nothing on screen.
+- **Accessibility**: to lock the screen, open recent apps or take a screenshot from a gesture, and to draw the dynamic island over other apps if you turn it on. For the island it notes which windows are showing, so it steps aside for full-screen apps; it never reads what is in them.
 - **Notification access**: notification dots, the shelf and the music widget.
 - **Contacts**, **calendar** and **microphone**: search, your next event, and voice notes while recording.
 - **Usage access** (optional): apps opened outside Zpic in Recent, and the Screen time widget.
