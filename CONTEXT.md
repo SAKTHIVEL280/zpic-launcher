@@ -24,7 +24,7 @@ The words the code and its reviews use for Zpic's concepts. Architecture terms (
 
 **Clock fit**: how the clock's time fills its frame on home (`ClockFit`). **Keeps its shape** (the default) grows the time evenly to the frame's smaller side; **Stretches taller** lets the digits grow taller than they are wide when the frame is tall, as a phone's lock-screen clock does, up to `STRETCH_TALL`. Only the time adapts; the date and everything else keep their size.
 
-**Edge swipe**: with more than one home page, a swipe right on the first page or left on the last has no page to turn to, so it runs that side swipe's gesture. **Two-finger gestures**: pinch in, pinch out, and two fingers swiped up or down together, each bindable like the one-finger swipes.
+**Edge swipe**: with more than one home page, a swipe right on the first page or left on the last has no page to turn to, so it runs that side swipe's gesture. **Two-finger gestures**: pinch in, pinch out, and two fingers swiped up, down, left or right together, each bindable like the one-finger swipes. A one-finger swipe **locks** once its hint has fully shown: turning the finger after that never makes it another swipe.
 
 **Style**: one choice for every surface at once (`SurfaceStyle`): Standard, or Blur, where widgets are frosted, the dock, folders, notification cards and app pages see-through, and home blurs behind what opens over it.
 

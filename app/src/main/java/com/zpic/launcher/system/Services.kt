@@ -52,7 +52,17 @@ class DotsService : NotificationListenerService() {
     private fun note(sbn: StatusBarNotification): ShelfNote {
         val extras = sbn.notification.extras
         val title = extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val text = (extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(android.app.Notification.EXTRA_TEXT))?.toString().orEmpty()
+        // The whole of it, for the shelf to unfold: a chat's recent messages, an inbox's lines, or the long text, before
+        // the one-line summary the panel shows folded.
+        val chat = runCatching { androidx.core.app.NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(sbn.notification) }.getOrNull()
+        val messages = chat?.messages?.takeLast(12)?.mapNotNull { m ->
+            val body = m.text?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            // Who said it, only where several people talk: in a one-to-one chat the title already says.
+            val who = m.person?.name?.toString()?.takeIf { chat.isGroupConversation && it.isNotBlank() }
+            if (who != null) "$who: $body" else body
+        }?.takeIf { it.isNotEmpty() }?.joinToString("\n")
+        val lines = extras.getCharSequenceArray(android.app.Notification.EXTRA_TEXT_LINES)?.map { it.toString() }?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() }?.joinToString("\n")
+        val text = messages ?: lines ?: (extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(android.app.Notification.EXTRA_TEXT))?.toString().orEmpty()
         return ShelfNote(sbn.key, title, text, sbn.postTime, sbn.notification.contentIntent, sbn.notification.flags and android.app.Notification.FLAG_AUTO_CANCEL != 0)
     }
 

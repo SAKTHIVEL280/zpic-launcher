@@ -49,7 +49,7 @@ Zpic updates itself from GitHub releases. Turn on beta versions in Customize →
 | Double-tap | Lock the screen, or anything else |
 | Pinch in | Arrange home |
 | Two fingers down | Quick settings |
-| Pinch out, two fingers up, swipe left or right | Yours to set: search, an app, recent apps, a screenshot and more |
+| Pinch out, two fingers up, left or right, swipe left or right | Yours to set: search, an app, recent apps, a screenshot and more |
 | Hold an app | Pin, rename, hide, add a pause, shortcuts, uninstall |
 | Drop an app on another | Make a folder |
 
@@ -60,12 +60,12 @@ With several home pages, a side swipe past the first or last page runs that swip
 
 | Area | What you get |
 |---|---|
-| Wallpaper | Aura, Dunes, Daybreak, Horizon, Fold, Forms, Eclipse and Signal, each in three colour sets, lit by the pixel: real light, soft shadows, haze and fine grain. Set moving (the lock screen's moment turns into home's as you unlock) or still (the lock screen gets the first moment, home the second). Each plays its unlock in the picker. Or use a photo, on home, the lock screen or both, kept matched if you like, dimmed to taste |
+| Wallpaper | Aura, Dunes, Daybreak, Horizon, Fold, Forms, Eclipse and Signal, each in three colour sets, lit by the pixel: real light, soft shadows, haze and fine grain. Set moving (the lock screen's moment turns into home's as you unlock, as quickly or slowly as you like) or still (the lock screen gets the first moment, home the second). Each plays its unlock in the picker. Or use a photo, on home, the lock screen or both, kept matched if you like, dimmed to taste |
 | Clock | Stacked, Inline, Slim, Bold, Dot matrix, Two-tone, Condensed, Cards, Analog, In words, Small, Segment, Rings, Editorial and Column, each in its own designs, with typefaces for the text clocks. Digits that roll, flip, fade or rebuild pixel by pixel; an entrance each time you come home, at your speed; seconds and a pulsing separator. Weight, colour, hour format, leading zero, AM/PM, date format and position. Keeps its shape, or stretches taller to fill its frame: only the time adapts |
 | Style | One switch for every surface: Standard, or Blur (frosted widgets, see-through dock, folders and app pages, home blurred behind what opens). One look, corner shape and glow for all widgets; ten typefaces from the phone's own fonts |
 | Colour | Material You (or tools such as ColorBlendr), straight from the wallpaper, your own colour or one of six palettes; light, dark, pure black |
 | Motion | Expressive, Calm or Reduced, with speed and bounce and a live preview. Solid, calm motion: nothing moves like liquid. Swipe hints, blur behind, living widgets, entrances, press feedback, six page effects, four ways for the app pages to open, haptics with a strength control |
-| Widgets | Glance, search with voice and Google Lens, music (record, album art, bar, minimal) with previous and next when there's room, calendar, date, agenda, timer and stopwatch, note and checklist, voice notes, world clock, countdown, quick actions, photo, storage and memory, screen time, games (noughts and crosses, pairs, dice) and battery. Each fits any size down to half an app space and takes its colours from your theme |
+| Widgets | Glance, search (pill, minimal or centred, with Google Lens), music (record, album art, bar, minimal) with previous and next when there's room, calendar, date, agenda, timer and stopwatch, note and checklist, voice notes, world clock, countdown, quick actions (Wi-Fi, Bluetooth, sound, location, do not disturb and airplane mode show whether they're on), photo, storage and memory, screen time, games (noughts and crosses, pairs, dice) and battery. Each fits any size down to half an app space and takes its colours from your theme |
 | Home | A fine grid up to 16 columns by 20 rows, pages, folders, widget stacks, a notification shelf shaped like your icons, an advanced dock (search, music, calendar and battery panels), undo, layout presets, shareable layouts, a layout lock, and a hidden status bar option |
 | Search | Apps, contacts, Zpic's own settings (opened at the row), phone settings, app shortcuts, a calculator and the web |
 | App pages | Names A to Z, icons, your own pages, or smart groups you can rename, rearrange and sort, with category chips and a scroll bar that jumps group by group. A Recent card says how long ago each app was used |

@@ -149,7 +149,7 @@ fun zpicWidgets(s: Settings, items: List<HomeCell>): List<ZpicWidget> {
     return listOf(
         ZpicWidget(Icons.Outlined.Schedule, "Clock", "Time and date, in your chosen style", HomeKind.Clock, wide, s.homeRows / 3, onHome = placed(HomeKind.Clock)),
         ZpicWidget(Icons.Outlined.AutoAwesome, "Glance", "What matters now, in one stack: your next event, free time, music, battery", HomeKind.Glance, s.homeColumns, sy(2)),
-        ZpicWidget(Icons.Outlined.Search, "Search", "A search bar: apps, the web and more. Voice too", HomeKind.Search, s.homeColumns, ay, SearchStyle.Bar.name),
+        ZpicWidget(Icons.Outlined.Search, "Search", "A search bar: apps, the web and more", HomeKind.Search, s.homeColumns, ay, SearchStyle.Pill.name),
         // A slim bar by default: the record and album-art cards are a tap away under Style, and grow to fit.
         ZpicWidget(Icons.Outlined.MusicNote, "Music bar", "What's playing, with play and skip", HomeKind.Media, sx(4), ay, MusicStyle.Bar.name),
         ZpicWidget(Icons.Outlined.Album, "Music record", "A record that turns while music plays", HomeKind.Media, sx(2), sy(2), MusicStyle.Disc.name),

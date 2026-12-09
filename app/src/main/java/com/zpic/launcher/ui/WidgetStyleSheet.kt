@@ -278,7 +278,7 @@ private fun KindOptions(cell: HomeCell, s: Settings, save: (HomeCell) -> Unit, o
             if (remember { hasLens(context) }) Row(Modifier.fillMaxWidth().clickable { save(cell.withOpt("lens", if (cell.opts["lens"] == "0") null else "0")) }.padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Google Lens button", style = MaterialTheme.typography.bodyLarge)
-                    Text("Search with your camera, beside voice search", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Search with your camera, at the end of the bar", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(cell.opts["lens"] != "0", null)
             }

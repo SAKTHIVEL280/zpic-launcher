@@ -26,8 +26,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Zpic's moving wallpaper: the scene picked in Zpic, showing its lock screen moment while the phone is locked and
- * turning into its home screen moment as it unlocks. It draws only while that happens (about a second and a half
- * per unlock) and otherwise sits still, so it costs nothing at rest.
+ * turning into its home screen moment as it unlocks. It draws only while that happens (a second and a half per
+ * unlock unless set otherwise) and otherwise sits still, so it costs nothing at rest.
  */
 private const val WATCH_MS = 150L
 
@@ -44,6 +44,8 @@ class MotionWallpaper : WallpaperService() {
         private var progress = 1f
         private var from = 1f
         private var startNs = 0L
+        /** This unlock's length, read as it starts, so changing it mid-way can't make it jump. */
+        private var lengthMs = UNLOCK_MS
         private var playing = false
         private var visible = false
         private var colors: WallpaperColors? = null
@@ -57,7 +59,7 @@ class MotionWallpaper : WallpaperService() {
         private val frame = object : Choreographer.FrameCallback {
             override fun doFrame(now: Long) {
                 if (!playing) return
-                val f = ((now - startNs) / 1_000_000f / UNLOCK_MS).coerceIn(0f, 1f)
+                val f = ((now - startNs) / 1_000_000f / lengthMs).coerceIn(0f, 1f)
                 progress = from + (1f - from) * f
                 draw()
                 if (f < 1f) Choreographer.getInstance().postFrameCallback(this)
@@ -174,6 +176,7 @@ class MotionWallpaper : WallpaperService() {
         private fun play() {
             if (lockOnly || progress >= 1f) return
             from = progress
+            lengthMs = unlockMs(app.settings.settings.value)
             startNs = System.nanoTime()
             if (!playing) { playing = true; Choreographer.getInstance().postFrameCallback(frame) }
         }

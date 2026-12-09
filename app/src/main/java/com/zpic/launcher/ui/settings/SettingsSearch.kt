@@ -60,6 +60,8 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Pinch out", "Gestures", "pinch zoom two fingers apart spread"),
     SettingEntry("Two-finger swipe up", "Gestures", "two fingers swipe up double"),
     SettingEntry("Two-finger swipe down", "Gestures", "two fingers swipe down quick settings double"),
+    SettingEntry("Two-finger swipe left", "Gestures", "two fingers swipe left sideways double"),
+    SettingEntry("Two-finger swipe right", "Gestures", "two fingers swipe right sideways double"),
     SettingEntry("Show what a swipe will do", "Gestures", "hint label swipe preview gesture feedback"),
     SettingEntry("Home follows your finger", "Gestures", "swipe follow drag rubber band"),
     SettingEntry("Swipe distance", "Gestures", "sensitivity swipe length threshold"),
@@ -138,6 +140,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Moving wallpaper", "Wallpaper", "live animated moving unlock lock screen aura dunes desert daybreak mountains horizon planet fold paper forms clay eclipse signal dots designs scenes"),
     SettingEntry("Keep lock screen matched", "Wallpaper", "lock screen wallpaper same"),
     SettingEntry("Dim wallpaper", "Wallpaper", "darken dim brightness"),
+    SettingEntry("Unlock speed", "Wallpaper", "moving wallpaper animation unlock speed fast slow quick reveal duration"),
     // Gestures
     SettingEntry("Swipe up", "Gestures", "gesture apps drawer"),
     SettingEntry("Swipe down", "Gestures", "gesture notifications search quick settings recents screenshot"),

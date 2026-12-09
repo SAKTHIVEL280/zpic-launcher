@@ -146,6 +146,8 @@ class MainActivity : ComponentActivity() {
                 com.zpic.launcher.data.PagesReturnMode.Never -> 0L
             }
             returning = pagesReturn.back(android.os.SystemClock.elapsedRealtime(), window)
+            // Kept open, they come back fully open: never at whatever in-between place a touch left them.
+            if (returning) drawerRef?.let { if (it.value < .5f) it.snapClosed() else it.snapOpen() }
             // Kept open for a quick return that didn't come in time: closed right now, before anything is drawn,
             // then home is tidied as after any other trip away.
             if (!returning) { drawerRef?.snapClosed(); closePages.value++ }
@@ -287,6 +289,8 @@ class MainActivity : ComponentActivity() {
         var pending by remember { mutableStateOf<Pair<AppEntry, Rect?>?>(null) }
         var focusSearch by remember { mutableStateOf(false) }
         var heightPx by remember { mutableIntStateOf(1) }
+        /** A finger is on the screen; not state, it's only read by the check after each touch. */
+        val touching = remember { BooleanArray(1) }
         val light = rememberWallpaper().isLight(settings.wallpaperDim, settings.wallLuma)
         // A text colour of your own wins; otherwise white or dark, whichever reads on this wallpaper.
         val ink = settings.homeTextColor?.let { Color(it) } ?: if (light) Color(0xFF1A1B20) else Color.White
@@ -328,7 +332,8 @@ class MainActivity : ComponentActivity() {
         val open: (AppEntry, Rect?) -> Unit = { entry, bounds ->
             haptics.confirm()
             when (LaunchGate.decide(settings, entry.key, LaunchGate.day())) {
-                Gate.Open -> launch(entry, bounds, fromPages = drawer.isShown)
+                // Only when they're really open: a sliver of them left showing isn't "opened from the app pages".
+                Gate.Open -> launch(entry, bounds, fromPages = drawer.isOpen)
                 // The pause takes the whole screen: the keyboard from a search goes, or it hid the buttons and typing
                 // kept changing the search behind it.
                 is Gate.Pause -> { keyboard?.hide(); focus.clearFocus(); pending = entry to bounds }
@@ -372,6 +377,19 @@ class MainActivity : ComponentActivity() {
                 // The finger travels as far as the sheet does, so it stays under it.
                 .onSizeChanged { heightPx = it.height; drawer.travel = it.height * if (effect == com.zpic.launcher.data.DrawerEffect.Slide) .8f else .42f }
                 .background(Color.Black.copy(alpha = settings.wallpaperDim))
+                // After every touch, wherever it went: a sheet a finger left part-way, with no spring taking it on, goes
+                // to whichever end it's nearer. Quick swipes up and down could leave it a sliver open otherwise, unseen
+                // but covering the screen, so nothing could be scrolled or opened.
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        touching[0] = true
+                        do { val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final) } while (e.changes.any { it.pressed })
+                        touching[0] = false
+                        // A moment for the fling or settle the touch started to take the sheet over.
+                        scope.launch { kotlinx.coroutines.delay(160); if (!touching[0]) drawer.settleIfLoose() }
+                    }
+                }
                 .pointerInput(settings.doubleTap, editor.editing, motion) {
                     if (!editor.editing) detectTapGestures(
                         onDoubleTap = { at -> if (settings.doubleTap.action != Gesture.None) { haptics.tick(); latestGesture(settings.doubleTap) } },
@@ -416,10 +434,10 @@ class MainActivity : ComponentActivity() {
                         if (!swiped && !editor.editing && !drawer.isShown) { haptics.longPress(); editor.open(null) }
                     }
                 }
-                // Two fingers: a pinch in or out, or a swipe up or down together. Watched before anything else sees the
+                // Two fingers: a pinch in or out, or a swipe up, down, left or right together. Watched before anything else sees the
                 // touch, and once a second finger is down the touch is theirs, so the one-finger swipes and the pages
                 // under it don't also act on it.
-                .pointerInput(settings.pinchIn, settings.pinchOut, settings.twoFingerUp, settings.twoFingerDown, editor.editing) {
+                .pointerInput(settings.pinchIn, settings.pinchOut, settings.twoFingerUp, settings.twoFingerDown, settings.twoFingerLeft, settings.twoFingerRight, editor.editing) {
                     if (editor.editing) return@pointerInput
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
@@ -427,27 +445,28 @@ class MainActivity : ComponentActivity() {
                         // can still scroll there.
                         if (drawer.isShown || pending != null) return@awaitEachGesture
                         var two = false
-                        var startDist = 0f; var startY = 0f; var lastDist = 0f; var lastY = 0f
+                        var startDist = 0f; var startX = 0f; var startY = 0f; var lastDist = 0f; var lastX = 0f; var lastY = 0f
                         while (true) {
                             val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                             val down = e.changes.filter { it.pressed }
                             if (down.size >= 2) {
                                 val a = down[0].position; val b = down[1].position
-                                val d = (a - b).getDistance(); val cy = (a.y + b.y) / 2f
-                                if (!two) { two = true; startDist = d; startY = cy }
-                                lastDist = d; lastY = cy
+                                val d = (a - b).getDistance(); val cx = (a.x + b.x) / 2f; val cy = (a.y + b.y) / 2f
+                                if (!two) { two = true; startDist = d; startX = cx; startY = cy }
+                                lastDist = d; lastX = cx; lastY = cy
                                 e.changes.forEach { it.consume() }
                             } else if (two) e.changes.forEach { it.consume() }
                             if (down.isEmpty()) break
                         }
                         if (two) {
                             val slop = 56.dp.toPx()
-                            val dd = lastDist - startDist; val dy = lastY - startY
-                            val b = when {
-                                abs(dd) >= abs(dy) && dd < -slop -> settings.pinchIn
-                                abs(dd) >= abs(dy) && dd > slop -> settings.pinchOut
-                                dy < -slop -> settings.twoFingerUp
-                                dy > slop -> settings.twoFingerDown
+                            val b = when (com.zpic.launcher.ui.twoFingerKind(lastDist - startDist, lastX - startX, lastY - startY, slop)) {
+                                com.zpic.launcher.ui.GestureKind.PinchIn -> settings.pinchIn
+                                com.zpic.launcher.ui.GestureKind.PinchOut -> settings.pinchOut
+                                com.zpic.launcher.ui.GestureKind.TwoLeft -> settings.twoFingerLeft
+                                com.zpic.launcher.ui.GestureKind.TwoRight -> settings.twoFingerRight
+                                com.zpic.launcher.ui.GestureKind.TwoUp -> settings.twoFingerUp
+                                com.zpic.launcher.ui.GestureKind.TwoDown -> settings.twoFingerDown
                                 else -> null
                             }
                             // Home's alone: a pinch over the open app pages or the pause screen is theirs, not home's.
@@ -459,12 +478,22 @@ class MainActivity : ComponentActivity() {
                     if (editor.editing) return@pointerInput
                     var vertical: Boolean? = null
                     var engaged = false
+                    /**
+                     * The swipe this touch has become, once its hint is plainly showing (1 right, -1 left, 2 down; 0 not
+                     * yet). From then on turning the finger doesn't turn it into another: a swipe left held and then
+                     * drawn downward used to switch to swipe down's gesture halfway.
+                     */
+                    var locked = 0
                     var dx = 0f; var dy = 0f
                     var tracker = VelocityTracker()
                     val fire = 64.dp.toPx() * settings.gestureReach
                     swipe.fire = fire
                     // The swipe that letting go here would run, for the hint and the pull; null for none.
                     fun pending(): GestureBinding? = when {
+                        // Locked: that swipe alone, and nothing once the finger is back past where it started.
+                        locked == 2 -> settings.swipeDown.takeIf { dy > 0f }
+                        locked == 1 -> settings.swipeRight.takeIf { dx > 0f }
+                        locked == -1 -> settings.swipeLeft.takeIf { dx < 0f }
                         vertical == true && dy > 0f && !engaged -> settings.swipeDown
                         vertical == false && dx > 0f -> settings.swipeRight
                         vertical == false && dx < 0f -> settings.swipeLeft
@@ -472,20 +501,24 @@ class MainActivity : ComponentActivity() {
                     }?.takeIf { it.action != Gesture.None }
                     fun follow() {
                         val b = pending()
-                        val dir = when { b == null -> 0; vertical == true -> 2; dx > 0f -> 1; else -> -1 }
-                        swipe.track(b, dir, if (dir == 2) dy else dx, fire, haptics)
+                        val dir = when { b == null -> 0; locked != 0 -> locked; vertical == true -> 2; dx > 0f -> 1; else -> -1 }
+                        val amount = if (dir == 2) dy else dx
+                        swipe.track(b, dir, amount, fire, haptics)
+                        // Half way to firing, where its hint has fully shown: early enough to hold, late enough that a
+                        // thumb arc starting nearly level and bending up into a swipe up isn't caught sideways.
+                        if (locked == 0 && b != null && abs(amount) >= fire * .5f) locked = dir
                     }
                     // Home's swipes only for touches that start on home: over the open app pages (or the pause screen)
                     // they took slow, slightly angled scrolls away from the list. The pages handle their own drags.
                     detectDragGesturesUnless(
                         skip = { drawer.isShown || pending != null },
-                        onDragStart = { at -> vertical = null; engaged = false; dx = 0f; dy = 0f; tracker = VelocityTracker(); swipe.start(at) },
+                        onDragStart = { at -> vertical = null; engaged = false; locked = 0; dx = 0f; dy = 0f; tracker = VelocityTracker(); swipe.start(at) },
                         onDragEnd = {
                             swipe.release(scope, motion)
                             val velocity = tracker.calculateVelocity()
                             // Before the code warms up, touch samples get dropped and velocity reads near zero,
                             // so a clear upward swipe counts as intent unless it ended in a real flick down.
-                            if (vertical == true && dy < -fire && velocity.y < 700f) drawer.open()
+                            if (vertical == true && locked == 0 && dy < -fire && velocity.y < 700f) drawer.open()
                             else if (vertical == true && drawer.value > 0f) drawer.settle(-velocity.y)
                             // Not after the sheet has followed the finger: a swipe up that came back down isn't a swipe down.
                             else if (vertical == true && dy > fire && !engaged) latestGesture(settings.swipeDown)
@@ -501,8 +534,8 @@ class MainActivity : ComponentActivity() {
                             // level. Deciding on abs(y) >= abs(x) made a north-east swipe up a coin flip.
                             // Read again from the whole movement until the sheet follows the finger, so a thumb arc that
                             // starts nearly level and bends upward still counts as a swipe up.
-                            if (!engaged) vertical = abs(dy) * 1.7f >= abs(dx)
-                            if (vertical == true && (dy < 0 || drawer.value > 0f)) {
+                            if (!engaged && locked == 0) vertical = abs(dy) * 1.7f >= abs(dx)
+                            if (vertical == true && locked == 0 && (dy < 0 || drawer.value > 0f)) {
                                 // The moment it turns vertical, the sheet catches up with the whole climb so far.
                                 if (!engaged) { engaged = true; drawer.drag(-dy) } else drawer.drag(-delta.y)
                             }
@@ -605,7 +638,7 @@ class MainActivity : ComponentActivity() {
             pending?.let { (entry, bounds) ->
                 PauseOverlay(
                     entry.label(settings), settings.pauseSeconds, LaunchGate.opensToday(settings, entry.key, LaunchGate.day()),
-                    onOpen = { pending = null; launch(entry, bounds, fromPages = drawer.isShown) },
+                    onOpen = { pending = null; launch(entry, bounds, fromPages = drawer.isOpen) },
                     onCancel = { pending = null },
                 )
             }

@@ -193,7 +193,8 @@ import com.zpic.launcher.data.label
 import com.zpic.launcher.system.Scene
 import com.zpic.launcher.system.Scenes
 import com.zpic.launcher.system.Tones
-import com.zpic.launcher.system.UNLOCK_MS
+import com.zpic.launcher.system.UNLOCK_RANGE
+import com.zpic.launcher.system.unlockMs
 import com.zpic.launcher.system.DotsService
 import com.zpic.launcher.system.SystemActions
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -1580,12 +1581,13 @@ private fun SceneImage(scene: Scene, tones: Tones, p: Float, w: Int, h: Int, mod
  */
 @Composable
 private fun ScenePlayer(scene: Scene, tones: Tones, modifier: Modifier) {
+    val app = LocalContext.current.applicationContext as ZpicApp
     val p = remember { Animatable(0f) }
     var round by remember { mutableIntStateOf(0) }
     LaunchedEffect(scene, tones, round) {
         while (true) {
             p.snapTo(0f); delay(1000)
-            p.animateTo(1f, tween(UNLOCK_MS.toInt(), easing = androidx.compose.animation.core.LinearEasing))
+            p.animateTo(1f, tween(unlockMs(app.settings.settings.value).toInt(), easing = androidx.compose.animation.core.LinearEasing))
             delay(2600)
         }
     }
@@ -1776,6 +1778,13 @@ private fun WallpaperPage(s: Settings, up: Up) {
             androidx.compose.material3.FilledTonalButton({ run { app.wallpaper.makeLockFollowHome() } }, enabled = !busy) { Text("Use home wallpaper once") }
         }
     }
+    Group("Moving wallpaper") {
+        // How quickly home's moment arrives after unlocking: a quick flash, or a slow reveal.
+        Range("Unlock speed", s.wallUnlockMs.coerceIn(UNLOCK_RANGE) / 1000f, UNLOCK_RANGE.first / 1000f..UNLOCK_RANGE.last / 1000f, format = { v ->
+            val label = when { v < .8f -> "Quick"; v < 2.2f -> "Normal"; else -> "Slow" }
+            "$label · ${"%.1f".format(java.util.Locale.ROOT, v)} s"
+        }) { v -> up { it.copy(wallUnlockMs = (v * 1000).roundToInt()) } }
+    }
     Group("Adjust") {
         Range("Dim wallpaper", s.wallpaperDim, 0f..0.7f, format = { "${(it * 100).toInt()}%" }) { v -> up { it.copy(wallpaperDim = v) } }
     }
@@ -1812,13 +1821,15 @@ private fun GesturesPage(s: Settings, up: Up) {
         GestureRow("Pinch out", GestureKind.PinchOut, s.pinchOut, s) { v -> up { it.copy(pinchOut = v) } }
         GestureRow("Two-finger swipe up", GestureKind.TwoUp, s.twoFingerUp, s) { v -> up { it.copy(twoFingerUp = v) } }
         GestureRow("Two-finger swipe down", GestureKind.TwoDown, s.twoFingerDown, s) { v -> up { it.copy(twoFingerDown = v) } }
+        GestureRow("Two-finger swipe left", GestureKind.TwoLeft, s.twoFingerLeft, s) { v -> up { it.copy(twoFingerLeft = v) } }
+        GestureRow("Two-finger swipe right", GestureKind.TwoRight, s.twoFingerRight, s) { v -> up { it.copy(twoFingerRight = v) } }
     }
     Group("Feel") {
         Toggle("Show what a swipe will do", "While you swipe, a small label says what letting go does", s.gestureHints) { v -> up { it.copy(gestureHints = v) } }
         Toggle("Home follows your finger", "Home gives a little as you swipe, then springs back", s.motionGestures) { v -> up { it.copy(motionGestures = v) } }
         Range("Swipe distance", s.gestureReach, .5f..2f, format = { when { it < .8f -> "Short"; it > 1.3f -> "Long"; else -> "Normal" } }) { v -> up { it.copy(gestureReach = v) } }
     }
-    val uses = listOf(s.swipeDown, s.swipeLeft, s.swipeRight, s.doubleTap, s.pinchIn, s.pinchOut, s.twoFingerUp, s.twoFingerDown).any { it.action in serviceGestures }
+    val uses = listOf(s.swipeDown, s.swipeLeft, s.swipeRight, s.doubleTap, s.pinchIn, s.pinchOut, s.twoFingerUp, s.twoFingerDown, s.twoFingerLeft, s.twoFingerRight).any { it.action in serviceGestures }
     if (uses && !SystemActions.isLockServiceOn(context)) Group("Permission") {
         Note("Needs one permission", "Turn on Zpic screen lock in Accessibility. It only locks, shows recent apps or takes a screenshot when you ask, and reads nothing.") {
             FilledTonalButton({ SystemActions.start(context, Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Accessibility") }

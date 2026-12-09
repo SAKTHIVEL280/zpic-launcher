@@ -190,8 +190,27 @@ fun GestureHint(swipe: SwipeFeedback, apps: List<AppEntry>, s: Settings) {
     }
 }
 
+/**
+ * What two fingers did, from how much the gap between them changed ([dd]) and how far their middle travelled ([dx],
+ * [dy]), px: whichever they did most, once it passes [slop]. Null for none.
+ */
+fun twoFingerKind(dd: Float, dx: Float, dy: Float, slop: Float): GestureKind? {
+    val pinch = abs(dd) >= maxOf(abs(dx), abs(dy))
+    val sideways = abs(dx) > abs(dy)
+    return when {
+        pinch && dd < -slop -> GestureKind.PinchIn
+        pinch && dd > slop -> GestureKind.PinchOut
+        pinch -> null
+        sideways && dx < -slop -> GestureKind.TwoLeft
+        sideways && dx > slop -> GestureKind.TwoRight
+        !sideways && dy < -slop -> GestureKind.TwoUp
+        !sideways && dy > slop -> GestureKind.TwoDown
+        else -> null
+    }
+}
+
 /** The gestures home has, for their little demonstrations. */
-enum class GestureKind { SwipeUp, SwipeDown, SwipeLeft, SwipeRight, DoubleTap, PinchIn, PinchOut, TwoUp, TwoDown }
+enum class GestureKind { SwipeUp, SwipeDown, SwipeLeft, SwipeRight, DoubleTap, PinchIn, PinchOut, TwoUp, TwoDown, TwoLeft, TwoRight }
 
 /**
  * A small phone that shows the gesture being made, over and over: a fingertip travels across its screen and leaves a
@@ -230,6 +249,8 @@ fun GestureDemo(kind: GestureKind, action: Gesture, modifier: Modifier = Modifie
                 GestureKind.DoubleTap -> Offset(w * .5f, h * .5f) to Offset(w * .5f, h * .5f)
                 GestureKind.TwoUp -> Offset(w * .5f, h * .74f) to Offset(w * .5f, h * .32f)
                 GestureKind.TwoDown -> Offset(w * .5f, h * .28f) to Offset(w * .5f, h * .68f)
+                GestureKind.TwoLeft -> Offset(w * .76f, h * .42f) to Offset(w * .24f, h * .42f)
+                GestureKind.TwoRight -> Offset(w * .24f, h * .42f) to Offset(w * .76f, h * .42f)
                 // For a pinch, the first finger's path; the second mirrors it through the middle.
                 GestureKind.PinchIn -> Offset(w * .22f, h * .26f) to Offset(w * .42f, h * .44f)
                 GestureKind.PinchOut -> Offset(w * .42f, h * .44f) to Offset(w * .22f, h * .26f)
@@ -237,11 +258,17 @@ fun GestureDemo(kind: GestureKind, action: Gesture, modifier: Modifier = Modifie
             // Two fingers: side by side for a two-finger swipe, opposite corners for a pinch.
             val second: (Offset) -> Offset = when (kind) {
                 GestureKind.TwoUp, GestureKind.TwoDown -> { p -> Offset(p.x + w * .17f, p.y) }
+                // Sideways, the two fingertips are one above the other.
+                GestureKind.TwoLeft, GestureKind.TwoRight -> { p -> Offset(p.x, p.y + w * .2f) }
                 GestureKind.PinchIn, GestureKind.PinchOut -> { p -> Offset(w - p.x, h - p.y) }
                 else -> { p -> p }
             }
-            val pair = kind == GestureKind.TwoUp || kind == GestureKind.TwoDown || kind == GestureKind.PinchIn || kind == GestureKind.PinchOut
-            val shift = if (kind == GestureKind.TwoUp || kind == GestureKind.TwoDown) Offset(-w * .085f, 0f) else Offset.Zero
+            val pair = kind == GestureKind.TwoUp || kind == GestureKind.TwoDown || kind == GestureKind.TwoLeft || kind == GestureKind.TwoRight || kind == GestureKind.PinchIn || kind == GestureKind.PinchOut
+            val shift = when (kind) {
+                GestureKind.TwoUp, GestureKind.TwoDown -> Offset(-w * .085f, 0f)
+                GestureKind.TwoLeft, GestureKind.TwoRight -> Offset(0f, -w * .1f)
+                else -> Offset.Zero
+            }
             if (kind == GestureKind.DoubleTap) {
                 // Two taps, each a ring that spreads and fades.
                 for (tap in 0..1) {

@@ -58,8 +58,14 @@ sealed interface Reveal {
 /** A lit scene's two frames, at the size they were rendered. */
 class Frames(val lock: Bitmap, val home: Bitmap)
 
-/** How long unlocking takes to turn the lock screen's frame into home's. */
+/** How long unlocking takes to turn the lock screen's frame into home's, unless set otherwise (Settings.wallUnlockMs). */
 const val UNLOCK_MS = 1500L
+
+/** The range the unlock's length can be set in, ms: from a quick flash to a slow reveal. */
+val UNLOCK_RANGE = 300..4000
+
+/** The unlock's length as set, kept within [UNLOCK_RANGE]. */
+fun unlockMs(s: com.zpic.launcher.data.Settings): Long = s.wallUnlockMs.coerceIn(UNLOCK_RANGE).toLong()
 
 /**
  * A cubic-bezier easing, solved by bisection so it needs nothing from Android and is exact enough for a frame.

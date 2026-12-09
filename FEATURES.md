@@ -68,9 +68,9 @@ any size down to half an app space.
 ## Icons, Wallpaper, Gestures, Notifications, Focus
 
 - **Icons:** style, glyph colour, shape, match widgets, tint detailed icons, own colours, icon packs.
-- **Wallpaper:** 8 scenes that change as you unlock (Aura, Dunes, Daybreak, Horizon, Fold, Forms, Eclipse, Signal), lit by the pixel, in 3 colour sets each, set moving (a live wallpaper that plays as you unlock) or still (lock screen and home get the two moments); your photos, home and lock, keep the lock screen matched, dim.
-- **Gestures:** swipe up, down, left, right and double-tap, plus pinch in, pinch out and two-finger swipes up and down, each with a demo; hints, follow the finger, distance. With several home pages, a swipe right on the first page or left on the last runs its gesture.
-- **Notifications:** the shelf (tap, order, layout, alignment, apps left out) and dots.
+- **Wallpaper:** 8 scenes that change as you unlock (Aura, Dunes, Daybreak, Horizon, Fold, Forms, Eclipse, Signal), lit by the pixel, in 3 colour sets each, set moving (a live wallpaper that plays as you unlock, at the unlock speed you choose) or still (lock screen and home get the two moments); your photos, home and lock, keep the lock screen matched, dim.
+- **Gestures:** swipe up, down, left, right and double-tap, plus pinch in, pinch out and two-finger swipes up, down, left and right, each with a demo; hints, follow the finger, distance. Once a swipe's hint shows, turning the finger doesn't change it into another swipe. With several home pages, a swipe right on the first page or left on the last runs its gesture.
+- **Notifications:** the shelf (tap, order, layout, alignment, apps left out) and dots. In the shelf's pop-up, a long notification unfolds to its full text, and chats show their recent messages.
 - **Focus:** a pause before distracting apps, daily open limits, focus modes with schedules, hidden apps.
 
 ## Zpic

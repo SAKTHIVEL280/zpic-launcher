@@ -246,6 +246,8 @@ data class Settings(
     val wallScene: String? = null,
     val wallTones: Int = 0,
     val lockFollowsHome: Boolean = false,
+    /** How long the moving wallpaper takes to turn from the lock screen's moment into home's as the phone unlocks, ms. */
+    val wallUnlockMs: Int = 1500,
 
     val swipeDown: GestureBinding = GestureBinding(Gesture.Notifications),
     val swipeLeft: GestureBinding = GestureBinding(),
@@ -257,6 +259,8 @@ data class Settings(
     val twoFingerUp: GestureBinding = GestureBinding(),
     /** Two fingers down: quick settings, as on the phone's own home screen. */
     val twoFingerDown: GestureBinding = GestureBinding(Gesture.QuickSettings),
+    val twoFingerLeft: GestureBinding = GestureBinding(),
+    val twoFingerRight: GestureBinding = GestureBinding(),
 
     @Personal val hidden: Set<String> = emptySet(),
     @Personal val renamed: Map<String, String> = emptyMap(),

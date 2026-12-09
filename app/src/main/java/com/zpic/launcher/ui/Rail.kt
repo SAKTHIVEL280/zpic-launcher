@@ -96,17 +96,22 @@ fun AlphabetRail(
             awaitEachGesture {
                 val down = awaitFirstDown()
                 down.consume()
-                update(down.position.y)
-                val id = down.id
-                while (true) {
-                    val event = awaitPointerEvent()
-                    val change = event.changes.firstOrNull { it.id == id } ?: break
-                    if (!change.pressed) break
-                    change.consume()
-                    update(change.position.y)
+                // Let go however the touch ends: cut off (the pages closing, the letters changing) it used to leave a
+                // letter held, every other row dimmed until the pages next closed.
+                try {
+                    update(down.position.y)
+                    val id = down.id
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == id } ?: break
+                        if (!change.pressed) break
+                        change.consume()
+                        update(change.position.y)
+                    }
+                } finally {
+                    activeIndex = -1
+                    touch(null)
                 }
-                activeIndex = -1
-                touch(null)
             }
         })
         Column(

@@ -12,6 +12,10 @@
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- The quick actions widget shows whether Wi-Fi and Bluetooth are on. Normal permissions, granted at install;
+         Android 12 and later need none to know whether Bluetooth is on. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- Only to check GitHub for a new Zpic and download it; see store/PRIVACY.md. -->
     <uses-permission android:name="android.permission.INTERNET" />

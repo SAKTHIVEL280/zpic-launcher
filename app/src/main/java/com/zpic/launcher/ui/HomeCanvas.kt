@@ -42,6 +42,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -433,34 +436,38 @@ internal fun CountBadge(count: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** Apps with something waiting, in one quiet pill. A wide cell lays them out in a row. */
+/**
+ * Apps with something waiting, inside the shelf's pill: icons [iconPx] across, [pitchPx] apart middle to middle, the row
+ * (or column) centred, so the first and last sit centred in the pill's round ends.
+ */
 @Composable
-private fun NotificationShelf(waiting: List<Pair<AppEntry, WaitingApp>>, s: Settings, colors: IconColors, horizontal: Boolean, onLaunch: Launch, fill: Int? = null, filled: Boolean = false) {
+private fun NotificationShelf(waiting: List<Pair<AppEntry, WaitingApp>>, s: Settings, colors: IconColors, horizontal: Boolean, onLaunch: Launch, iconPx: Float, pitchPx: Float) {
     val scheme = MaterialTheme.colorScheme
     val editing = LocalHomeEditing.current
     val peek = LocalShelfPeek.current
+    val density = LocalDensity.current
     if (waiting.isEmpty() && !editing) return
     val ordered = if (s.shelfNewestFirst) waiting else waiting.reversed()
-    // Inside a filled cell the cell is the pill; on its own the shelf draws its own.
-    val pill = if (filled) Modifier.padding(8.dp) else Modifier.clip(ShelfShape(s.iconShape, ordered.size.coerceAtMost(if (horizontal) 6 else 5), horizontal)).background(fill?.let { Color(it) } ?: scheme.surfaceContainerHigh.copy(alpha = .86f)).padding(8.dp)
+    val icon = with(density) { iconPx.toDp() }
+    val gap = with(density) { (pitchPx - iconPx).coerceAtLeast(0f).toDp() }
     val content: @Composable () -> Unit = {
         if (waiting.isEmpty()) Text("Shelf", color = scheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(6.dp))
         ordered.take(if (horizontal) 6 else 5).forEach { (app, w) ->
             val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
-            // Padding leaves room for the badge, so it sits on the corner instead of being clipped by the pill.
-            Box(Modifier.padding(3.dp)) {
+            Box(Modifier.size(icon)) {
                 AppIcon(
-                    app, s, 40, colors, named = true,
-                    modifier = Modifier.onGloballyPositioned { coords[0] = it }.clickable(remember { MutableInteractionSource() }, null, enabled = !editing) {
+                    app, s, icon.value.toInt().coerceAtLeast(8), colors, named = true,
+                    modifier = Modifier.align(Alignment.Center).onGloballyPositioned { coords[0] = it }.clickable(remember { MutableInteractionSource() }, null, enabled = !editing) {
                         if (s.shelfTap == ShelfTap.Peek) peek(app) else onLaunch(app, coords[0]?.toRect())
                     },
                 )
-                if (w.count > 1) CountBadge(w.count, Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-5).dp))
+                // On the icon's corner, in the room the round end leaves around it.
+                if (w.count > 1) CountBadge(w.count, Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-6).dp))
             }
         }
     }
-    if (horizontal) Row(pill, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { content() }
-    else Column(pill, verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) { content() }
+    if (horizontal) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) { content() }
+    else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) { content() }
 }
 
 /** One app's notifications, read in place. Tap one to open it, or clear it. */
@@ -488,25 +495,52 @@ internal fun NotificationPeek(app: AppEntry, w: WaitingApp, s: Settings, colors:
                     androidx.compose.material3.FilledTonalButton({ onLaunch(app, null); onClose() }) { Text("Open app") }
                 }
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    notes.forEach { n ->
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerHighest)
-                                .clickable { if (!DotsService.open(context, n)) onLaunch(app, null); onClose() }
-                                .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(n.title.ifBlank { app.label(s) }, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(" · " + DateUtils.getRelativeTimeSpanString(n.time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1)
-                                }
-                                if (n.text.isNotBlank()) Text(n.text, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                            }
-                            IconButton({ DotsService.dismiss(n.key) }) { Icon(Icons.Outlined.Close, "Clear", Modifier.size(18.dp), tint = scheme.onSurfaceVariant) }
-                        }
-                    }
+                    notes.forEach { n -> key(n.key) { NoteCard(n, app, s, onOpen = { if (!DotsService.open(context, n)) onLaunch(app, null); onClose() }) } }
                 }
                 if (notes.size > 1) androidx.compose.material3.OutlinedButton({ notes.forEach { DotsService.dismiss(it.key) }; onClose() }, Modifier.align(Alignment.End).padding(end = 12.dp, top = 8.dp)) { Text("Clear all") }
+            }
+        }
+    }
+}
+
+/**
+ * One notification in the peek. Its text shows four lines; a longer one has a toggle that unfolds the rest in place,
+ * the card growing smoothly to fit (and folding back the same way), instead of ending in "…". Tapping the card opens
+ * the notification, as before.
+ */
+@Composable
+private fun NoteCard(n: com.zpic.launcher.system.ShelfNote, app: AppEntry, s: Settings, onOpen: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    var open by rememberSaveable(n.key) { mutableStateOf(false) }
+    // Known once the text is laid out: whether four lines cut it short. Kept once true, so the toggle can fold it back.
+    var long by remember(n.key, n.text) { mutableStateOf(false) }
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "chevron")
+    // Unfolded past the bottom of the list, it scrolls into view once it has grown, rather than open out of sight.
+    val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(open) { if (open) { kotlinx.coroutines.delay(330); bring.bringIntoView() } }
+    Row(
+        Modifier.fillMaxWidth().bringIntoViewRequester(bring).clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerHighest)
+            .clickable(onClick = onOpen)
+            // The card follows its text's height with an even, unhurried ease: no overshoot, nothing bouncing.
+            .animateContentSize(androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(n.title.ifBlank { app.label(s) }, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(" · " + DateUtils.getRelativeTimeSpanString(n.time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1)
+            }
+            if (n.text.isNotBlank()) Text(
+                n.text, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
+                maxLines = if (open) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (it.hasVisualOverflow) long = true },
+            )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            IconButton({ DotsService.dismiss(n.key) }) { Icon(Icons.Outlined.Close, "Clear", Modifier.size(18.dp), tint = scheme.onSurfaceVariant) }
+            if (long) IconButton({ open = !open }) {
+                Icon(Icons.Outlined.ExpandMore, if (open) "Show less" else "Show all", Modifier.size(22.dp).graphicsLayer { rotationZ = turn }, tint = scheme.onSurfaceVariant)
             }
         }
     }
@@ -577,7 +611,8 @@ private fun CellContent(
             // While arranging, the whole strip shows, so it can be found and sized.
             if (waiting.isNotEmpty() || editing) {
                 val density = LocalDensity.current
-                val pill = with(density) { shelfPill(box.width.toPx(), box.height.toPx(), if (editing && waiting.isEmpty()) 0 else waiting.size, horizontal, alignOf(s.shelfAlign), density.density) }
+                val layout = with(density) { shelfLayout(box.width.toPx(), box.height.toPx(), if (editing && waiting.isEmpty()) 0 else waiting.size, horizontal, alignOf(s.shelfAlign), density.density) }
+                val pill = layout.pill
                 // Grows and shrinks with a spring as notifications come and go.
                 val motion = LocalMotion.current
                 val w by androidx.compose.animation.core.animateFloatAsState(pill.width, motion.layout(), label = "shelfW")
@@ -590,7 +625,7 @@ private fun CellContent(
                             .clip(ShelfShape(s.iconShape, (if (editing && waiting.isEmpty()) 0 else waiting.size).coerceAtMost(if (horizontal) 6 else 5), horizontal))
                             .background(cell.bg?.let { Color(it) } ?: tonalSurface(MaterialTheme.colorScheme)),
                     ) {
-                        FitBox(Modifier.fillMaxSize(), maxScale = 1.6f, alignX = .5f, alignY = .5f) { NotificationShelf(waiting, s, colors, horizontal, onLaunch, cell.bg, filled = true) }
+                        NotificationShelf(waiting, s, colors, horizontal, onLaunch, layout.icon, layout.pitch)
                     }
                 }
             }
@@ -635,19 +670,36 @@ internal fun shelfHorizontal(s: Settings, w: Float, h: Float) = when (s.shelfLay
     com.zpic.launcher.data.ShelfLayout.Auto -> w > h
 }
 
+/** Where the shelf's pill sits in its cell (px), how big its icons are and how far apart their middles are. */
+internal data class ShelfGeometry(val pill: Rect, val icon: Float, val pitch: Float)
+
 /**
- * Where the shelf's pill sits in its cell of [w] by [h] px: just long enough for [count] apps (the whole strip for 0,
- * while arranging), the full thickness of the strip, placed along it by [align] (0 start, 1 end).
+ * The shelf in its cell of [w] by [h] px: a pill the full thickness of the strip and just long enough for [count] apps
+ * (the whole strip for 0, while arranging), placed along it by [align] (0 start, 1 end). Its ends reach a
+ * half-thickness past the first and last icons' middles, so those sit centred in the round ends: with a fixed margin
+ * instead, icons in a thick shelf were crowded into its curves. Icons grow with the strip, up to 56 dp, and close up
+ * (then shrink) only when there's no length left.
  */
-internal fun shelfPill(w: Float, h: Float, count: Int, horizontal: Boolean, align: Float, density: Float): Rect {
+internal fun shelfLayout(w: Float, h: Float, count: Int, horizontal: Boolean, align: Float, density: Float): ShelfGeometry {
     val cross = if (horizontal) h else w
     val long = if (horizontal) w else h
     val shown = count.coerceAtMost(if (horizontal) 6 else 5)
-    val icon = minOf(40f * density, cross * .72f)
-    val length = if (shown == 0) long else (shown * (icon + 12f * density) + 10f * density).coerceIn(minOf(cross, long), long)
+    val thick = minOf(cross, long)
+    var icon = minOf(thick * .6f, 56f * density).coerceAtLeast(minOf(16f * density, thick * .8f))
+    var pitch = icon + 14f * density
+    if (shown > 1) {
+        val most = (long - thick) / (shown - 1)
+        if (pitch > most) { pitch = most.coerceAtLeast(0f); icon = minOf(icon, (pitch - 4f * density).coerceAtLeast(8f * density)) }
+    }
+    val length = if (shown == 0) long else ((shown - 1) * pitch + thick).coerceIn(thick, long)
     val start = (long - length) * align
-    return if (horizontal) Rect(start, 0f, start + length, h) else Rect(0f, start, w, start + length)
+    val pill = if (horizontal) Rect(start, 0f, start + length, h) else Rect(0f, start, w, start + length)
+    return ShelfGeometry(pill, icon, pitch)
 }
+
+/** Where the shelf's pill sits in its cell of [w] by [h] px (see [shelfLayout]). */
+internal fun shelfPill(w: Float, h: Float, count: Int, horizontal: Boolean, align: Float, density: Float): Rect =
+    shelfLayout(w, h, count, horizontal, align, density).pill
 
 internal fun alignOf(a: HomeAlign) = when (a) {
     HomeAlign.Start -> 0f

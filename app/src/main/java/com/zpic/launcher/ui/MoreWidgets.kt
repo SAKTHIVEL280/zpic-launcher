@@ -10,7 +10,6 @@ import android.hardware.camera2.CameraManager
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.MediaStore
-import android.speech.RecognizerIntent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -49,7 +48,6 @@ import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.FlashlightOff
 import androidx.compose.material.icons.outlined.FlashlightOn
 import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Public
@@ -61,6 +59,19 @@ import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material.icons.outlined.Vibration
+import androidx.compose.material.icons.outlined.AirplanemodeInactive
+import androidx.compose.material.icons.outlined.AirplanemodeActive
+import androidx.compose.material.icons.outlined.DoNotDisturbOff
+import androidx.compose.material.icons.outlined.DoNotDisturbOn
+import androidx.compose.material.icons.outlined.LocationOff
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.VolumeOff
+import androidx.compose.material.icons.outlined.BluetoothDisabled
+import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -93,6 +104,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -119,7 +131,12 @@ import kotlin.math.sin
  * Each keeps what it needs in its own item's options, so it travels with the item and needs no setting of its own.
  */
 
-enum class SearchStyle(val label: String) { Pill("Pill"), Bar("With voice"), Minimal("Minimal") }
+/**
+ * The search bar's designs. Pill: a round-ended bar led by a filled search button. Minimal: just a quiet glass and the
+ * hint, nothing filled. Centred: the glass and hint together in the middle. "With voice" was dropped with the
+ * microphone; a bar saved with it shows as Pill.
+ */
+enum class SearchStyle(val label: String) { Pill("Pill"), Minimal("Minimal"), Centered("Centred") }
 enum class TimerStyle(val label: String) { Timer("Timer"), Stopwatch("Stopwatch") }
 enum class NoteStyle(val label: String) { Plain("Note"), Paper("Lined"), Checklist("Checklist"), Voice("Voice") }
 enum class WorldStyle(val label: String) { Digital("Digital"), Analog("Analog") }
@@ -165,17 +182,13 @@ internal fun openLens(context: Context) {
     if (tries.none { SystemActions.start(context, it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) SystemActions.toast(context, "Google Lens isn't available on this phone")
 }
 
-internal fun voiceSearch(context: Context) {
-    if (!SystemActions.start(context, Intent(RecognizerIntent.ACTION_WEB_SEARCH).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)))
-        SystemActions.start(context, Intent(Intent.ACTION_VOICE_COMMAND).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-}
-
 @Composable
 fun SearchWidget(cell: HomeCell, ink: Color) {
     val context = LocalContext.current
     val colors = rememberWidgetColors(cell, ink)
     val openZpic = LocalOpenSearch.current
     val engine = cell.searchEngine()
+    val style = cell.searchStyle()
     val go = { runSearch(context, engine, openZpic) }
     val lens = remember { hasLens(context) } && cell.opts["lens"] != "0"
     // The hint flows through what search can do, while widgets may move; otherwise it stays on the first.
@@ -189,36 +202,53 @@ fun SearchWidget(cell: HomeCell, ink: Color) {
     val hint by produceState(0, ambient, hints, onScreen) { value = 0; if (ambient && onScreen) repeat(hints.size) { delay(3600); value = (value + 1) % hints.size } }
     // A narrow bar can't fit the longer hints, which were cut to "Try …": it rotates short ones.
     val short = remember(engine) { if (engine == SearchEngine.Zpic) listOf("Search", "Apps", "Web", "Settings") else listOf("Search", "Ask", "Places") }
+    // A pill is round-ended, unless corners of its own were picked.
+    val paint = LocalWidgetPaint.current
+    val own = if (style == SearchStyle.Pill && paint.radius == null) paint.copy(radius = 999.dp) else paint
+    CompositionLocalProvider(LocalWidgetPaint provides own) {
     WidgetFrame(cell, colors, onClick = go, padding = .14f, maxPadding = 14.dp) { ws ->
-        val voice = cell.searchStyle() == SearchStyle.Bar
         if (ws.tiny || ws.width < 72.dp) {
             Box(Modifier.fillMaxSize(), Alignment.Center) { Icon(Icons.Outlined.Search, "Search", Modifier.size(ws.min * .5f), tint = colors.accent) }
             return@WidgetFrame
         }
         val tall = ws.height > 110.dp && !ws.wide
         val big = if (tall) ws.text(.13f, 16f, 30f) else ws.textByHeight(.34f, 14f, 22f)
+        val button = big.value.dp * 1.9f
+        val text: @Composable (Modifier) -> Unit = { m ->
+            AnimatedContent(
+                if (ws.width < 210.dp) short[hint % short.size] else hints[hint % hints.size], m,
+                transitionSpec = { (slideInVertically(tween(420, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(420))) togetherWith (slideOutVertically(tween(300)) { -it } + fadeOut(tween(260))) },
+                label = "hint",
+            ) { t -> Text(t, color = colors.muted, fontSize = big, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = if (style == SearchStyle.Centered) TextAlign.Center else TextAlign.Start) }
+        }
+        // Google Lens at the far end, where the Google app can open it: Pill only, the others stay plain.
+        val lensButton: @Composable (Modifier) -> Unit = { m ->
+            Icon(
+                Icons.Outlined.CenterFocusStrong, "Search with Google Lens", m.size(button).clip(CircleShape).background(colors.soft).widgetTap { openLens(context) }.padding(button * .23f),
+                tint = colors.content,
+            )
+        }
+        // In a bar that fills the card, round buttons sit centred in its round ends.
+        val ends = if (tall) 0.dp else ws.endInset(button)
         val row: @Composable (Modifier) -> Unit = { m ->
-            Row(m, verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(big.value.dp * 1.9f).clip(CircleShape).background(colors.accent), Alignment.Center) {
-                    Icon(Icons.Outlined.Search, null, Modifier.fillMaxSize(.55f), tint = colors.onAccent)
+            when (style) {
+                SearchStyle.Pill -> Row(m, verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.padding(start = ends).size(button).clip(CircleShape).background(colors.accent), Alignment.Center) {
+                        Icon(Icons.Outlined.Search, null, Modifier.fillMaxSize(.55f), tint = colors.onAccent)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    text(Modifier.weight(1f))
+                    if (lens && ws.width > 150.dp) lensButton(Modifier.padding(start = 6.dp, end = ends))
                 }
-                Spacer(Modifier.width(12.dp))
-                AnimatedContent(
-                    if (ws.width < 210.dp) short[hint % short.size] else hints[hint % hints.size], Modifier.weight(1f),
-                    transitionSpec = { (slideInVertically(tween(420, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(420))) togetherWith (slideOutVertically(tween(300)) { -it } + fadeOut(tween(260))) },
-                    label = "hint",
-                ) { t -> Text(t, color = colors.muted, fontSize = big, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                if (cell.searchStyle() != SearchStyle.Minimal && (voice || ws.width > 200.dp)) Icon(
-                    Icons.Outlined.Mic, "Voice search", Modifier.size(big.value.dp * 2f).clip(CircleShape).background(colors.soft).widgetTap { voiceSearch(context) }.padding(big.value.dp * .45f),
-                    tint = colors.content,
-                )
-                // Google Lens beside the microphone, where the Google app can open it.
-                if (lens && cell.searchStyle() != SearchStyle.Minimal && ws.width > 150.dp) {
-                    Spacer(Modifier.width(6.dp))
-                    Icon(
-                        Icons.Outlined.CenterFocusStrong, "Search with Google Lens", Modifier.size(big.value.dp * 2f).clip(CircleShape).background(colors.soft).widgetTap { openLens(context) }.padding(big.value.dp * .45f),
-                        tint = colors.content,
-                    )
+                SearchStyle.Minimal -> Row(m.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Search, null, Modifier.size(big.value.dp * 1.3f), tint = colors.accent)
+                    Spacer(Modifier.width(10.dp))
+                    text(Modifier.weight(1f))
+                }
+                SearchStyle.Centered -> Row(m, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Search, null, Modifier.size(big.value.dp * 1.3f), tint = colors.accent)
+                    Spacer(Modifier.width(10.dp))
+                    text(Modifier.weight(1f, fill = false))
                 }
             }
         }
@@ -226,6 +256,7 @@ fun SearchWidget(cell: HomeCell, ink: Color) {
             Text(greeting(), color = colors.content, fontSize = ws.text(.14f, 18f, 34f), fontWeight = FontWeight.SemiBold, letterSpacing = (-.4).sp, maxLines = 2)
             row(Modifier.fillMaxWidth().clip(CircleShape).background(colors.soft).padding(6.dp))
         } else row(Modifier.fillMaxSize())
+    }
     }
 }
 
@@ -737,12 +768,25 @@ fun CountdownWidget(cell: HomeCell, ink: Color) {
 
 // ---------------------------------------------------------------- Quick actions
 
-/** One thing the actions widget can do. */
-enum class QuickAction(val label: String, val icon: ImageVector) {
-    Torch("Torch", Icons.Outlined.FlashlightOn), Camera("Camera", Icons.Outlined.CameraAlt), Alarm("Alarms", Icons.Outlined.Alarm),
-    Timer("Timers", Icons.Outlined.Timer), Calculator("Calculator", Icons.Outlined.Calculate), Wifi("Internet", Icons.Outlined.Wifi),
-    Bluetooth("Bluetooth", Icons.Outlined.Bluetooth), Volume("Volume", Icons.Outlined.VolumeUp), Web("Browser", Icons.Outlined.Language),
+/**
+ * One thing the actions widget can do. Those with an [offIcon] are switches the phone has (Wi-Fi, Bluetooth, sound and
+ * so on): their button shows whether each is on, live. The rest open something and have no state to show.
+ */
+enum class QuickAction(val label: String, val icon: ImageVector, val offIcon: ImageVector? = null) {
+    Torch("Torch", Icons.Outlined.FlashlightOn, Icons.Outlined.FlashlightOff),
+    Camera("Camera", Icons.Outlined.CameraAlt), Alarm("Alarms", Icons.Outlined.Alarm),
+    Timer("Timers", Icons.Outlined.Timer), Calculator("Calculator", Icons.Outlined.Calculate),
+    Wifi("Wi-Fi", Icons.Outlined.Wifi, Icons.Outlined.WifiOff),
+    Bluetooth("Bluetooth", Icons.Outlined.Bluetooth, Icons.Outlined.BluetoothDisabled),
+    Volume("Sound", Icons.Outlined.VolumeUp, Icons.Outlined.VolumeOff),
+    Web("Browser", Icons.Outlined.Language),
     Settings("Settings", Icons.Outlined.Settings),
+    Location("Location", Icons.Outlined.LocationOn, Icons.Outlined.LocationOff),
+    Dnd("Do not disturb", Icons.Outlined.DoNotDisturbOn, Icons.Outlined.DoNotDisturbOff),
+    Airplane("Airplane mode", Icons.Outlined.AirplanemodeActive, Icons.Outlined.AirplanemodeInactive);
+
+    /** A switch with an on and an off, rather than something to open. */
+    val switches: Boolean get() = offIcon != null
 }
 
 internal fun HomeCell.actions(): List<QuickAction> = opts["items"]?.split(',')?.mapNotNull { n -> QuickAction.entries.firstOrNull { it.name == n } }?.takeIf { it.isNotEmpty() }
@@ -756,11 +800,15 @@ private fun run(context: Context, a: QuickAction, torch: () -> Unit) {
         QuickAction.Alarm -> go(Intent(AlarmClock.ACTION_SHOW_ALARMS))
         QuickAction.Timer -> go(Intent(AlarmClock.ACTION_SHOW_TIMERS))
         QuickAction.Calculator -> go(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALCULATOR))
-        QuickAction.Wifi -> go(Intent(android.provider.Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+        // Android lets apps switch none of these themselves any more: each opens the phone's own panel or page for it.
+        QuickAction.Wifi -> go(Intent(android.provider.Settings.Panel.ACTION_INTERNET_CONNECTIVITY)) || go(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS))
         QuickAction.Bluetooth -> go(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
-        QuickAction.Volume -> go(Intent(android.provider.Settings.Panel.ACTION_VOLUME))
+        QuickAction.Volume -> go(Intent(android.provider.Settings.Panel.ACTION_VOLUME)) || go(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS))
         QuickAction.Web -> go(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER))
         QuickAction.Settings -> go(Intent(android.provider.Settings.ACTION_SETTINGS))
+        QuickAction.Location -> go(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+        QuickAction.Dnd -> go(Intent("android.settings.ZEN_MODE_SETTINGS")) || go(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS))
+        QuickAction.Airplane -> go(Intent(android.provider.Settings.ACTION_AIRPLANE_MODE_SETTINGS)) || go(Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS))
     }
     if (!ok) SystemActions.toast(context, "Nothing on this phone opens ${a.label.lowercase()}")
 }
@@ -782,38 +830,114 @@ private fun rememberTorch(): Pair<Boolean, () -> Unit> {
     return on to { if (id == null) SystemActions.toast(context, "This phone has no torch") else runCatching { manager.setTorchMode(id, !on) } }
 }
 
+/** The phone's switches as they are now. Each is read on its own: one that can't be read is left out, never guessed. */
+private fun readSwitches(context: Context): Map<QuickAction, Boolean> = buildMap {
+    runCatching { put(QuickAction.Wifi, context.getSystemService(android.net.wifi.WifiManager::class.java).isWifiEnabled) }
+    runCatching { context.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter?.let { put(QuickAction.Bluetooth, it.isEnabled) } }
+    runCatching { put(QuickAction.Volume, context.getSystemService(android.media.AudioManager::class.java).ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL) }
+    runCatching { put(QuickAction.Location, androidx.core.location.LocationManagerCompat.isLocationEnabled(context.getSystemService(android.location.LocationManager::class.java))) }
+    runCatching {
+        val f = context.getSystemService(android.app.NotificationManager::class.java).currentInterruptionFilter
+        put(QuickAction.Dnd, f != android.app.NotificationManager.INTERRUPTION_FILTER_ALL && f != android.app.NotificationManager.INTERRUPTION_FILTER_UNKNOWN)
+    }
+    runCatching { put(QuickAction.Airplane, android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.AIRPLANE_MODE_ON, 0) == 1) }
+}
+
+/** Whether the ringer is on vibrate, so the sound button can say so. */
+private fun vibrating(context: Context) = runCatching { context.getSystemService(android.media.AudioManager::class.java).ringerMode == android.media.AudioManager.RINGER_MODE_VIBRATE }.getOrDefault(false)
+
+/**
+ * The switches [items] has, kept up to date while the widget is on home: the phone announces each change, and they're
+ * read again whenever home comes back, for any it didn't.
+ */
+@Composable
+private fun rememberSwitches(items: List<QuickAction>): Pair<Map<QuickAction, Boolean>, Boolean> {
+    val context = LocalContext.current
+    val wanted = remember(items) { items.filter { it.switches && it != QuickAction.Torch }.toSet() }
+    var state by remember { mutableStateOf(emptyMap<QuickAction, Boolean>() to false) }
+    val onScreen = rememberOnScreen()
+    if (wanted.isEmpty()) return state
+    DisposableEffect(wanted) {
+        fun read() { state = readSwitches(context) to vibrating(context) }
+        read()
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) = read()
+        }
+        val filter = android.content.IntentFilter().apply {
+            if (QuickAction.Wifi in wanted) addAction(android.net.wifi.WifiManager.WIFI_STATE_CHANGED_ACTION)
+            if (QuickAction.Bluetooth in wanted) addAction(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)
+            if (QuickAction.Volume in wanted) addAction(android.media.AudioManager.RINGER_MODE_CHANGED_ACTION)
+            if (QuickAction.Location in wanted) addAction(android.location.LocationManager.MODE_CHANGED_ACTION)
+            if (QuickAction.Dnd in wanted) addAction(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+            if (QuickAction.Airplane in wanted) addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
+        }
+        // Only the system sends these.
+        runCatching { ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED) }
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+    androidx.compose.runtime.LaunchedEffect(onScreen, wanted) { if (onScreen) state = readSwitches(context) to vibrating(context) }
+    return state
+}
+
 @Composable
 fun ActionsWidget(cell: HomeCell, ink: Color) {
     val context = LocalContext.current
     val colors = rememberWidgetColors(cell, ink)
     val (torchOn, toggleTorch) = rememberTorch()
     val items = cell.actions()
+    val (switches, vibrate) = rememberSwitches(items)
     val motion = LocalMotion.current
     WidgetFrame(cell, colors, padding = .08f, maxPadding = 12.dp) { ws ->
-        // As many columns as fit at a comfortable button size, in as many rows as the height allows.
-        val cellSize = 56.dp
-        val cols = (ws.width / cellSize).toInt().coerceIn(1, items.size)
-        val rows = ((items.size + cols - 1) / cols).coerceAtMost((ws.height / cellSize).toInt().coerceAtLeast(1))
+        // The grid that fits every button at the biggest size; only when even that would make them too small to tap,
+        // as many as fit at a comfortable size.
+        val (cols, rows) = actionGrid(items.size, ws.width, ws.height)
         val shown = items.take(cols * rows)
         val button = min(ws.width / cols, ws.height / rows) * .82f
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
             shown.chunked(cols).forEach { line ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    line.forEach { a ->
-                        val lit = a == QuickAction.Torch && torchOn
-                        val fill by animateColorAsState(if (lit) colors.accent else colors.soft, motion.effects(), label = "fill")
-                        // Switched on, a button morphs from a circle into a cookie, as Material 3 Expressive's toggles do.
-                        Box(
-                            Modifier.size(button).morphingShape(if (lit) androidx.compose.material3.MaterialShapes.Cookie9Sided else androidx.compose.material3.MaterialShapes.Circle, spin = 60f)
-                                .background(fill).widgetTap { run(context, a, toggleTorch) },
-                            Alignment.Center,
-                        ) {
-                            Icon(if (a == QuickAction.Torch && !torchOn) Icons.Outlined.FlashlightOff else a.icon, a.label, Modifier.size(button * .44f), tint = if (lit) colors.onAccent else colors.content)
-                        }
-                    }
+                    line.forEach { a -> ActionButton(a, if (a == QuickAction.Torch) torchOn else switches[a], vibrate, button, colors, motion) { run(context, a, toggleTorch) } }
                 }
             }
         }
     }
 }
 
+/** Columns and rows for [n] buttons in [w] by [h]: all of them as big as they can be, else as many as fit 56 dp cells. */
+internal fun actionGrid(n: Int, w: Dp, h: Dp): Pair<Int, Int> {
+    if (n <= 0) return 1 to 1
+    val all = (1..n).map { c -> c to (n + c - 1) / c }.maxBy { (c, r) -> min(w / c, h / r).value }
+    if (min(w / all.first, h / all.second) >= 40.dp) return all
+    val cols = (w / 56.dp).toInt().coerceIn(1, n)
+    return cols to ((n + cols - 1) / cols).coerceAtMost((h / 56.dp).toInt().coerceAtLeast(1))
+}
+
+/**
+ * One button. A switch that's on fills with the accent and squares off a little; off, it's the quiet fill with its
+ * crossed-out symbol. A plain shortcut stays a quiet circle. The change is a short, even fade and a settle of the
+ * corners: nothing spins, morphs into another shape or bounces.
+ */
+@Composable
+private fun ActionButton(a: QuickAction, on: Boolean?, vibrate: Boolean, size: Dp, colors: WidgetColors, motion: ZpicMotion, onClick: () -> Unit) {
+    val lit = on == true
+    val fill by animateColorAsState(if (lit) colors.accent else colors.soft, tween(180, easing = FastOutSlowInEasing), label = "fill")
+    val tint by animateColorAsState(if (lit) colors.onAccent else if (on == false) colors.content.copy(alpha = .7f) else colors.content, tween(180, easing = FastOutSlowInEasing), label = "tint")
+    // A circle at rest, a rounded square when on: the shape says it as clearly as the colour does.
+    val corner by animateFloatAsState(if (lit) .3f else .5f, motion.settle(), label = "corner")
+    val icon = when {
+        on != false -> a.icon
+        a == QuickAction.Volume && vibrate -> Icons.Outlined.Vibration
+        else -> a.offIcon ?: a.icon
+    }
+    val state = when (on) { true -> "on"; false -> if (a == QuickAction.Volume && vibrate) "vibrate" else "off"; null -> null }
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(size * corner)).background(fill)
+            .semantics { contentDescription = if (state != null) "${a.label}, $state" else a.label }
+            .widgetTap(onClick),
+        Alignment.Center,
+    ) {
+        androidx.compose.animation.Crossfade(icon, animationSpec = tween(160), label = "icon") { i ->
+            Icon(i, null, Modifier.size(size * .44f), tint = tint)
+        }
+    }
+}

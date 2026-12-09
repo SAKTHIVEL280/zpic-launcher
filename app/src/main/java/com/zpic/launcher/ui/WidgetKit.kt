@@ -208,7 +208,11 @@ fun Modifier.widgetSurface(c: WidgetColors, shape: Shape): Modifier =
  * arrangements fits, never how small to shrink.
  */
 @Immutable
-class WidgetSize(val width: Dp, val height: Dp, private val scale: Float = 1f) {
+class WidgetSize(
+    val width: Dp, val height: Dp, private val scale: Float = 1f,
+    /** The card's corner radius as drawn (never more than half its smaller side), and the margins inside it. */
+    val radius: Dp = 0.dp, val padX: Dp = 0.dp, val padY: Dp = 0.dp,
+) {
     val min: Dp get() = min(width, height)
     /** About an app icon's size: just the essential thing. */
     val tiny get() = width < 96.dp && height < 96.dp
@@ -224,6 +228,29 @@ class WidgetSize(val width: Dp, val height: Dp, private val scale: Float = 1f) {
     fun text(k: Float, lo: Float = 10f, hi: Float = 64f): TextUnit = ((min.value * k).coerceIn(lo, hi) * scale).sp
     /** The same, by its height alone, for one-line layouts. */
     fun textByHeight(k: Float, lo: Float = 10f, hi: Float = 40f): TextUnit = ((height.value * k).coerceIn(lo, hi) * scale).sp
+
+    /**
+     * How far in from the content's start a round thing [size] across must sit to be centred in the card's rounded
+     * end, as a dot is in a pill: content at the bare margin sat pushed into the curve.
+     */
+    fun endInset(size: Dp): Dp = (radius - padX - size / 2).coerceAtLeast(0.dp)
+}
+
+/**
+ * The margins inside a card of [w] by [h] with corners of [radius] (padX, padY): at least [base], and more as the
+ * corners grow, so content keeps clear of their curve. A card whose ends are round, as a pill's are, keeps its content
+ * further in along its length, where the curve takes the most.
+ */
+internal fun widgetMargins(w: Dp, h: Dp, radius: Dp, base: Dp): Pair<Dp, Dp> {
+    val r = min(radius, min(w, h) / 2)
+    val even = androidx.compose.ui.unit.max(base, r * .35f)
+    val roundEnds = r >= min(w, h) / 2 * .85f
+    val long = androidx.compose.ui.unit.max(even, r * .55f)
+    return when {
+        !roundEnds -> even to even
+        w >= h -> long to even
+        else -> even to long
+    }
 }
 
 /** Widgets are inert in pickers and while arranging. */
@@ -277,9 +304,13 @@ internal fun WidgetFrame(
         val w = maxWidth; val h = maxHeight
         val radius = widgetRadius(w, h, paint)
         val shape = remember(w, h, paint.radius) { RoundedCornerShape(radius) }
-        val pad = if (colors.surface.alpha <= 0f) 2.dp else min(maxPadding, min(w, h) * padding)
+        val clear = colors.surface.alpha <= 0f
+        val base = if (clear) 2.dp else min(maxPadding, min(w, h) * padding)
+        // With no card there's no corner to keep clear of.
+        val (padX, padY) = if (clear) base to base else widgetMargins(w, h, radius, base)
         val scale = cell.textScale()
-        val size = remember(w, h, pad, scale) { WidgetSize(w - pad * 2, h - pad * 2, scale) }
+        val drawn = min(radius, min(w, h) / 2)
+        val size = remember(w, h, padX, padY, scale, drawn) { WidgetSize(w - padX * 2, h - padY * 2, scale, drawn, padX, padY) }
         BoxWithConstraints(
             Modifier.fillMaxSize()
                 .graphicsLayer {
@@ -299,7 +330,7 @@ internal fun WidgetFrame(
                     } finally { pressed = false }
                 } else Modifier)
                 .then(if (enabled && onClick != null) Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onClick) else Modifier)
-                .padding(pad),
+                .padding(horizontal = padX, vertical = padY),
             contentAlignment = Alignment.Center,
         ) { content(size) }
     }
