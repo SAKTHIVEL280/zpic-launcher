@@ -606,13 +606,16 @@ class MainActivity : ComponentActivity() {
             // The app pages are one plain sheet with rounded top corners that straighten as it opens.
             val sheetColor = (settings.drawerColor?.let { Color(it) } ?: androidx.compose.material3.MaterialTheme.colorScheme.surface).copy(alpha = settings.drawerOpacity * if (settings.surfaceStyle == com.zpic.launcher.data.SurfaceStyle.Blur) .86f else 1f)
             // Built once, a moment after home first shows, and kept: building the app pages on the first frame of a swipe
-            // was the hitch as they opened. While closed they're kept measured but not placed, so they draw nothing and
-            // take no touches.
+            // was the hitch as they opened. While closed they're kept out of sight below the screen (see below).
             var drawerBuilt by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { kotlinx.coroutines.delay(1500); drawerBuilt = true }
             if (drawerShown || drawerBuilt) Box(
                 Modifier
-                    .then(if (drawerShown) Modifier else Modifier.layout { m, c -> m.measure(c); layout(0, 0) {} })
+                    // While closed they're placed off the bottom of the screen, where they draw nothing and take no
+                    // touches. Measured but not placed at all, as they were, Compose stopped redrawing them: after quick
+                    // swipes the pages came back showing an old picture of the list while the real one moved under the
+                    // finger, so it looked as if nothing scrolled and taps opened the wrong apps.
+                    .then(if (drawerShown) Modifier else Modifier.layout { m, c -> val pl = m.measure(c); layout(pl.width, pl.height) { pl.place(0, c.maxHeight.coerceAtLeast(pl.height) * 2) } })
                     .fillMaxSize()
                     .graphicsLayer {
                     val p = drawer.value
