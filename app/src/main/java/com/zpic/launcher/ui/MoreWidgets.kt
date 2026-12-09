@@ -381,8 +381,10 @@ fun AgendaWidget(cell: HomeCell, ink: Color) {
                     }, verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.width(4.dp).fillMaxHeight(.72f).clip(CircleShape).background(Color(e.color).copy(alpha = 1f)))
                         Column(Modifier.padding(start = 10.dp).weight(1f)) {
-                            Text(e.title, color = colors.content, fontSize = line, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(if (e.allDay) "All day" else "${time.format(Date(e.begin))} – ${time.format(Date(e.end))}", color = colors.muted, fontSize = line * .85f, maxLines = 1)
+                            // Lines as tall as their text: the theme's own line height is fixed, and two of it overflowed the row,
+                            // cutting off the time.
+                            Text(e.title, color = colors.content, fontSize = line, lineHeight = line * 1.25f, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (e.allDay) "All day" else "${time.format(Date(e.begin))} – ${time.format(Date(e.end))}", color = colors.muted, fontSize = line * .85f, lineHeight = line * 1.1f, maxLines = 1)
                         }
                     }
                 }
