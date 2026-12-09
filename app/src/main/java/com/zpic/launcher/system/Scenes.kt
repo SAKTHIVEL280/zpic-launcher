@@ -45,13 +45,18 @@ class Scene(
     val kind: SceneKind = SceneKind.Unlock,
     /** For an animated scene: its picture at a time in seconds, rendered small and scaled up for each frame. */
     val live: Live? = null,
-    /** For an animated scene: what's drawn sharp over it each frame (stars), at a time in seconds. */
+    /** For an animated scene: what's drawn sharp over it each frame (stars, orbs), at a time in seconds. */
     val overlay: (Stage.(Float) -> Unit)? = null,
-)
+    /** For an animated scene: the moment (seconds) the lock screen shows, and how much of its motion unlocking plays. */
+    val liveStart: Float = 0f, val liveSpan: Float = 18f,
+) {
+    /** An animated scene's moment at unlock progress [p]: its first frame locked, its last on home, eased between. */
+    fun timeAt(p: Float): Float = liveStart + ease(p.coerceIn(0f, 1f)) * liveSpan
+}
 
 /**
- * How a scene behaves. Unlock: its lock screen moment turns into home's as the phone unlocks (Aura). Animated: it moves
- * all the time it's on screen, slowly. Still: one picture.
+ * How a scene behaves. Unlock: its lock screen moment turns into home's as the phone unlocks (Aura). Animated: unlocking
+ * plays its motion from the lock screen's frame to home's, then it rests there. Still: one picture.
  */
 enum class SceneKind { Unlock, Animated, Still }
 
@@ -286,9 +291,10 @@ object Scenes {
      * call it off the main thread). Null for a scene that isn't lit.
      */
     fun frames(scene: Scene, tones: Tones, w: Int, h: Int, limit: Int = LIVE_WIDTH): Frames? {
-        val lit = scene.lit ?: return null
+        // An animated scene's two frames are its motion's first and last moments.
+        val lit = scene.lit ?: scene.live?.let { live -> Lit { t, home, aspect -> live.shader(t, scene.timeAt(if (home) 1f else 0f), aspect) } } ?: return null
         val rw = minOf(w, limit).coerceAtLeast(1); val rh = (h.toLong() * rw / w.coerceAtLeast(1)).toInt().coerceAtLeast(1)
-        val key = "${scene.id}-${scene.tones.indexOf(tones)}-${rw}x$rh-v1"
+        val key = "${scene.id}-${scene.tones.indexOf(tones)}-${rw}x$rh-v2"
         kept.get(key)?.let { return it }
         val dir = store
         fun file(m: String) = dir?.let { java.io.File(it, "$key-$m.png") }
@@ -318,12 +324,17 @@ object Scenes {
      * Draws [scene] at unlock progress [p]. A lit scene needs its [frames]; until they're ready its ground colour shows
      * instead, so nothing is ever blank.
      */
-    fun draw(canvas: Canvas, w: Float, h: Float, scene: Scene, tones: Tones, p: Float, frames: Frames? = null, time: Float = POSTER_TIME) {
+    fun draw(canvas: Canvas, w: Float, h: Float, scene: Scene, tones: Tones, p: Float, frames: Frames? = null) {
         val stage = Stage(canvas, w, h, tones, p.coerceIn(0f, 1f))
         scene.live?.let { live ->
-            // One frame of an animated scene, at full size: for pictures, never for each frame (see drawLive).
-            val wi = w.roundToInt().coerceAtLeast(1); val hi = h.roundToInt().coerceAtLeast(1)
-            canvas.drawBitmap(Raster.paint(wi, hi, live.shader(tones, time, hi.toFloat() / wi)), null, android.graphics.RectF(0f, 0f, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
+            // An animated scene at rest: its lock or home frame, ready-made when there are frames, else rendered at full
+            // size (for pictures, never for each frame of an unlock: see drawLive).
+            val time = scene.timeAt(p)
+            val image = frames?.let { if (p >= .5f) it.home else it.lock } ?: run {
+                val wi = w.roundToInt().coerceAtLeast(1); val hi = h.roundToInt().coerceAtLeast(1)
+                Raster.paint(wi, hi, live.shader(tones, time, hi.toFloat() / wi))
+            }
+            canvas.drawBitmap(image, null, android.graphics.RectF(0f, 0f, w, h), Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG))
             scene.overlay?.invoke(stage, time)
         }
         if (scene.lit != null) {
@@ -332,9 +343,6 @@ object Scenes {
         stage.apply(scene.paint)
         if (scene.grain > 0f) stage.grain(scene.grain)
     }
-
-    /** The moment an animated scene shows as a picture: its thumbnail, or set still. */
-    const val POSTER_TIME = 12f
 
     /** How wide an animated scene is rendered for each frame before it's scaled up: its light is soft, so it scales cleanly. */
     private const val FRAME_WIDTH = 128
@@ -348,7 +356,7 @@ object Scenes {
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     }
 
-    /** One frame of an animated scene at [time] seconds: rendered small into [buffer], scaled up, then its sharp details and grain. */
+    /** One frame of an animated scene's unlock at [time] seconds: rendered small into [buffer], scaled up, then its sharp details and grain. */
     fun drawLive(canvas: Canvas, w: Float, h: Float, scene: Scene, tones: Tones, time: Float, buffer: LiveBuffer) {
         val live = scene.live ?: return draw(canvas, w, h, scene, tones, 1f)
         Raster.paintInto(buffer.px, buffer.w, buffer.h, live.shader(tones, time, buffer.h.toFloat() / buffer.w))

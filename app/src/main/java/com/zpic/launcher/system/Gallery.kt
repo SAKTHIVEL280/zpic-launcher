@@ -13,10 +13,11 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /*
- * Zpic's wallpapers beyond Aura: twenty that move and sixty that stay still. Every one is painted by the pixel in linear
+ * Zpic's wallpapers beyond Aura: twenty that move as the phone unlocks and sixty that stay still. Every one is painted by the pixel in linear
  * light (see Raster), dithered and finished with film grain, after what's current in phone wallpaper: grainy mesh
- * gradients, soft radial light, deep grounds that suit an OLED screen, lit forms. Nothing in them moves like liquid:
- * light drifts, orbs float, a halo turns, stars twinkle. Each comes in three colour sets, picked inside its sheet.
+ * gradients, soft radial light, deep grounds that suit an OLED screen, lit forms. A moving one shows its first frame on
+ * the lock screen, plays its motion as the phone unlocks (light drifts, orbs float, a halo turns, clouds pass) and rests
+ * on its last frame on home. Nothing moves like liquid. Each comes in three colour sets, picked inside its sheet.
  */
 
 // ---------------------------------------------------------------- Colour sets
@@ -424,7 +425,7 @@ private fun halo(p: Pal, aspect: Float, cx: Float, cy: Float, r: Float, w: Float
 /** Soft clouds of glowing gas drifting slowly across deep space. Its stars are drawn sharp on top (see [twinkle]). */
 private fun nebula(p: Pal, aspect: Float, seed: Int, t: Float, dirX: Float, dirY: Float, withStars: Boolean, detail: Int = 3): Raster.Shader {
     val s = seed.toFloat()
-    val ox = t * .003f * dirX; val oy = t * .003f * dirY
+    val ox = t * .012f * dirX; val oy = t * .012f * dirY
     val scratch = Scratch()
     return Raster.Shader { x, y, out ->
         val yn = y / aspect
@@ -463,7 +464,7 @@ private fun still(id: String, name: String, about: String, tones: List<Tones>, g
 private fun moving(id: String, name: String, about: String, tones: List<Tones>, grain: Float = .06f, overlay: (Stage.(Float) -> Unit)? = null, shader: (Pal, Float, Float) -> Raster.Shader) =
     Scene(id, name, about, tones, intArrayOf(0, 1, 2), grain = grain, kind = SceneKind.Animated, live = Live { t, time, aspect -> shader(t.lin(), time, aspect) }, overlay = overlay)
 
-/** Twenty that move: light that drifts, orbs that float, halos that turn, nebulae, sweeping light. */
+/** Twenty that move as the phone unlocks: light that drifts, orbs that float, halos that turn, nebulae, sweeping light. */
 internal val animatedScenes: List<Scene> = buildList {
     val driftLayouts = listOf(
         listOf(Spot(.2f, .75f, .6f, .3f, 1, .95f, .12f, .06f, 70f, 0f), Spot(.85f, .62f, .55f, .26f, 2, .9f, .1f, .07f, 55f, 1.3f), Spot(.5f, .95f, .7f, .25f, 3, .9f, .14f, .05f, 64f, 2.6f), Spot(.4f, .42f, .45f, .22f, 4, .55f, .1f, .08f, 80f, 4f)),
@@ -476,10 +477,10 @@ internal val animatedScenes: List<Scene> = buildList {
         add(moving("a-drift-$i", driftNames[i].first, driftNames[i].second, pick(vivid, i, 5)) { p, time, aspect -> mesh(p, aspect, time, spots, octaves = 2) })
     }
     val floatLayouts = listOf(
-        listOf(Ball(.32f, .6f, .2f, 1, 3, .05f, .025f, 40f, 0f), Ball(.72f, .44f, .12f, 2, 4, .04f, .03f, 34f, 2f), Ball(.62f, .78f, .07f, 4, 1, .05f, .02f, 28f, 4f)),
-        listOf(Ball(.5f, .55f, .26f, 1, 2, .03f, .02f, 46f, 1f), Ball(.2f, .3f, .07f, 3, 4, .05f, .03f, 30f, 3f)),
-        listOf(Ball(.25f, .72f, .15f, 1, 4, .05f, .02f, 38f, 0f), Ball(.55f, .5f, .15f, 2, 4, .05f, .02f, 42f, 2f), Ball(.82f, .32f, .15f, 3, 4, .04f, .03f, 36f, 4f)),
-        listOf(Ball(.7f, .7f, .32f, 1, 3, .02f, .015f, 52f, .5f), Ball(.22f, .4f, .1f, 2, 4, .05f, .03f, 33f, 2.5f), Ball(.4f, .2f, .05f, 4, 1, .06f, .03f, 27f, 5f)),
+        listOf(Ball(.32f, .6f, .2f, 1, 3, 0.125f, 0.062f, 40f, 0f), Ball(.72f, .44f, .12f, 2, 4, 0.100f, 0.075f, 34f, 2f), Ball(.62f, .78f, .07f, 4, 1, 0.125f, 0.050f, 28f, 4f)),
+        listOf(Ball(.5f, .55f, .26f, 1, 2, 0.075f, 0.050f, 46f, 1f), Ball(.2f, .3f, .07f, 3, 4, 0.125f, 0.075f, 30f, 3f)),
+        listOf(Ball(.25f, .72f, .15f, 1, 4, 0.125f, 0.050f, 38f, 0f), Ball(.55f, .5f, .15f, 2, 4, 0.125f, 0.050f, 42f, 2f), Ball(.82f, .32f, .15f, 3, 4, 0.100f, 0.075f, 36f, 4f)),
+        listOf(Ball(.7f, .7f, .32f, 1, 3, 0.050f, 0.037f, 52f, .5f), Ball(.22f, .4f, .1f, 2, 4, 0.125f, 0.075f, 33f, 2.5f), Ball(.4f, .2f, .05f, 4, 1, 0.150f, 0.075f, 27f, 5f)),
     )
     val floatNames = listOf("Float" to "Lit orbs drifting in their own slow orbits", "Moonlet" to "A large world and its small moon, adrift", "Procession" to "Three orbs passing along a line", "Satellites" to "A great sphere with two small companions")
     floatLayouts.forEachIndexed { i, list ->

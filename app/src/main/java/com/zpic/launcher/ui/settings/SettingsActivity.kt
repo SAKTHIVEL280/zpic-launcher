@@ -1582,7 +1582,6 @@ private fun SceneImage(scene: Scene, tones: Tones, p: Float, w: Int, h: Int, mod
 @Composable
 private fun ScenePlayer(scene: Scene, tones: Tones, modifier: Modifier) {
     when (scene.kind) {
-        com.zpic.launcher.system.SceneKind.Animated -> return LivePlayer(scene, tones, modifier)
         // One picture: the full one for this size, the small one meanwhile.
         com.zpic.launcher.system.SceneKind.Still -> return BoxWithConstraints(modifier) {
             val wPx = constraints.maxWidth; val hPx = constraints.maxHeight
@@ -1609,41 +1608,23 @@ private fun ScenePlayer(scene: Scene, tones: Tones, modifier: Modifier) {
         // A lit scene's frames are rendered for this size first; its still picture shows meanwhile.
         val wPx = constraints.maxWidth; val hPx = constraints.maxHeight
         val frames by produceState<com.zpic.launcher.system.Frames?>(null, scene, tones, wPx, hPx) {
-            value = if (scene.lit == null) null else withContext(Dispatchers.Default) { Scenes.frames(scene, tones, wPx, hPx) }
+            value = if (scene.lit == null && scene.live == null) null else withContext(Dispatchers.Default) { Scenes.frames(scene, tones, wPx, hPx) }
         }
-        if (scene.lit != null && frames == null) SceneImage(scene, tones, 1f, THUMB_W, THUMB_H, Modifier.fillMaxSize())
+        // An animated scene's motion is rendered small for each frame of the unlock, as on the phone.
+        val buffer = remember(wPx, hPx) { if (scene.live != null) Scenes.LiveBuffer(wPx.coerceAtLeast(1), hPx.coerceAtLeast(1)) else null }
+        if ((scene.lit != null || scene.live != null) && frames == null) SceneImage(scene, tones, 1f, THUMB_W, THUMB_H, Modifier.fillMaxSize())
         else androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            drawIntoCanvas { Scenes.draw(it.nativeCanvas, size.width, size.height, scene, tones, p.value, frames) }
+            drawIntoCanvas {
+                val q = p.value
+                if (buffer != null && q > 0f && q < 1f) Scenes.drawLive(it.nativeCanvas, size.width, size.height, scene, tones, scene.timeAt(q), buffer)
+                else Scenes.draw(it.nativeCanvas, size.width, size.height, scene, tones, q, frames)
+            }
         }
         val moment = when { p.value <= 0f -> "Lock screen"; p.value >= 1f -> "Home screen"; else -> "Unlocking" }
         Surface(Modifier.align(Alignment.BottomCenter).padding(14.dp), shape = CircleShape, color = Color.Black.copy(alpha = .5f)) {
             Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (p.value <= 0f) Icons.Outlined.Lock else if (p.value >= 1f) Icons.Outlined.Home else Icons.Outlined.LockOpen, null, Modifier.size(16.dp), tint = Color.White)
                 Text(moment, Modifier.padding(start = 6.dp), color = Color.White, style = MaterialTheme.typography.labelMedium)
-            }
-        }
-    }
-}
-
-/** An animated scene moving as it will on the phone, rendered small for each frame and scaled up. */
-@Composable
-private fun LivePlayer(scene: Scene, tones: Tones, modifier: Modifier) {
-    var time by remember { mutableStateOf(Scenes.POSTER_TIME) }
-    LaunchedEffect(scene) {
-        val start = androidx.compose.runtime.withFrameNanos { it }
-        // About twenty frames a second, as on the home screen.
-        while (true) { val now = androidx.compose.runtime.withFrameNanos { it }; time = Scenes.POSTER_TIME + (now - start) / 1e9f; delay(40) }
-    }
-    BoxWithConstraints(modifier.background(Color(tones[0]))) {
-        val wPx = constraints.maxWidth; val hPx = constraints.maxHeight
-        val buffer = remember(wPx, hPx) { Scenes.LiveBuffer(wPx.coerceAtLeast(1), hPx.coerceAtLeast(1)) }
-        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            drawIntoCanvas { Scenes.drawLive(it.nativeCanvas, size.width, size.height, scene, tones, time, buffer) }
-        }
-        Surface(Modifier.align(Alignment.BottomCenter).padding(14.dp), shape = CircleShape, color = Color.Black.copy(alpha = .5f)) {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.PlayCircle, null, Modifier.size(16.dp), tint = Color.White)
-                Text("Always moving, slowly", Modifier.padding(start = 6.dp), color = Color.White, style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -1690,7 +1671,7 @@ private fun SceneSheet(
             if (kind != com.zpic.launcher.system.SceneKind.Still) {
                 Text("Moving", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
                 Text(
-                    if (kind == com.zpic.launcher.system.SceneKind.Animated) "It moves slowly the whole time it's on screen, and rests behind apps and in battery saver."
+                    if (kind == com.zpic.launcher.system.SceneKind.Animated) "The lock screen shows its first frame; unlocking plays its motion into the home screen's, then it stays still. It only moves as you unlock, so it costs no battery the rest of the time."
                     else "The lock screen shows the first moment; unlocking turns it into the second. It only moves as you unlock, so it costs no battery the rest of the time.",
                     style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
                 )
@@ -1702,7 +1683,7 @@ private fun SceneSheet(
             Text(
                 when (kind) {
                     com.zpic.launcher.system.SceneKind.Unlock -> "On both screens, the lock screen gets the first moment and home the second."
-                    com.zpic.launcher.system.SceneKind.Animated -> "One moment of it, as a picture."
+                    com.zpic.launcher.system.SceneKind.Animated -> "On both screens, the lock screen gets its first frame and home its last."
                     com.zpic.launcher.system.SceneKind.Still -> "Choose its colours above, then where it goes."
                 },
                 style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
@@ -1777,8 +1758,17 @@ private fun WallpaperPage(s: Settings, up: Up) {
         Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     val (movers, stills) = Scenes.all.partition { it.kind != com.zpic.launcher.system.SceneKind.Still }
-    listOf("Moving · ${movers.size}" to movers, "Still · ${stills.size}" to stills).forEach { (title, list) ->
-        Text(title, Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    // One set at a time: in one long scroll the sixty still ones sat out of sight below the moving ones.
+    var stillShown by rememberSaveable { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        listOf(false to "Moving · ${movers.size}", true to "Still · ${stills.size}").forEachIndexed { i, (still, label) ->
+            ToggleButton(
+                stillShown == still, { stillShown = still }, Modifier.weight(1f),
+                shapes = if (i == 0) ButtonGroupDefaults.connectedLeadingButtonShapes() else ButtonGroupDefaults.connectedTrailingButtonShapes(),
+            ) { Text(label) }
+        }
+    }
+    listOf(if (stillShown) stills else movers).forEach { list ->
         // One phone-shaped card per wallpaper, three to a row; its colour sets are inside it.
         list.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

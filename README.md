@@ -25,7 +25,7 @@ Zpic feels like the phone's own launcher, until you want it to be more. Material
 
 ## Highlights
 
-- **Wallpapers worth a look.** Eighty-one, all painted by the pixel with fine film grain: Aura, whose colour rises and blooms as you unlock; twenty that move slowly the whole time they're on screen (drifting colour, floating orbs, turning halos, nebulae, sweeping light); and sixty still ones (meshes, orbs, horizons, satin, aurora, hills, light leaks, grainy gradients, discs, planets, rings). Each comes in three colour sets, chosen inside it.
+- **Wallpapers worth a look.** Eighty-one, all painted by the pixel with fine film grain: Aura, whose colour rises and blooms as you unlock; twenty whose motion plays as you unlock and then rests (drifting colour, floating orbs, turning halos, nebulae, sweeping light); and sixty still ones (meshes, orbs, horizons, satin, aurora, hills, light leaks, grainy gradients, discs, planets, rings). Each comes in three colour sets, chosen inside it.
 - **A clock worth looking at.** Fifteen styles picked from live previews, from a split-flap card to a dot matrix with one red dot, in their own designs and typefaces. Digits roll like an odometer, flip, pull focus or rebuild dot by dot. Stretch it taller to fill a tall frame, like a lock-screen clock.
 - **Home, arranged your way.** A fine grid up to 16 × 20, several pages, folders, widget stacks, a notification shelf, an advanced dock and undo. Hold anything to move it, pull a corner to resize, pinch in to arrange.
 - **Widgets that belong.** Glance, music, calendar, timer, notes, voice notes, world clock, screen time, games and more, drawn by Zpic to fit any size and take your theme's colours. Android's own widgets get their own page in the picker.
@@ -60,7 +60,7 @@ With several home pages, a side swipe past the first or last page runs that swip
 
 | Area | What you get |
 |---|---|
-| Wallpaper | Aura (its colour blooms as you unlock), 20 animated and 60 still designs, each in three colour sets picked inside it, painted by the pixel with film grain. Animated ones move slowly while on screen and rest behind apps and in battery saver. Or use a photo, on home, the lock screen or both, kept matched if you like, dimmed to taste |
+| Wallpaper | Aura (its colour blooms as you unlock), 20 animated and 60 still designs, each in three colour sets picked inside it, painted by the pixel with film grain. Animated ones show their first frame on the lock screen, play their motion as you unlock, and stay still on home, so they cost nothing at rest. Or use a photo, on home, the lock screen or both, kept matched if you like, dimmed to taste |
 | Clock | Stacked, Inline, Slim, Bold, Dot matrix, Two-tone, Condensed, Cards, Analog, In words, Small, Segment, Rings, Editorial and Column, each in its own designs, with typefaces for the text clocks. Digits that roll, flip, fade or rebuild pixel by pixel; an entrance each time you come home, at your speed; seconds and a pulsing separator. Weight, colour, hour format, leading zero, AM/PM, date format and position. Keeps its shape, or stretches taller to fill its frame: only the time adapts |
 | Style | One switch for every surface: Standard, or Blur (frosted widgets, see-through dock, folders and app pages, home blurred behind what opens). One look, corner shape and glow for all widgets; ten typefaces from the phone's own fonts |
 | Colour | Material You (or tools such as ColorBlendr), straight from the wallpaper, your own colour or one of six palettes; light, dark, pure black |
