@@ -32,4 +32,20 @@ class ScenesTest {
         assertEquals(Scenes.default, Scenes.byId("gone"))
         assertEquals(Scenes.all[2], Scenes.byId(Scenes.all[2].id))
     }
+
+    @Test fun auraThenTwentyMovingAndSixtyStill() {
+        val kinds = Scenes.all.groupingBy { it.kind }.eachCount()
+        assertEquals("aura", Scenes.all.first().id)
+        assertEquals(1, kinds[com.zpic.launcher.system.SceneKind.Unlock])
+        assertEquals(20, kinds[com.zpic.launcher.system.SceneKind.Animated])
+        assertEquals(60, kinds[com.zpic.launcher.system.SceneKind.Still])
+        // Each animated scene can be drawn for a frame; each still one is a picture.
+        assertTrue(Scenes.all.filter { it.kind == com.zpic.launcher.system.SceneKind.Animated }.all { it.live != null && it.lit == null })
+        assertTrue(Scenes.all.filter { it.kind == com.zpic.launcher.system.SceneKind.Still }.all { it.lit != null && it.live == null })
+        // Named for what they show, and never twice.
+        val names = Scenes.all.map { it.name }
+        assertEquals("names repeat", names.size, names.toSet().size)
+        // The scenes taken out fall back to Aura for anyone who had one set.
+        for (gone in listOf("dunes", "daybreak", "horizon", "fold", "forms", "eclipse", "signal")) assertEquals(Scenes.default, Scenes.byId(gone))
+    }
 }

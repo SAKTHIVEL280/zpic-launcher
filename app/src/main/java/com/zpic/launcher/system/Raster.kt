@@ -35,6 +35,22 @@ object Raster {
         return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
     }
 
+    /** The same into [px] ([w] by [h]), reusing it: for a scene that moves, rendered small for every frame. */
+    fun paintInto(px: IntArray, w: Int, h: Int, shader: Shader) {
+        java.util.stream.IntStream.range(0, h).parallel().forEach { row ->
+            val out = FloatArray(3)
+            val y = (row + .5f) / w
+            var seed = row * 7919 + 17
+            for (col in 0 until w) {
+                out[0] = 0f; out[1] = 0f; out[2] = 0f
+                shader.shade((col + .5f) / w, y, out)
+                seed = seed * 1103515245 + 12345
+                val d = ((seed ushr 16 and 0xFF) / 255f - .5f) / 255f
+                px[row * w + col] = Color.rgb(srgb(out[0] + d), srgb(out[1] + d), srgb(out[2] + d))
+            }
+        }
+    }
+
     private val toSrgb = IntArray(4097) { i ->
         val v = i / 4096f
         ((if (v <= .0031308f) v * 12.92f else 1.055f * v.pow(1f / 2.4f) - .055f) * 255f).roundToInt().coerceIn(0, 255)

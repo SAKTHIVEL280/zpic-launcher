@@ -130,6 +130,8 @@ private val ScrollbarRoom = 12.dp
 fun GroupsPage(
     apps: List<AppEntry>, s: Settings, dots: Set<String>, colors: IconColors, pad: PaddingValues,
     header: @Composable () -> Unit, onLaunch: Launch, onMenu: (AppEntry) -> Unit,
+    /** Counts the app pages closing: arranging a group ends with them. */
+    closes: Int = 0,
 ) {
     val repo = (LocalContext.current.applicationContext as ZpicApp).settings
     val byKey = remember(apps) { apps.associateBy { it.key } }
@@ -159,6 +161,9 @@ fun GroupsPage(
     androidx.activity.compose.BackHandler(arranging != null) { stopArranging() }
     androidx.compose.runtime.SideEffect { arrangingGroup = arranging != null }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { arrangingGroup = false } }
+    // The pages stay built while closed, so arranging left open when they closed was still on when they opened again:
+    // everything but that group dimmed and out of reach, as if nothing could be scrolled or opened.
+    androidx.compose.runtime.LaunchedEffect(closes) { if (closes > 0) stopArranging() }
     // The group opens where it is, under your finger: the list doesn't jump it to the top. Everything else dims, and
     // the list still scrolls if its apps run past the bottom of the screen.
     androidx.compose.runtime.LaunchedEffect(arranging) {

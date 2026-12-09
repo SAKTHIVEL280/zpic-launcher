@@ -28,6 +28,9 @@ import kotlinx.coroutines.withContext
  * Zpic's moving wallpaper: the scene picked in Zpic, showing its lock screen moment while the phone is locked and
  * turning into its home screen moment as it unlocks. It draws only while that happens (a second and a half per
  * unlock unless set otherwise) and otherwise sits still, so it costs nothing at rest.
+ *
+ * An animated scene instead moves the whole time it's on screen, slowly: about fifteen frames a second, each rendered
+ * small and scaled up. Hidden behind an app, or with battery saver on, it rests.
  */
 private const val WATCH_MS = 150L
 
@@ -51,6 +54,28 @@ class MotionWallpaper : WallpaperService() {
         private var colors: WallpaperColors? = null
         /** The lit scene's rendered frames, once ready; until then its ground colour shows. */
         private var frames: Frames? = null
+        /** An animated scene's small frame, kept between frames. */
+        private var buffer: Scenes.LiveBuffer? = null
+        private var lastTick = 0L
+        private val animated get() = scene.kind == SceneKind.Animated
+        private val power by lazy { getSystemService(android.os.PowerManager::class.java) }
+
+        /** An animated scene's clock in seconds, wrapping every ten hours so it never loses precision. */
+        private fun now() = (android.os.SystemClock.elapsedRealtime() % 36_000_000L) / 1000f
+
+        /** An animated scene's frames: as long as it's visible, about fifteen a second, plenty for motion this slow. */
+        private val tick = object : Choreographer.FrameCallback {
+            override fun doFrame(frameNs: Long) {
+                if (!visible || !animated) return
+                if (frameNs - lastTick >= 64_000_000L) { lastTick = frameNs; draw() }
+                if (!power.isPowerSaveMode) Choreographer.getInstance().postFrameCallback(this)
+            }
+        }
+
+        private fun animate() {
+            Choreographer.getInstance().removeFrameCallback(tick)
+            if (visible && animated) Choreographer.getInstance().postFrameCallback(tick)
+        }
 
         /** On Android 14 and later the lock screen can have its own engine: that one always shows the lock moment. */
         private val lockOnly get() = Build.VERSION.SDK_INT >= 34 && wallpaperFlags == WallpaperManager.FLAG_LOCK
@@ -113,6 +138,7 @@ class MotionWallpaper : WallpaperService() {
                     notifyColorsChanged()
                     draw()
                     prepare()
+                    animate()
                     if (!isPreview && !lockOnly) publish()
                 }
             }
@@ -122,6 +148,7 @@ class MotionWallpaper : WallpaperService() {
             playing = false
             handler.removeCallbacksAndMessages(null)
             Choreographer.getInstance().removeFrameCallback(frame)
+            Choreographer.getInstance().removeFrameCallback(tick)
             if (!isPreview) runCatching { unregisterReceiver(screen) }
             scope.cancel()
             super.onDestroy()
@@ -129,6 +156,7 @@ class MotionWallpaper : WallpaperService() {
 
         override fun onVisibilityChanged(visible: Boolean) {
             this.visible = visible
+            animate()
             if (!visible) {
                 handler.removeCallbacksAndMessages(null)
                 return
@@ -190,7 +218,12 @@ class MotionWallpaper : WallpaperService() {
             val frame = holder.surfaceFrame
             if (frame.width() <= 0 || frame.height() <= 0) return
             val canvas = runCatching { holder.lockHardwareCanvas() }.getOrNull() ?: return
-            try { Scenes.draw(canvas, frame.width().toFloat(), frame.height().toFloat(), scene, tones, progress, frames) }
+            try {
+                if (animated) {
+                    val b = buffer?.takeIf { it.screenW == frame.width() && it.screenH == frame.height() } ?: Scenes.LiveBuffer(frame.width(), frame.height()).also { buffer = it }
+                    Scenes.drawLive(canvas, frame.width().toFloat(), frame.height().toFloat(), scene, tones, now(), b)
+                } else Scenes.draw(canvas, frame.width().toFloat(), frame.height().toFloat(), scene, tones, progress, frames)
+            }
             finally { runCatching { holder.unlockCanvasAndPost(canvas) } }
         }
 

@@ -209,8 +209,10 @@ fun AppDrawer(
     val fullyOpen by remember { derivedStateOf { controller.value >= .999f } }
     val fullyClosed by remember { derivedStateOf { controller.value <= .001f && !controller.isOpen } }
     LaunchedEffect(fullyOpen) { if (fullyOpen && settings.autoKeyboard) runCatching { focus.requestFocus() } }
+    var closes by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     LaunchedEffect(fullyClosed) {
         if (fullyClosed) {
+            closes++
             query = ""
             openFolder = null; touched = null
             focusManager.clearFocus()
@@ -336,7 +338,7 @@ fun AppDrawer(
                                 } }
                 when {
                     !isSearching && pages == DrawerMode.Custom -> CustomPages(apps.shownOn(visibility, Surface.AppPages) { it.key }, settings, dots, iconColors, controller, if (searchTop) 0.dp else statusPad.calculateTopPadding(), onLaunch, onMenu, bottom = if (searchTop) navBottom else 0.dp)
-                    !isSearching && pages == DrawerMode.Groups -> GroupsPage(apps.shownOn(visibility, Surface.AppPages) { it.key }, settings, dots, iconColors, contentPad, header, onLaunch, onMenu)
+                    !isSearching && pages == DrawerMode.Groups -> GroupsPage(apps.shownOn(visibility, Surface.AppPages) { it.key }, settings, dots, iconColors, contentPad, header, onLaunch, onMenu, closes = closes)
                     listLike -> TextList(rows, listState, settings, dots, touched, contentPad, progress, onLaunch, onMenu, header, searching = isSearching)
                     else -> IconGrid(rows, gridState, settings, dots, touched, iconColors, contentPad, onLaunch, onMenu, header)
                 }

@@ -166,6 +166,23 @@ class MainActivity : ComponentActivity() {
         if (!keepPages) { drawerRef?.snapClosed(); stops.value++ }
     }
 
+    override fun onPause() {
+        super.onPause()
+        cancelTouches()
+    }
+
+    /**
+     * Ends whatever touch was still in progress as Zpic left. A finger Compose never saw lift stayed down as far as it
+     * knew, and every gesture waits for all fingers to lift before it starts: back from an app, the app pages wouldn't
+     * scroll and nothing could be tapped. A cancel with nothing in progress changes nothing.
+     */
+    private fun cancelTouches() {
+        val now = android.os.SystemClock.uptimeMillis()
+        val e = android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+        runCatching { window.decorView.dispatchTouchEvent(e) }
+        e.recycle()
+    }
+
     override fun onResume() {
         super.onResume()
         away = false
