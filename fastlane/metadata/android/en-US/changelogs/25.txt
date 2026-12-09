@@ -1,0 +1,1 @@
+Zpic 1.9.3. Moving wallpapers now play as you unlock: the lock screen shows their first frame, unlocking plays their motion at your unlock speed, and home keeps their last frame, still, so they cost no battery at rest. The wallpaper picker shows Moving or Still with a switch at the top, so the sixty still wallpapers are one tap away.
