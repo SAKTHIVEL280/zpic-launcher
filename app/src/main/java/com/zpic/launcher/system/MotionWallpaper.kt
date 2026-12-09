@@ -136,7 +136,11 @@ class MotionWallpaper : WallpaperService() {
             if (isPreview) { handler.removeCallbacksAndMessages(null); previewAgain.run(); return }
             if (locked && !lockOnly) handler.postDelayed(watch, WATCH_MS)
             // Unlocked while the screen was on but the wallpaper hidden (say, straight into an app): it's home's moment now.
-            if (!locked && progress < 1f && !playing) progress = 1f
+            // Unless this is the unlock itself, still being watched for: Android can show the wallpaper a moment before
+            // the watch sees the lock screen go, and jumping then skipped the unlock's change altogether.
+            if (!locked && progress < 1f && !playing) {
+                if (handler.hasCallbacks(watch)) { handler.removeCallbacks(watch); play() } else progress = 1f
+            }
             draw()
         }
 
