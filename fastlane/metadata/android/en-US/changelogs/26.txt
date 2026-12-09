@@ -1,0 +1,1 @@
+Zpic 1.9.4. Fixes the app pages freezing after quick swipes: after swiping up and down fast, opening an app and coming back, the list kept showing an old picture while the real one moved, so it looked stuck and taps opened the wrong apps. It now always shows what's really there.
