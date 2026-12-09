@@ -43,4 +43,20 @@ class IslandGeometryTest {
         val m = IslandGeometry.compact(mid, w, d, 90f, 90f)
         assertEquals(540f - m.left, m.right - 540f, 1f)
     }
+
+    @Test fun aSlimPillWhateverBoxThePhoneReports() {
+        // A box as tall as the status bar round a small lens: the island stays a slim pill, not the whole box.
+        val tall = IslandGeometry.hole(w, status, listOf(intArrayOf(500, 0, 580, 110)))
+        assertTrue(IslandGeometry.height(tall, d) <= 40f * d + .5f)
+        assertTrue(IslandGeometry.height(tall, d) >= 80f * .8f)
+        // Bigger and smaller as set, the notch still covered as it is.
+        val mid = IslandGeometry.hole(w, status, listOf(intArrayOf(505, 30, 575, 100)))
+        assertTrue(IslandGeometry.height(mid, d, 1.3f) > IslandGeometry.height(mid, d))
+        assertTrue(IslandGeometry.height(mid, d, .7f) < IslandGeometry.height(mid, d))
+        val notch = IslandGeometry.hole(w, status, listOf(intArrayOf(262, 0, 818, 171)))
+        assertEquals(171f, IslandGeometry.height(notch, d, .7f), .1f)
+        // The card is as wide as asked, within the screen.
+        assertEquals(300f * d, IslandGeometry.card(mid, w, d, 100f, 300f * d).width, 1f)
+        assertTrue(IslandGeometry.card(mid, w, d, 100f, 900f * d).right <= w)
+    }
 }

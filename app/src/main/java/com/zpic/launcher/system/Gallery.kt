@@ -64,6 +64,10 @@ private fun scale(out: FloatArray, k: Float) { for (j in 0..2) out[j] *= k }
 private fun smooth(a: Float, b: Float, x: Float) = Raster.smooth(a, b, x)
 private fun fract(x: Float) = x - floor(x)
 
+/** Part [a] to [b] of an unlock [q] (0 to 1), eased in and out: the parts of a scene start and finish at their own moments. */
+private fun beat(q: Float, a: Float = 0f, b: Float = 1f): Float { val k = ((q - a) / (b - a)).coerceIn(0f, 1f); return k * k * (3f - 2f * k) }
+private fun lerp(a: Float, b: Float, k: Float) = a + (b - a) * k
+
 /** A scratch colour per thread: rows are rendered on every core at once, and one shared array raced (speckled pictures). */
 private class Scratch { private val local = ThreadLocal.withInitial { FloatArray(3) }; fun get(): FloatArray = local.get()!! }
 
@@ -423,12 +427,16 @@ private fun halo(p: Pal, aspect: Float, cx: Float, cy: Float, r: Float, w: Float
 }
 
 /** Soft clouds of glowing gas drifting slowly across deep space. Its stars are drawn sharp on top (see [twinkle]). */
-private fun nebula(p: Pal, aspect: Float, seed: Int, t: Float, dirX: Float, dirY: Float, withStars: Boolean, detail: Int = 3): Raster.Shader {
+private fun nebula(p: Pal, aspect: Float, seed: Int, t: Float, dirX: Float, dirY: Float, withStars: Boolean, detail: Int = 3, zoom: Float = 1f, spin: Float = 0f): Raster.Shader {
     val s = seed.toFloat()
     val ox = t * .012f * dirX; val oy = t * .012f * dirY
     val scratch = Scratch()
-    return Raster.Shader { x, y, out ->
-        val yn = y / aspect
+    // A camera over the clouds: [zoom] in toward the middle, turned by [spin] radians.
+    val cx = .5f; val cy = aspect * .5f; val cs = cos(spin); val sn = sin(spin)
+    return Raster.Shader { sx, sy, out ->
+        val yn = sy / aspect
+        val dx = (sx - cx) / zoom; val dy = (sy - cy) / zoom
+        val x = cx + dx * cs - dy * sn; val y = cy + dx * sn + dy * cs
         put(out, p[0])
         if (withStars) stars(x, y, out, .03f, .85f)
         val v = Raster.fbm(x * 1.05f + s + ox, y * 1.05f + oy, detail + 1)
@@ -456,55 +464,229 @@ private fun twinkle(n: Int, seed: Long): Stage.(Float) -> Unit = { time ->
     }
 }
 
+// ---------------------------------------------------------------- Unlock choreography
+
+/**
+ * A pool of colour, or a beam of light, that travels as the phone unlocks: from where it waits on the lock screen
+ * ([x0], [y0], [s0] times its size) to where it rests on home ([x1], [y1], [s1]), during part [a] to [b] of the unlock.
+ */
+private class Flow(
+    val x0: Float, val y0: Float, val x1: Float, val y1: Float, val rx: Float, val ry: Float, val col: Int, val k: Float = .9f,
+    val s0: Float = 1f, val s1: Float = 1f, val a: Float = 0f, val b: Float = 1f,
+) {
+    fun x(q: Float) = lerp(x0, x1, beat(q, a, b))
+    fun y(q: Float) = lerp(y0, y1, beat(q, a, b))
+    fun size(q: Float) = lerp(s0, s1, beat(q, a, b))
+}
+
+/**
+ * Pools of colour that sweep into place as the phone unlocks, the whole field turning from [spin] radians and settling
+ * from [zoom] times as near: a mesh gradient that visibly comes together, then rests.
+ */
+private fun gathering(p: Pal, aspect: Float, q: Float, flows: List<Flow>, spin: Float, zoom: Float, warp: Float = .05f): Raster.Shader {
+    val n = flows.size
+    val fx = FloatArray(n) { flows[it].x(q) }; val fy = FloatArray(n) { flows[it].y(q) }; val fs = FloatArray(n) { flows[it].size(q) }
+    val e = beat(q)
+    val turn = spin * (1f - e); val z = lerp(zoom, 1f, e)
+    val cs = cos(turn); val sn = sin(turn)
+    val cy = aspect * .5f
+    val drift = q * .35f
+    return Raster.Shader { sx, sy, out ->
+        val ynScreen = sy / aspect
+        val dx = (sx - .5f) / z; val dy = (sy - cy) / z
+        val x = .5f + dx * cs - dy * sn; val yn = (cy + dx * sn + dy * cs) / aspect
+        val wx = warp * Raster.fbm(x * 1.3f + 3.1f + drift, yn * 1.3f, 2); val wy = warp * Raster.fbm(x * 1.3f + 9.7f, yn * 1.3f + 2f - drift, 2)
+        put(out, p[0])
+        for (i in 0 until n) {
+            val f = flows[i]
+            val ddx = (x + wx - fx[i]) / (f.rx * fs[i]); val ddy = (yn + wy - fy[i]) / (f.ry * fs[i])
+            blend(out, p[f.col], f.k * exp(-(ddx * ddx + ddy * ddy)))
+        }
+        vignette(out, sx, ynScreen, .22f)
+    }
+}
+
+/** Beams of light that cross the screen as the phone unlocks, added rather than mixed, coming to rest where home has them. */
+private fun beams(p: Pal, aspect: Float, q: Float, flows: List<Flow>, lift: Float = .03f): Raster.Shader {
+    val n = flows.size
+    val fx = FloatArray(n) { flows[it].x(q) }; val fy = FloatArray(n) { flows[it].y(q) }; val fs = FloatArray(n) { flows[it].size(q) }
+    return Raster.Shader { x, y, out ->
+        val yn = y / aspect
+        put(out, p[0])
+        add(out, p[4], lift * (1f - yn))
+        for (i in 0 until n) {
+            val f = flows[i]
+            val dx = (x - fx[i]) / (f.rx * fs[i]); val dy = (yn - fy[i]) / (f.ry * fs[i])
+            val d2 = dx * dx + dy * dy
+            add(out, p[f.col], f.k * (exp(-d2) * .62f + exp(-d2 * .3f) * .12f))
+        }
+        vignette(out, x, yn, .18f)
+    }
+}
+
+/**
+ * An orb's flight as the phone unlocks: from [x0], [y0] at radius [r0] (across the screen) to [x1], [y1] at [r1],
+ * bowed [bow] to one side along the way, during part [a] to [b] of the unlock.
+ */
+private class Flight(
+    val x0: Float, val y0: Float, val r0: Float, val x1: Float, val y1: Float, val r1: Float, val col: Int, val rim: Int,
+    val bow: Float = 0f, val a: Float = 0f, val b: Float = 1f,
+) {
+    fun at(q: Float): Ball {
+        val k = beat(q, a, b)
+        val dx = x1 - x0; val dy = y1 - y0; val len = hypot(dx, dy).coerceAtLeast(1e-4f)
+        val side = bow * 4f * k * (1f - k)
+        return Ball(lerp(x0, x1, k) - dy / len * side, lerp(y0, y1, k) + dx / len * side, lerp(r0, r1, k), col, rim)
+    }
+}
+
+/** Stars over a moving camera, matching [nebula]'s: nearer ones (brighter) move a little more, as depth would. */
+private fun starfield(n: Int, seed: Long, zoom: Float, spin: Float): Stage.(Float) -> Unit = { q ->
+    val e = beat(q)
+    val r = Random(seed)
+    val pen = pen()
+    val cx = w / 2f; val cy = h / 2f
+    repeat(n) {
+        val wx = r.nextFloat() * w; val wy = r.nextFloat() * h
+        val big = r.nextFloat(); val speed = .3f + r.nextFloat() * .9f; val phase = r.nextFloat() * TAU; val dim = .4f + .6f * r.nextFloat()
+        val depth = .55f + .45f * big
+        val z = 1f + (lerp(zoom, 1f, e) - 1f) * depth
+        val turn = -spin * (1f - e) * depth
+        val cs = cos(turn); val sn = sin(turn)
+        val x = cx + ((wx - cx) * cs - (wy - cy) * sn) * z; val y = cy + ((wx - cx) * sn + (wy - cy) * cs) * z
+        if (x < -4f || y < -4f || x > w + 4f || y > h + 4f) return@repeat
+        val a = (.35f + .65f * (.5f + .5f * sin(q * 7f * speed + phase))) * dim
+        pen.color = Color.argb((255 * a).toInt().coerceIn(0, 255), 255, 255, 255)
+        c.drawCircle(x, y, u * (1f + big * big * 2.4f), pen)
+    }
+}
+
 // ---------------------------------------------------------------- The wallpapers
 
+/**
+ * Keeps the clock readable. On a deep ground the clock is white, so under where it sits (the top half or so) nothing
+ * is let get brighter than white text can stand out from: a bright patch there is deepened, softly. A pale ground takes
+ * dark text and is left as it is.
+ */
+private fun legible(inner: Raster.Shader, aspect: Float, ground: FloatArray): Raster.Shader {
+    val dark = .2126f * ground[0] + .7152f * ground[1] + .0722f * ground[2] < .2f
+    val cap = .19f
+    return Raster.Shader { x, y, out ->
+        inner.shade(x, y, out)
+        // All of the clock's area, fading out just below it.
+        val where = smooth(.66f, .52f, y / aspect)
+        if (where <= 0f) return@Shader
+        val l = .2126f * out[0] + .7152f * out[1] + .0722f * out[2]
+        if (l <= cap) return@Shader
+        // Middling colours, which neither white nor dark text reads on, go deeper anywhere; on a deep ground, where the
+        // clock is white, so does anything bright. Pale colours on a pale ground keep their dark text.
+        val k = if (dark) 1f else smooth(.62f, .5f, l)
+        if (k > 0f) scale(out, 1f + (cap / l - 1f) * where * k)
+    }
+}
+
 private fun still(id: String, name: String, about: String, tones: List<Tones>, grain: Float = .06f, shader: (Pal, Float) -> Raster.Shader) =
-    Scene(id, name, about, tones, intArrayOf(0, 1, 2), lit = Lit { t, _, aspect -> shader(t.lin(), aspect) }, grain = grain, kind = SceneKind.Still)
+    Scene(id, name, about, tones, intArrayOf(0, 1, 2), lit = Lit { t, _, aspect -> t.lin().let { p -> legible(shader(p, aspect), aspect, p[0]) } }, grain = grain, kind = SceneKind.Still)
 
+/**
+ * A scene that moves as the phone unlocks. Its shader and overlay are given the unlock's eased progress, 0 on the lock
+ * screen to 1 on home (plain, not eased: each part eases itself), rather than seconds: each one is choreographed over the unlock, not a slow loop sampled.
+ */
 private fun moving(id: String, name: String, about: String, tones: List<Tones>, grain: Float = .06f, overlay: (Stage.(Float) -> Unit)? = null, shader: (Pal, Float, Float) -> Raster.Shader) =
-    Scene(id, name, about, tones, intArrayOf(0, 1, 2), grain = grain, kind = SceneKind.Animated, live = Live { t, time, aspect -> shader(t.lin(), time, aspect) }, overlay = overlay)
+    Scene(id, name, about, tones, intArrayOf(0, 1, 2), grain = grain, kind = SceneKind.Animated, live = Live { t, q, aspect -> t.lin().let { p -> legible(shader(p, q, aspect), aspect, p[0]) } }, overlay = overlay, liveStart = 0f, liveSpan = 1f, selfEased = true)
 
-/** Twenty that move as the phone unlocks: light that drifts, orbs that float, halos that turn, nebulae, sweeping light. */
+/**
+ * Twenty that move as the phone unlocks, each a short piece of choreography that ends on home's picture: colour that
+ * sweeps together, orbs that fly into place, a ring of light that rises and opens, a camera drawing back through a
+ * nebula, beams that cross the screen.
+ */
 internal val animatedScenes: List<Scene> = buildList {
-    val driftLayouts = listOf(
-        listOf(Spot(.2f, .75f, .6f, .3f, 1, .95f, .12f, .06f, 70f, 0f), Spot(.85f, .62f, .55f, .26f, 2, .9f, .1f, .07f, 55f, 1.3f), Spot(.5f, .95f, .7f, .25f, 3, .9f, .14f, .05f, 64f, 2.6f), Spot(.4f, .42f, .45f, .22f, 4, .55f, .1f, .08f, 80f, 4f)),
-        listOf(Spot(.1f, .2f, .55f, .3f, 1, .9f, .1f, .08f, 60f, .5f), Spot(.9f, .45f, .5f, .3f, 2, .85f, .09f, .08f, 74f, 2f), Spot(.3f, .85f, .6f, .28f, 3, .9f, .12f, .06f, 66f, 3.4f), Spot(.75f, .9f, .4f, .2f, 4, .7f, .08f, .05f, 50f, 1f)),
-        listOf(Spot(.5f, .5f, .55f, .35f, 1, .9f, .16f, .1f, 72f, 0f), Spot(.15f, .9f, .5f, .25f, 2, .9f, .1f, .05f, 58f, 2.2f), Spot(.85f, .15f, .45f, .25f, 3, .85f, .1f, .06f, 66f, 4.1f), Spot(.8f, .8f, .35f, .2f, 4, .6f, .08f, .05f, 52f, 1.6f)),
-        listOf(Spot(.3f, 1.0f, .8f, .32f, 1, .95f, .15f, .05f, 76f, 1f), Spot(.75f, .78f, .5f, .25f, 2, .85f, .1f, .07f, 60f, 3f), Spot(.15f, .55f, .4f, .2f, 3, .6f, .08f, .07f, 54f, 5f), Spot(.6f, .3f, .3f, .15f, 4, .4f, .07f, .05f, 68f, .2f)),
+    // Colour gathering: pools that start small and away, sweep in at their own moments, the field turning as it comes.
+    val drifts = listOf(
+        Triple(listOf(
+            Flow(-.05f, 1.0f, .2f, .75f, .6f, .3f, 1, .95f, .5f, 1f, 0f, .8f), Flow(1.05f, .85f, .85f, .62f, .55f, .26f, 2, .9f, .5f, 1f, .1f, .9f),
+            Flow(.5f, 1.15f, .5f, .95f, .7f, .25f, 3, .9f, .6f, 1f, .05f, .85f), Flow(.4f, -.1f, .4f, .42f, .45f, .22f, 4, .55f, .3f, 1f, .25f, 1f),
+        ), .9f, 1.4f),
+        Triple(listOf(
+            Flow(.9f, -.2f, .1f, .2f, .55f, .3f, 1, .9f, .4f, 1f, 0f, .85f), Flow(-.3f, .3f, .9f, .45f, .5f, .3f, 2, .85f, .6f, 1f, .1f, 1f),
+            Flow(1.2f, 1.1f, .3f, .85f, .6f, .28f, 3, .9f, .5f, 1f, .05f, .9f), Flow(.75f, 1.3f, .75f, .9f, .4f, .2f, 4, .7f, .2f, 1f, .3f, 1f),
+        ), -1.1f, 1.5f),
+        Triple(listOf(
+            Flow(.5f, .5f, .5f, .5f, .55f, .35f, 1, .9f, .15f, 1.1f, 0f, .75f), Flow(.5f, .55f, .15f, .9f, .5f, .25f, 2, .9f, .2f, 1f, .1f, .95f),
+            Flow(.5f, .45f, .85f, .15f, .45f, .25f, 3, .85f, .2f, 1f, .15f, 1f), Flow(.5f, .5f, .8f, .8f, .35f, .2f, 4, .6f, .1f, 1f, .2f, 1f),
+        ), 1.6f, 1.2f),
+        Triple(listOf(
+            Flow(.3f, 1.25f, .3f, 1.0f, .8f, .32f, 1, .95f, .6f, 1f, 0f, .8f), Flow(.75f, 1.2f, .75f, .78f, .5f, .25f, 2, .85f, .5f, 1f, .12f, .9f),
+            Flow(-.1f, .8f, .15f, .55f, .4f, .2f, 3, .6f, .5f, 1f, .2f, 1f), Flow(1.1f, .5f, .6f, .3f, .3f, .15f, 4, .4f, .5f, 1f, .3f, 1f),
+        ), -.7f, 1.3f),
     )
-    val driftNames = listOf("Drift" to "Fields of colour wandering slowly over a deep ground", "Wander" to "Colour drifting from corner to corner", "Bloom" to "A slow bloom of colour turning about the middle", "Low light" to "Light pooled low, moving softly")
-    driftLayouts.forEachIndexed { i, spots ->
-        add(moving("a-drift-$i", driftNames[i].first, driftNames[i].second, pick(vivid, i, 5)) { p, time, aspect -> mesh(p, aspect, time, spots, octaves = 2) })
-    }
-    val floatLayouts = listOf(
-        listOf(Ball(.32f, .6f, .2f, 1, 3, 0.125f, 0.062f, 40f, 0f), Ball(.72f, .44f, .12f, 2, 4, 0.100f, 0.075f, 34f, 2f), Ball(.62f, .78f, .07f, 4, 1, 0.125f, 0.050f, 28f, 4f)),
-        listOf(Ball(.5f, .55f, .26f, 1, 2, 0.075f, 0.050f, 46f, 1f), Ball(.2f, .3f, .07f, 3, 4, 0.125f, 0.075f, 30f, 3f)),
-        listOf(Ball(.25f, .72f, .15f, 1, 4, 0.125f, 0.050f, 38f, 0f), Ball(.55f, .5f, .15f, 2, 4, 0.125f, 0.050f, 42f, 2f), Ball(.82f, .32f, .15f, 3, 4, 0.100f, 0.075f, 36f, 4f)),
-        listOf(Ball(.7f, .7f, .32f, 1, 3, 0.050f, 0.037f, 52f, .5f), Ball(.22f, .4f, .1f, 2, 4, 0.125f, 0.075f, 33f, 2.5f), Ball(.4f, .2f, .05f, 4, 1, 0.150f, 0.075f, 27f, 5f)),
+    val driftNames = listOf(
+        "Drift" to "Colour sweeps in from the corners and settles", "Wander" to "Colour crossing the screen as it turns into place",
+        "Bloom" to "Colour opening out from the middle in a slow turn", "Low light" to "Light rising from below to pool low",
     )
-    val floatNames = listOf("Float" to "Lit orbs drifting in their own slow orbits", "Moonlet" to "A large world and its small moon, adrift", "Procession" to "Three orbs passing along a line", "Satellites" to "A great sphere with two small companions")
-    floatLayouts.forEachIndexed { i, list ->
-        add(moving("a-float-$i", floatNames[i].first, floatNames[i].second, pick(darks, i, 5), overlay = orbs(list)) { p, time, aspect -> balls(p, aspect, time, list, bodies = false) })
+    drifts.forEachIndexed { i, (flows, spin, zoom) ->
+        add(moving("a-drift-$i", driftNames[i].first, driftNames[i].second, pick(vivid, i, 5)) { p, q, aspect -> gathering(p, aspect, q, flows, spin, zoom) })
     }
-    val halos = listOf(floatArrayOf(.5f, .5f, .3f, .012f, 40f), floatArrayOf(.5f, .72f, .38f, .02f, 56f), floatArrayOf(.68f, .36f, .22f, .01f, 34f), floatArrayOf(.5f, .98f, .55f, .016f, 64f))
-    val haloNames = listOf("Halo" to "A ring of light whose bright arc turns slowly", "Beacon" to "A wide ring, its light circling like a beacon", "Orbit" to "A small bright ring high and to the side", "Rise" to "A great arc of light rising from below")
+    // Orbs that fly in: each from off the screen or far smaller, on a gentle curve, arriving one after another.
+    val flights = listOf(
+        listOf(Flight(-.15f, 1.0f, .32f, .32f, .6f, .2f, 1, 3, .18f, 0f, .85f), Flight(1.3f, .2f, .05f, .72f, .44f, .12f, 2, 4, -.12f, .12f, .95f), Flight(.62f, 1.25f, .03f, .62f, .78f, .07f, 4, 1, .1f, .25f, 1f)),
+        listOf(Flight(.5f, 1.45f, .5f, .5f, .7f, .26f, 1, 2, .1f, 0f, .9f), Flight(.85f, .25f, .02f, .2f, .52f, .07f, 3, 4, .3f, .2f, 1f)),
+        listOf(Flight(-.1f, .95f, .15f, .25f, .8f, .15f, 1, 4, .05f, 0f, .7f), Flight(-.1f, .82f, .15f, .55f, .66f, .15f, 2, 4, .05f, .12f, .85f), Flight(-.1f, .69f, .15f, .82f, .54f, .15f, 3, 4, .05f, .25f, 1f)),
+        listOf(Flight(.7f, .7f, .08f, .7f, .7f, .32f, 1, 3, 0f, 0f, .9f), Flight(.7f, .7f, .02f, .22f, .4f, .1f, 2, 4, .35f, .15f, 1f), Flight(.7f, .7f, .01f, .4f, .2f, .05f, 4, 1, -.3f, .3f, 1f)),
+    )
+    val floatNames = listOf(
+        "Float" to "Lit orbs curving in from off the screen", "Moonlet" to "A world rising from below, its moon arriving after",
+        "Procession" to "Three orbs filing in from the side", "Satellites" to "A sphere swelling as its companions fly out",
+    )
+    flights.forEachIndexed { i, list ->
+        val overlay: Stage.(Float) -> Unit = { q -> orbs(list.map { it.at(q) })(this, 0f) }
+        add(moving("a-float-$i", floatNames[i].first, floatNames[i].second, pick(darks, i, 5), overlay = overlay) { p, q, aspect -> balls(p, aspect, 0f, list.map { it.at(q) }, bodies = false) })
+    }
+    // A ring of light: rising and opening from a point, its bright arc running round as it does.
+    // Start x, y, radius; end x, y, radius; width; turns.
+    val halos = listOf(
+        floatArrayOf(.5f, .78f, .04f, .5f, .5f, .3f, .012f, 1.25f), floatArrayOf(.5f, 1.15f, .12f, .5f, .72f, .38f, .02f, -1f),
+        floatArrayOf(.2f, .8f, .05f, .68f, .36f, .22f, .01f, 1.5f), floatArrayOf(.5f, 1.08f, .3f, .5f, .98f, .55f, .016f, .75f),
+    )
+    val haloNames = listOf(
+        "Halo" to "A ring of light opening out from a point", "Beacon" to "A wide ring rising, its light circling",
+        "Orbit" to "A small ring climbing up to the side", "Rise" to "A great arc of light lifting from below",
+    )
     halos.forEachIndexed { i, h ->
-        add(moving("a-halo-$i", haloNames[i].first, haloNames[i].second, pick(darks, i + 3, 5)) { p, time, aspect -> halo(p, aspect, h[0], h[1], h[2], h[3], time, h[4]) })
+        add(moving("a-halo-$i", haloNames[i].first, haloNames[i].second, pick(darks, i + 3, 5)) { p, q, aspect ->
+            val k = beat(q); val g = beat(q, 0f, .85f)
+            halo(p, aspect, lerp(h[0], h[3], k), lerp(h[1], h[4], k), lerp(h[2], h[5], g), h[6] * lerp(2.2f, 1f, g), t = q * h[7], period = 1f)
+        })
     }
-    val nebulae = listOf(floatArrayOf(11f, 1f, .3f), floatArrayOf(23f, -.6f, 1f), floatArrayOf(37f, .8f, -.7f), floatArrayOf(53f, -1f, -.2f))
-    val nebulaNames = listOf("Nebula" to "Glowing gas and dark dust drifting past twinkling stars", "Deep field" to "Faint clouds far away, stars glinting", "Stardust" to "A bright cloud of stars and gas, slowly turning", "Veil" to "A thin veil of gas crossing the stars")
-    nebulae.forEachIndexed { i, n ->
-        add(moving("a-nebula-$i", nebulaNames[i].first, nebulaNames[i].second, pick(darks, i + 6, 5), overlay = twinkle(110, 40L + i)) { p, time, aspect -> nebula(p, aspect, n[0].toInt(), time, n[1], n[2], withStars = false, detail = 2) })
-    }
-    val sweeps = listOf(
-        listOf(Spot(-.05f, .25f, .32f, .3f, 1, .8f, .3f, .1f, 44f, 0f), Spot(1.05f, .8f, .3f, .25f, 2, .6f, .22f, .1f, 52f, 2f)),
-        listOf(Spot(.5f, -.05f, .4f, .2f, 1, .8f, .3f, .04f, 48f, 1f), Spot(.25f, 1.05f, .35f, .16f, 3, .55f, .2f, .04f, 40f, 3f)),
-        listOf(Spot(1.02f, .4f, .25f, .35f, 4, .8f, .06f, .22f, 46f, .7f), Spot(-.02f, .72f, .22f, .25f, 2, .55f, .05f, .18f, 58f, 2.4f)),
-        listOf(Spot(.15f, .1f, .3f, .22f, 2, .75f, .22f, .08f, 50f, 0f), Spot(.85f, .55f, .22f, .18f, 1, .6f, .14f, .14f, 42f, 1.8f), Spot(.45f, 1.05f, .35f, .18f, 4, .55f, .2f, .05f, 60f, 3.3f)),
+    // A camera drawing back and turning through glowing gas, the stars moving with it.
+    // Seed, drift x, drift y, start zoom, start turn.
+    val nebulae = listOf(floatArrayOf(11f, 1f, .3f, 2.2f, .7f), floatArrayOf(23f, -.6f, 1f, 1.8f, -.9f), floatArrayOf(37f, .8f, -.7f, 2.6f, 1.2f), floatArrayOf(53f, -1f, -.2f, 1.6f, -.5f))
+    val nebulaNames = listOf(
+        "Nebula" to "Drawing back through glowing gas and stars", "Deep field" to "Pulling away from faint clouds as they turn",
+        "Stardust" to "Out of a bright cloud, the stars wheeling past", "Veil" to "Back from a thin veil of gas crossing the stars",
     )
-    val sweepNames = listOf("Sweep" to "Light sweeping slowly across from the edges", "Daybreak light" to "Light from above passing over the screen", "Leaning light" to "Light leaning in from the side, rising and falling", "Passing light" to "Lights crossing gently in the dark")
-    sweeps.forEachIndexed { i, spots ->
-        add(moving("a-sweep-$i", sweepNames[i].first, sweepNames[i].second, pick(darks, i + 2, 5)) { p, time, aspect -> leaks(p, aspect, time, spots) })
+    nebulae.forEachIndexed { i, n ->
+        add(moving("a-nebula-$i", nebulaNames[i].first, nebulaNames[i].second, pick(darks, i + 6, 5), overlay = starfield(140, 40L + i, n[3], n[4])) { p, q, aspect ->
+            val e = beat(q)
+            nebula(p, aspect, n[0].toInt(), q * 20f, n[1], n[2], withStars = false, detail = 2, zoom = lerp(n[3], 1f, e), spin = n[4] * (1f - e))
+        })
+    }
+    // Beams of light crossing in from beyond the edges and coming to rest.
+    val sweeps = listOf(
+        listOf(Flow(-.35f, .12f, -.05f, .25f, .32f, .3f, 1, .95f, .7f, 1f, 0f, .85f), Flow(1.35f, .92f, 1.05f, .8f, .3f, .25f, 2, .75f, .7f, 1f, .1f, 1f)),
+        listOf(Flow(-.4f, -.15f, .5f, -.05f, .4f, .2f, 1, .8f, .6f, 1f, 0f, .9f), Flow(1.4f, 1.15f, .25f, 1.05f, .35f, .16f, 3, .55f, .6f, 1f, .15f, 1f)),
+        listOf(Flow(1.3f, .05f, 1.02f, .4f, .25f, .35f, 4, .95f, .6f, 1f, 0f, .85f), Flow(-.3f, 1.05f, -.02f, .72f, .22f, .25f, 2, .7f, .6f, 1f, .1f, 1f)),
+        listOf(
+            Flow(-.5f, .4f, .15f, .1f, .3f, .22f, 2, .75f, .6f, 1f, 0f, .8f), Flow(1.5f, .2f, .85f, .55f, .22f, .18f, 1, .6f, .6f, 1f, .1f, .9f),
+            Flow(.45f, 1.6f, .45f, 1.05f, .35f, .18f, 4, .55f, .6f, 1f, .2f, 1f),
+        ),
+    )
+    val sweepNames = listOf(
+        "Sweep" to "Light sweeping in from opposite corners", "Daybreak light" to "Light passing over from the top and settling",
+        "Leaning light" to "Light leaning in from both sides", "Passing light" to "Lights crossing in the dark and coming to rest",
+    )
+    sweeps.forEachIndexed { i, flows ->
+        add(moving("a-sweep-$i", sweepNames[i].first, sweepNames[i].second, pick(darks, i + 2, 5)) { p, q, aspect -> beams(p, aspect, q, flows) })
     }
 }
 
@@ -521,7 +703,7 @@ internal val stillScenes: List<Scene> = buildList {
     meshes.forEachIndexed { i, (name, spots) -> add(still("s-mesh-$i", name, "A grainy mesh of soft colour", pick(vivid, i + 1, 5)) { p, a -> mesh(p, a, 0f, spots) }) }
     // Orbs.
     val orbs = listOf(
-        "Single orb" to listOf(Ball(.5f, .55f, .3f, 1, 3)),
+        "Single orb" to listOf(Ball(.5f, .66f, .3f, 1, 3)),
         "Pair" to listOf(Ball(.36f, .6f, .22f, 1, 4), Ball(.7f, .42f, .14f, 2, 4)),
         "Trio" to listOf(Ball(.25f, .7f, .13f, 1, 4), Ball(.5f, .55f, .13f, 2, 4), Ball(.75f, .4f, .13f, 3, 4)),
         "Cluster" to listOf(Ball(.55f, .58f, .2f, 1, 3), Ball(.32f, .45f, .1f, 2, 4), Ball(.7f, .32f, .07f, 3, 4), Ball(.38f, .75f, .06f, 4, 1)),
@@ -537,7 +719,7 @@ internal val stillScenes: List<Scene> = buildList {
     horizons.forEachIndexed { i, (name, h, sea) -> add(still("s-horizon-$i", name, "A sun or moon over a quiet horizon", pick(darks, i, 5)) { p, a -> horizon(p, a, h[0], h[1], h[2], h[3], sea) }) }
     // Silk.
     val silks = listOf("Silk" to floatArrayOf(7f, .6f, 5f), "Drape" to floatArrayOf(13f, -.4f, 4f), "Satin" to floatArrayOf(19f, 1.2f, 6.5f), "Fold" to floatArrayOf(29f, .2f, 3.2f), "Billow" to floatArrayOf(41f, -1f, 4.5f))
-    silks.forEachIndexed { i, (name, v) -> add(still("s-silk-$i", name, "Satin draped in soft folds, lit from the side", pick(vivid, i + 4, 5), grain = .045f) { p, a -> silk(p, a, v[0].toInt(), v[1], v[2]) }) }
+    silks.forEachIndexed { i, (name, v) -> add(still("s-silk-$i", name, "Satin draped in soft folds, lit from the side", pick(darks, i + 4, 5), grain = .045f) { p, a -> silk(p, a, v[0].toInt(), v[1], v[2]) }) }
     // Conic.
     val conics = listOf("Dial" to floatArrayOf(.5f, .5f, 0f, .55f), "Swirl" to floatArrayOf(.5f, .55f, .6f, .6f), "Fan" to floatArrayOf(.1f, .95f, 0f, .9f), "Spin" to floatArrayOf(.7f, .3f, -.9f, .5f), "Sunburst" to floatArrayOf(.5f, 1.02f, .2f, .85f))
     conics.forEachIndexed { i, (name, v) -> add(still("s-conic-$i", name, "Colour turning around a point of light", pick(darks, i + 1, 5)) { p, a -> conic(p, a, v[0], v[1], v[2], v[3]) }) }

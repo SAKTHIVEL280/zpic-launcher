@@ -49,9 +49,11 @@ class Scene(
     val overlay: (Stage.(Float) -> Unit)? = null,
     /** For an animated scene: the moment (seconds) the lock screen shows, and how much of its motion unlocking plays. */
     val liveStart: Float = 0f, val liveSpan: Float = 18f,
+    /** True when the scene eases its own parts (each starts and settles at its own moment), so it's given plain progress. */
+    val selfEased: Boolean = false,
 ) {
     /** An animated scene's moment at unlock progress [p]: its first frame locked, its last on home, eased between. */
-    fun timeAt(p: Float): Float = liveStart + ease(p.coerceIn(0f, 1f)) * liveSpan
+    fun timeAt(p: Float): Float = p.coerceIn(0f, 1f).let { liveStart + (if (selfEased) it else ease(it)) * liveSpan }
 }
 
 /**
@@ -294,7 +296,7 @@ object Scenes {
         // An animated scene's two frames are its motion's first and last moments.
         val lit = scene.lit ?: scene.live?.let { live -> Lit { t, home, aspect -> live.shader(t, scene.timeAt(if (home) 1f else 0f), aspect) } } ?: return null
         val rw = minOf(w, limit).coerceAtLeast(1); val rh = (h.toLong() * rw / w.coerceAtLeast(1)).toInt().coerceAtLeast(1)
-        val key = "${scene.id}-${scene.tones.indexOf(tones)}-${rw}x$rh-v2"
+        val key = "${scene.id}-${scene.tones.indexOf(tones)}-${rw}x$rh-v3"
         kept.get(key)?.let { return it }
         val dir = store
         fun file(m: String) = dir?.let { java.io.File(it, "$key-$m.png") }
@@ -396,7 +398,7 @@ object Scenes {
      * moment to render, and the picker shows two dozen of them.
      */
     fun picture(scene: Scene, tones: Tones, p: Float, w: Int, h: Int): Bitmap {
-        val f = store?.let { java.io.File(it, "pic-${scene.id}-${scene.tones.indexOf(tones)}-${(p * 10).roundToInt()}-${w}x$h-v2.png") }
+        val f = store?.let { java.io.File(it, "pic-${scene.id}-${scene.tones.indexOf(tones)}-${(p * 10).roundToInt()}-${w}x$h-v3.png") }
         f?.takeIf { it.exists() }?.let { file -> runCatching { android.graphics.BitmapFactory.decodeFile(file.path) }.getOrNull()?.let { return it } }
         return render(scene, tones, p, w, h).also { b ->
             if (f != null && (scene.lit != null || scene.live != null)) runCatching { f.parentFile?.mkdirs(); f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }

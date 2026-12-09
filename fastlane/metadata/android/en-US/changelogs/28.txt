@@ -1,0 +1,4 @@
+2.0.0 beta 2
+- Shelf against the edge sits right at it, joins the glass, and melts back while you swipe: no more showing on the next page.
+- Moving wallpapers really move as you unlock: colour sweeps in, orbs fly in, rings rise, the nebula camera pulls back.
+- Dynamic island: slim at any camera, nothing overflows, cards fit their content. Set its size, position, card width and colour, timing and what it shows; try each from settings. Live calls, timers, directions, downloads.

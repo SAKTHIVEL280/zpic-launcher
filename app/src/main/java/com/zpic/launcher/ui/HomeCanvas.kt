@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -418,48 +419,69 @@ internal val LocalInkAt = staticCompositionLocalOf<(Rect) -> com.zpic.launcher.s
 /** How far an item's edge is from the screen's side, so the shelf can reach it: the page's margin and the item's own. */
 internal val LocalShelfReach = staticCompositionLocalOf { 20.dp }
 
-/** A shelf joined to the screen's side: where it is on screen (px), how it lies, and its colour. */
-internal data class ShelfJoin(val rect: Rect, val horizontal: Boolean, val left: Boolean, val right: Boolean, val reach: Float, val color: Color)
-
 /**
- * The shelves joined to the screen's side, drawn by home behind its pages: the pages clip at their own edges, short of
- * the screen's, so a shelf can't draw out to the glass itself. Each shelf keeps its icons; home draws its body.
+ * How far home's shelves are joined to the screen's side, 0 to 1: 1 while the page is at rest, falling to 0 as soon as
+ * it moves (and while arranging), so a join melts back into its shelf before the page slides. Read when drawing only.
  */
-internal val LocalShelfJoins = staticCompositionLocalOf<androidx.compose.runtime.snapshots.SnapshotStateMap<String, ShelfJoin>?> { null }
+internal val LocalShelfMelt = staticCompositionLocalOf<() -> Float> { { 0f } }
 
 /** The space between home's grid and the sides of the screen. */
 internal val HOME_SIDE_MARGIN = 16.dp
 
 /**
- * The shelf joined to the screen's side: a pill [w] by [h] px whose joined end (or side) is carried [reach] px out to
- * the edge and laid flat on it, its corners there curving outward along the edge like a tab grown out of the glass.
- * The free end stays round.
+ * Home's pages reach out over the side margins to the glass (each page pads itself back in): a page clips only at the
+ * screen's sides, so a shelf joined to the edge draws within its own page and slides with it, never onto the next.
  */
-internal fun joinedShelf(w: Float, h: Float, horizontal: Boolean, left: Boolean, right: Boolean, reach: Float): androidx.compose.ui.graphics.Path {
-    val p = androidx.compose.ui.graphics.Path()
+private fun Modifier.pagesToTheGlass() = layout { m, c ->
+    val e = HOME_SIDE_MARGIN.roundToPx()
+    val wide = c.maxWidth + e * 2
+    val p = m.measure(c.copy(minWidth = wide, maxWidth = wide))
+    layout(c.maxWidth, p.height) { p.place(-e, 0) }
+}
+
+/** How far a joined shelf has slid toward the screen's side at melt [t]: all the way by the time it's halfway joined. */
+internal fun shelfSlide(reach: Float, t: Float): Float {
+    val k = (t / .55f).coerceIn(0f, 1f)
+    return reach * (1f - (1f - k) * (1f - k))
+}
+
+/**
+ * A shelf ([w] by [h] px where the grid puts it) joined to the screen's side [reach] px away, at melt [t] (0 to 1).
+ * First the pill slides out until it touches the glass; then its end (or, upright, its side) spreads flat on the glass,
+ * the corners there curving outward along the edge like a tab grown out of it. At 0 it's the plain pill; the free end
+ * always stays round. Joined both ways (a shelf the full width), it stretches to both sides instead of sliding.
+ */
+internal fun joinedShelf(w: Float, h: Float, horizontal: Boolean, left: Boolean, right: Boolean, reach: Float, t: Float): androidx.compose.ui.graphics.Path {
+    val both = left && right
+    val slide = shelfSlide(reach, t)
+    val dx = if (both) 0f else if (left) -slide else slide
+    val x0 = dx - if (both) slide else 0f
+    val x1 = w + dx + if (both) slide else 0f
     val thick = if (horizontal) h else w
     val r = thick / 2f
-    // The outward curve where the shelf meets the edge: generous, but never more than the shelf is thick.
-    val f = minOf(r * .85f, reach + r * .5f).coerceAtLeast(1f)
+    val body = androidx.compose.ui.graphics.Path().apply { addRoundRect(RoundRect(x0, 0f, x1, h, CornerRadius(r))) }
+    val u = ((t - .55f) / .45f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+    if (u <= .001f || (!left && !right)) return body
+    // The part on the glass: from the edge in to the middle of the round end, spreading from the middle as it joins.
+    val half = (if (horizontal) r else h / 2f) * u
+    val top = h / 2f - half; val bottom = h / 2f + half
+    val f = (r * .85f * u).coerceAtLeast(.5f)
+    val join = androidx.compose.ui.graphics.Path()
     fun arc(cx: Float, cy: Float, rad: Float, start: Float, sweep: Float) =
-        p.arcTo(androidx.compose.ui.geometry.Rect(cx - rad, cy - rad, cx + rad, cy + rad), start, sweep, false)
-    if (horizontal) {
-        val x0 = if (left) -reach else 0f; val x1 = if (right) w + reach else w
-        if (left) { p.moveTo(x0, -f); arc(x0 + f, -f, f, 180f, -90f) } else { p.moveTo(r, 0f) }
-        if (right) { p.lineTo(x1 - f, 0f); arc(x1 - f, -f, f, 90f, -90f); p.lineTo(x1, h + f); arc(x1 - f, h + f, f, 0f, -90f) }
-        else { p.lineTo(w - r, 0f); arc(w - r, r, r, -90f, 180f) }
-        if (left) { p.lineTo(x0 + f, h); arc(x0 + f, h + f, f, 270f, -90f); p.close() }
-        else { p.lineTo(r, h); arc(r, r, r, 90f, 180f); p.close() }
-    } else {
-        // Upright: the joined side runs the shelf's whole length; its ends stay round on the other side.
-        val x0 = if (left) -reach else 0f; val x1 = if (right) w + reach else w
-        if (left) { p.moveTo(x0, -f); arc(x0 + f, -f, f, 180f, -90f) } else { p.moveTo(0f, r); arc(r, r, r, 180f, 90f) }
-        if (right) { p.lineTo(x1 - f, 0f); arc(x1 - f, -f, f, 90f, -90f); p.lineTo(x1, h + f); arc(x1 - f, h + f, f, 0f, -90f) }
-        else { p.lineTo(w - r, 0f); arc(w - r, r, r, -90f, 90f); p.lineTo(w, h - r); arc(w - r, h - r, r, 0f, 90f) }
-        if (left) { p.lineTo(x0 + f, h); arc(x0 + f, h + f, f, 270f, -90f); p.close() }
-        else { p.lineTo(r, h); arc(r, h - r, r, 90f, 90f); p.close() }
+        join.arcTo(Rect(cx - rad, cy - rad, cx + rad, cy + rad), start, sweep, false)
+    if (left) {
+        val e = x0; val c = x0 + r
+        join.moveTo(e, top - f); arc(e + f, top - f, f, 180f, -90f)
+        join.lineTo(c, top); join.lineTo(c, bottom); join.lineTo(e + f, bottom)
+        arc(e + f, bottom + f, f, 270f, -90f); join.close()
     }
-    return p
+    if (right) {
+        val e = x1; val c = x1 - r
+        join.moveTo(e, top - f); arc(e - f, top - f, f, 0f, 90f)
+        join.lineTo(c, top); join.lineTo(c, bottom); join.lineTo(e - f, bottom)
+        arc(e - f, bottom + f, f, 270f, 90f); join.close()
+    }
+    return androidx.compose.ui.graphics.Path.combine(androidx.compose.ui.graphics.PathOperation.Union, body, join)
 }
 
 /** Shelf taps go up to the home screen, which shows the notifications above everything else. */
@@ -678,17 +700,16 @@ private fun CellContent(
                 val joinRight = s.shelfJoinEdge && !editing && cell.col + cell.spanX >= cols && pill.right > bodyW - 1f
                 val fill = cell.bg?.let { Color(it) } ?: tonalSurface(MaterialTheme.colorScheme)
                 val reach = with(density) { LocalShelfReach.current.toPx() }
-                val joins = LocalShelfJoins.current
-                val joined = (joinLeft || joinRight) && joins != null
-                if (joins != null) androidx.compose.runtime.DisposableEffect(cell.id, joined) { onDispose { joins.remove(cell.id) } }
+                val melt = LocalShelfMelt.current
+                val joined = joinLeft || joinRight
                 Box(Modifier.fillMaxSize()) {
                     Box(
                         Modifier.absoluteOffset { IntOffset(x.roundToInt(), y.roundToInt()) }.size(with(density) { w.toDp() }, with(density) { h.toDp() })
+                            // Joined, the shelf draws past its own bounds out to the glass (its page reaches the screen's
+                            // side, see pagesToTheGlass), and its icons slide with it toward the edge.
                             .then(
-                                if (joined) Modifier.onGloballyPositioned { c ->
-                                    val at = c.positionInRoot()
-                                    joins!![cell.id] = ShelfJoin(Rect(at, androidx.compose.ui.geometry.Size(c.size.width.toFloat(), c.size.height.toFloat())), horizontal, joinLeft, joinRight, reach, fill)
-                                }
+                                if (joined) Modifier.drawBehind { drawPath(joinedShelf(size.width, size.height, horizontal, joinLeft, joinRight, reach, melt()), fill) }
+                                    .graphicsLayer { translationX = if (joinLeft && joinRight) 0f else shelfSlide(reach, melt()) * if (joinLeft) -1f else 1f }
                                 else Modifier.clip(ShelfShape(s.iconShape, (if (editing && waiting.isEmpty()) 0 else waiting.size).coerceAtMost(if (horizontal) 6 else 5), horizontal)).background(fill),
                             ),
                     ) {
@@ -1415,7 +1436,6 @@ fun HomePages(
     // Positions are measured within home itself, not on the screen: home is scaled and moved as a whole while the app
     // pages open and apps launch, and measured on the screen every item redrew on every frame of that.
     var outer by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
-    val shelfJoins = remember { androidx.compose.runtime.mutableStateMapOf<String, ShelfJoin>() }
     fun local(c: androidx.compose.ui.layout.LayoutCoordinates): Rect = outer?.takeIf { it.isAttached }?.localBoundingBoxOf(c) ?: c.boundsInRoot()
     val wallpaper = rememberWallpaper()
     val luma = wallpaper.measured(s.wallLuma)
@@ -1508,10 +1528,19 @@ fun HomePages(
     val widgetUpdate = remember(arrangement) { { id: String, f: (HomeCell) -> HomeCell -> arrangement.change(id, f) } }
     val noteEditor = remember { { c: HomeCell -> noting = c } }
     val countdownEditor = remember { { c: HomeCell -> counting = c } }
+    // Shelves join the screen's side only while the page is at rest: as it starts to move they melt back in quickly,
+    // and once it settles they melt out again (see joinedShelf).
+    val settled by remember { androidx.compose.runtime.derivedStateOf { !pager.isScrollInProgress && kotlin.math.abs(pager.currentPageOffsetFraction) < .002f } }
+    val meltState = animateFloatAsState(
+        if (settled && !editor.editing) 1f else 0f,
+        if (settled) androidx.compose.animation.core.tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing) else androidx.compose.animation.core.tween(160, easing = androidx.compose.animation.core.LinearOutSlowInEasing),
+        label = "melt",
+    )
+    val shelfMelt = remember { { meltState.value } }
     CompositionLocalProvider(
         LocalHomeEditing provides editor.editing, LocalInkAt provides inkAt, LocalShelfPeek provides peek,
         LocalWidgetUpdate provides widgetUpdate, LocalNoteEditor provides noteEditor, LocalCountdownEditor provides countdownEditor,
-        LocalShelfJoins provides shelfJoins,
+        LocalShelfMelt provides shelfMelt,
     ) {
         Box(modifier.fillMaxSize().onGloballyPositioned { outer = it }) {
         // Everything but the page is dimmed, so the page reads as a card and its edges are obvious.
@@ -1528,13 +1557,6 @@ fun HomePages(
                 addRoundRect(RoundRect(pageRect, CornerRadius(r)))
             }
             drawPath(hole, Color.Black.copy(alpha = dim))
-        }
-        // Shelves joined to the screen's side, their bodies drawn here, out to the glass (see LocalShelfJoins).
-        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            val origin = outer?.takeIf { it.isAttached }?.positionInRoot() ?: Offset.Zero
-            for (j in shelfJoins.values) {
-                translate(j.rect.left - origin.x, j.rect.top - origin.y) { drawPath(joinedShelf(j.rect.width, j.rect.height, j.horizontal, j.left, j.right, j.reach), j.color) }
-            }
         }
         // A folder or a notification card open over home frosts what's behind it.
         val frost = animateFloatAsState(if ((folder != null || peeking != null) && s.blurOn) 1f else 0f, motion.effects(), label = "frost")
@@ -1555,7 +1577,7 @@ fun HomePages(
                     SideEffect { editor.pageSize = measured }
                     // Nearby pages stay composed, so their widgets aren't rebuilt (a binder call and a layout each) every
                     // time a swipe brings them back; all of them while something is carried between pages.
-                    HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = pages > 1 && editor.dragged == null && editor.resizing == null, beyondViewportPageCount = if (editor.dragged != null) pages else (pages - 1).coerceIn(1, 4)) { page ->
+                    HorizontalPager(pager, Modifier.fillMaxSize().pagesToTheGlass(), userScrollEnabled = pages > 1 && editor.dragged == null && editor.resizing == null, beyondViewportPageCount = if (editor.dragged != null) pages else (pages - 1).coerceIn(1, 4)) { page ->
                         Box(
                             Modifier.fillMaxSize()
                                 // The page effect, read in the layer only, so a swipe between pages never recomposes them.
@@ -1564,6 +1586,7 @@ fun HomePages(
                                     if (editor.editing) return@graphicsLayer
                                     pageEffect(motion.pageEffect, ((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(-1f, 1f))
                                 })
+                                .padding(horizontal = HOME_SIDE_MARGIN)
                                 .then(
                                     if (editor.editing) Modifier.pointerInput(Unit) { detectTapGestures { editor.selected = null } } else Modifier,
                                 ),

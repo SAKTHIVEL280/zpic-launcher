@@ -27,7 +27,9 @@ class WallpaperLegibilityTest {
         val failures = mutableListOf<String>()
         val heavy = mutableListOf<String>()
         var checked = 0
-        for (scene in Scenes.all) for (tones in scene.tones) for (p in listOf(0f, .5f, 1f)) {
+        // -e only <id prefix> checks just those designs, for a quick look after changing one.
+        val only = androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("only")
+        for (scene in Scenes.all.filter { only == null || it.id.startsWith(only) }) for (tones in scene.tones) for (p in listOf(0f, .5f, 1f)) {
             checked++
             val bmp = Scenes.render(scene, tones, p, 540, 1200)
             val luma = measureWallpaper(bmp)

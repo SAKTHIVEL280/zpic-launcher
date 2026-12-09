@@ -2036,16 +2036,49 @@ private fun IslandPage(s: Settings, up: Up) {
                 SystemActions.start(context, Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS).putExtra("android.provider.extra.NOTIFICATION_LISTENER_COMPONENT_NAME", ComponentName(context, DotsService::class.java).flattenToString()))
             }) { Text("Allow notification access") }
         }
-        if (s.island && service) Note("Try it", "Shows a sample notification on the island") {
-            FilledTonalButton({ if (!com.zpic.launcher.system.LockService.islandDemo()) SystemActions.toast(context, "Turn on Zpic screen lock in Accessibility first") }) { Text("Show a sample") }
+        if (s.island && service) Note("Try it", "Shows a sample on the island, as it would look now") {
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((kind, label) in listOf("note" to "Notification", "music" to "Music", "timer" to "Timer", "charge" to "Charging")) {
+                    FilledTonalButton({ if (!com.zpic.launcher.system.LockService.islandDemo(kind)) SystemActions.toast(context, "Turn on Zpic screen lock in Accessibility first") }) { Text(label) }
+                }
+            }
         }
     }
-    if (s.island) Group("What it shows") {
-        Toggle("Music", "The cover and how far through the track, around the camera. Tap to open the player, hold to open the app", s.islandMusic) { v -> up { it.copy(islandMusic = v) } }
-        Toggle("New notifications", "Each new one for a moment, then it tucks away. Tap to open it", s.islandAlerts) { v -> up { it.copy(islandAlerts = v) } }
-        Toggle("Charging", "When you plug in, with how full the battery is", s.islandCharging) { v -> up { it.copy(islandCharging = v) } }
-        Toggle("Sound mode and torch", "Silent, vibrate or sound on as you switch; the torch while it's on, tap to turn it off", s.islandSound) { v -> up { it.copy(islandSound = v) } }
+    if (s.island) Group("Size and place") {
+        Range("Size", s.islandSize.coerceIn(.7f, 1.4f), .7f..1.4f, steps = 13, format = { v -> "${(v * 100).roundToInt()}%" }) { v -> up { it.copy(islandSize = (v * 20).roundToInt() / 20f) } }
+        Range("Move left or right", s.islandNudgeX.coerceIn(-24, 24).toFloat(), -24f..24f, steps = 47, format = { v -> nudge(v.roundToInt(), "right", "left") }) { v -> up { it.copy(islandNudgeX = v.roundToInt()) } }
+        Range("Move up or down", s.islandNudgeY.coerceIn(-16, 16).toFloat(), -16f..16f, steps = 31, format = { v -> nudge(v.roundToInt(), "down", "up") }) { v -> up { it.copy(islandNudgeY = v.roundToInt()) } }
+        Range("Open card width", s.islandCardWidth.coerceIn(240, 480).toFloat(), 240f..480f, steps = 11, format = { v -> "${v.roundToInt()} dp" }) { v -> up { it.copy(islandCardWidth = (v / 20f).roundToInt() * 20) } }
+        Toggle("Card in your colours", "The open card takes your Material You colours instead of black. Round the camera it stays black", s.islandCardTint) { v -> up { it.copy(islandCardTint = v) } }
     }
+    if (s.island) Group("Behaviour") {
+        Range("News stays for", s.islandAlertMs.coerceIn(1500, 10_000) / 1000f, 1.5f..10f, steps = 16, format = { v -> "%.1f s".format(v) }) { v -> up { it.copy(islandAlertMs = (v * 2).roundToInt() * 500) } }
+        Range("Open card closes after", s.islandCloseMs.coerceIn(2000, 30_000) / 1000f, 2f..30f, steps = 27, format = { v -> "${v.roundToInt()} s" }) { v -> up { it.copy(islandCloseMs = v.roundToInt() * 1000) } }
+        Toggle("Tap opens the app", "Tapping the island goes straight to the app playing or running, instead of opening its card first", s.islandTapOpensApp) { v -> up { it.copy(islandTapOpensApp = v) } }
+        Toggle("Over full-screen apps", "Stays on screen over videos and games that hide the status bar, instead of stepping aside", s.islandFullScreen) { v -> up { it.copy(islandFullScreen = v) } }
+        Toggle("Vibrate for news", "A light tap as something new shows", s.islandHaptic) { v -> up { it.copy(islandHaptic = v) } }
+    }
+    if (s.island) Group("What it shows") {
+        Toggle("Live activity", "A call and its time, a timer or stopwatch counting, directions, a download's progress, live from the app. Tap to open it", s.islandLive) { v -> up { it.copy(islandLive = v) } }
+        if (s.islandLive) {
+            Toggle("Calls", null, s.islandCalls) { v -> up { it.copy(islandCalls = v) } }
+            Toggle("Timers and stopwatches", "The phone's clock app and Zpic's own timer widget", s.islandTimers) { v -> up { it.copy(islandTimers = v) } }
+            Toggle("Directions", null, s.islandDirections) { v -> up { it.copy(islandDirections = v) } }
+            Toggle("Downloads and progress", null, s.islandDownloads) { v -> up { it.copy(islandDownloads = v) } }
+        }
+        Toggle("Music", "The cover and how far through the track, around the camera. Tap to open the player, hold to open the app", s.islandMusic) { v -> up { it.copy(islandMusic = v) } }
+        Toggle("New notifications", "Each new one for a moment, then it tucks away (silent ones don't). Tap to open it", s.islandAlerts) { v -> up { it.copy(islandAlerts = v) } }
+        Toggle("Battery", "When you plug in, with how full it is, and when it's running low", s.islandCharging) { v -> up { it.copy(islandCharging = v) } }
+        Toggle("Sound, devices and torch", "Silent, vibrate or sound on, do not disturb, headphones or a speaker connecting, and the torch while it's on (tap to turn it off)", s.islandSound) { v -> up { it.copy(islandSound = v) } }
+    }
+}
+
+/** A nudge's reading: how many dp which way, or "Where the camera is". */
+private fun nudge(v: Int, plus: String, minus: String) = when {
+    v == 0 -> "Where the camera is"
+    v > 0 -> "$v dp $plus"
+    else -> "${-v} dp $minus"
 }
 
 @Composable

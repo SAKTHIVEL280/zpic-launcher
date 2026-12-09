@@ -34,19 +34,33 @@ object IslandGeometry {
         else -> Side.Center
     }
 
-    /** How tall the island is: the hole with a ring of black around it, never less than a comfortable touch. */
-    fun height(h: Hole, density: Float): Float = maxOf(h.h + 12f * density, 32f * density)
+    /** A notch (much wider than tall) rather than a round hole or a short pill. */
+    fun notch(h: Hole): Boolean = !h.none && h.w > h.h * 2.2f
+
+    /**
+     * How tall the island is, at [scale] times its natural size. Phones report a box round the camera a good deal
+     * bigger than the lens (some as tall as the status bar), so it's sized from the lens (most of the box's shorter
+     * side) with a thin ring of black, and kept to a slim pill. A notch is covered as it is.
+     */
+    fun height(h: Hole, density: Float, scale: Float = 1f): Float {
+        if (notch(h)) return h.h
+        val lens = if (h.none) 0f else minOf(h.w, h.h) * .8f
+        return (maxOf(lens + 8f * density, 28f * density).coerceAtMost(40f * density) * scale).coerceAtLeast(20f * density)
+    }
+
+    /** Half the width the hole takes in the island: a round hole sits in a round end, concentric with it. */
+    fun half(h: Hole, density: Float, height: Float): Float =
+        if (notch(h)) h.w / 2f else maxOf(if (h.none) 0f else minOf(h.w, h.h) * .4f + 4f * density, height / 2f)
 
     /**
      * The compact island: the hole, then [leading] px of content before it and [trailing] after it, along its side. A
      * hole to one side takes all of the content on its inner side, so the island grows toward the middle. A notch is
      * covered whole. Kept a margin inside the screen.
      */
-    fun compact(h: Hole, screenW: Int, density: Float, leading: Float, trailing: Float): Box {
-        val height = height(h, density)
+    fun compact(h: Hole, screenW: Int, density: Float, leading: Float, trailing: Float, scale: Float = 1f): Box {
+        val height = height(h, density, scale)
         val top = h.cy - height / 2f
-        // Half the space the hole takes: a round hole sits in a round end, concentric with it.
-        val half = maxOf(h.w / 2f + 6f * density, height / 2f)
+        val half = half(h, density, height)
         val margin = 6f * density
         val (left, right) = when (side(h, screenW)) {
             Side.Center -> (h.cx - half - leading) to (h.cx + half + trailing)
@@ -60,8 +74,8 @@ object IslandGeometry {
      * The open island: a card hanging from the compact one's row, as wide as reads well ([want] at most), placed so
      * the hole stays inside its top row, [contentH] px of content below that row.
      */
-    fun card(h: Hole, screenW: Int, density: Float, contentH: Float, want: Float = 400f * density): Box {
-        val height = height(h, density)
+    fun card(h: Hole, screenW: Int, density: Float, contentH: Float, want: Float = 360f * density, scale: Float = 1f): Box {
+        val height = height(h, density, scale)
         val top = h.cy - height / 2f
         val margin = 10f * density
         val w = minOf(want, screenW - margin * 2)

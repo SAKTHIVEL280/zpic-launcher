@@ -256,6 +256,32 @@ data class Settings(
     val islandCharging: Boolean = true,
     /** The sound mode changing, and the torch while it's on. */
     val islandSound: Boolean = true,
+    /** Calls, timers and stopwatches, directions and downloads, live from their apps' ongoing notifications. */
+    val islandLive: Boolean = true,
+    /** Which live activities it shows. */
+    val islandCalls: Boolean = true,
+    val islandTimers: Boolean = true,
+    val islandDirections: Boolean = true,
+    val islandDownloads: Boolean = true,
+    /** How big the island is, times its natural size around the camera. */
+    val islandSize: Float = 1f,
+    /** Moves the island from where the camera is reported to be, dp, so it can sit exactly round the lens. */
+    val islandNudgeX: Int = 0,
+    val islandNudgeY: Int = 0,
+    /** How wide the open card is, dp (never wider than the screen allows). */
+    val islandCardWidth: Int = 360,
+    /** The open card in your Material You colours rather than black. */
+    val islandCardTint: Boolean = false,
+    /** How long a moment's news stays, ms. */
+    val islandAlertMs: Int = 4000,
+    /** How long an open card stays when left alone, ms. */
+    val islandCloseMs: Int = 6000,
+    /** Tapping the compact island opens the app straight away, rather than its card. */
+    val islandTapOpensApp: Boolean = false,
+    /** Over full-screen videos and games too, rather than stepping aside. */
+    val islandFullScreen: Boolean = false,
+    /** A light tap of the vibration motor as news arrives. */
+    val islandHaptic: Boolean = true,
 
     val swipeDown: GestureBinding = GestureBinding(Gesture.Notifications),
     val swipeLeft: GestureBinding = GestureBinding(),

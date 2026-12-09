@@ -40,15 +40,31 @@ class LockService : AccessibilityService() {
         fun act(action: Int): Boolean = instance?.performGlobalAction(action) == true
         /** Whether the service is running, so the island can draw. */
         val running: Boolean get() = instance != null
-        /** Shows a sample on the island, to try it. False when the service isn't running. */
-        fun islandDemo(): Boolean = instance?.islandHost?.let { it.demo(); true } ?: false
+        /** Shows a sample on the island ([kind]: note, music, timer or charge), to try it. False when the service isn't running. */
+        fun islandDemo(kind: String = "note"): Boolean = instance?.islandHost?.let { it.demo(kind); true } ?: false
     }
 }
 
 /** One notification, kept so the shelf can show it without opening the notification panel. */
 data class ShelfNote(
     val key: String, val title: String, val text: String, val time: Long, val action: android.app.PendingIntent?, val autoCancel: Boolean,
+    /** Made to be heard: a quiet (silent or minimised) notification doesn't pop up on the island. */
+    val loud: Boolean = true,
 )
+
+/**
+ * Something going on that an app keeps up to date in an ongoing notification: a call, a timer or stopwatch, directions,
+ * a download. The island shows it live, as the system's own status chips do.
+ */
+data class LiveNote(
+    val key: String, val pkg: String, val kind: Kind, val title: String, val text: String,
+    /** The chronometer's base (wall-clock ms): counting up from it, or down to it when [countDown]. */
+    val clock: Long? = null, val countDown: Boolean = false,
+    val progress: Int = 0, val max: Int = 0, val indeterminate: Boolean = false,
+    val action: android.app.PendingIntent? = null,
+) {
+    enum class Kind { Call, Timer, Navigation, Progress }
+}
 
 data class WaitingApp(val packageName: String, val count: Int, val latest: Long, val notes: List<ShelfNote> = emptyList(), val user: Int = android.os.Process.myUserHandle().hashCode()) {
     /** Which app this is for dots and the shelf: a work profile's copy of an app is a different app. */
@@ -62,7 +78,9 @@ class DotsService : NotificationListenerService() {
     override fun onListenerDisconnected() { instance = null; state.value = emptyList() }
 
     private fun publish() {
-        state.value = runCatching { activeNotifications.orEmpty() }.getOrDefault(emptyArray())
+        val all = runCatching { activeNotifications.orEmpty() }.getOrDefault(emptyArray())
+        live.value = all.mapNotNull(::liveOf).sortedBy { it.kind.ordinal }
+        state.value = all
             .filter { it.isClearable && !it.isOngoing && it.notification.flags and android.app.Notification.FLAG_GROUP_SUMMARY == 0 }
             .groupBy { it.packageName to it.user.hashCode() }
             .map { (k, list) -> WaitingApp(k.first, list.size, list.maxOf { it.postTime }, list.sortedByDescending { it.postTime }.map(::note), k.second) }
@@ -83,7 +101,34 @@ class DotsService : NotificationListenerService() {
         }?.takeIf { it.isNotEmpty() }?.joinToString("\n")
         val lines = extras.getCharSequenceArray(android.app.Notification.EXTRA_TEXT_LINES)?.map { it.toString() }?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() }?.joinToString("\n")
         val text = messages ?: lines ?: (extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(android.app.Notification.EXTRA_TEXT))?.toString().orEmpty()
-        return ShelfNote(sbn.key, title, text, sbn.postTime, sbn.notification.contentIntent, sbn.notification.flags and android.app.Notification.FLAG_AUTO_CANCEL != 0)
+        val ranking = android.service.notification.NotificationListenerService.Ranking()
+        val loud = runCatching { currentRanking.getRanking(sbn.key, ranking) && ranking.importance >= android.app.NotificationManager.IMPORTANCE_DEFAULT }.getOrDefault(true)
+        return ShelfNote(sbn.key, title, text, sbn.postTime, sbn.notification.contentIntent, sbn.notification.flags and android.app.Notification.FLAG_AUTO_CANCEL != 0, loud)
+    }
+
+    /** An ongoing notification worth showing live: a call, a running clock, directions or something in progress. Media is the music's. */
+    private fun liveOf(sbn: StatusBarNotification): LiveNote? {
+        val n = sbn.notification
+        if (!sbn.isOngoing || n.flags and android.app.Notification.FLAG_GROUP_SUMMARY != 0) return null
+        val extras = n.extras
+        if (extras.getString(android.app.Notification.EXTRA_TEMPLATE)?.contains("MediaStyle") == true) return null
+        val title = extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val text = extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val chrono = extras.getBoolean(android.app.Notification.EXTRA_SHOW_CHRONOMETER)
+        val down = extras.getBoolean(android.app.Notification.EXTRA_CHRONOMETER_COUNT_DOWN)
+        val max = extras.getInt(android.app.Notification.EXTRA_PROGRESS_MAX)
+        val indeterminate = extras.getBoolean(android.app.Notification.EXTRA_PROGRESS_INDETERMINATE)
+        val kind = when {
+            n.category == android.app.Notification.CATEGORY_CALL -> LiveNote.Kind.Call
+            chrono || n.category == android.app.Notification.CATEGORY_STOPWATCH || n.category == "stopwatch" -> LiveNote.Kind.Timer
+            n.category == android.app.Notification.CATEGORY_NAVIGATION -> LiveNote.Kind.Navigation
+            max > 0 || indeterminate -> LiveNote.Kind.Progress
+            else -> return null
+        }
+        return LiveNote(
+            sbn.key, sbn.packageName, kind, title, text, clock = if (chrono || kind == LiveNote.Kind.Call) n.`when`.takeIf { it > 0 } else null, countDown = down,
+            progress = extras.getInt(android.app.Notification.EXTRA_PROGRESS), max = max, indeterminate = indeterminate, action = n.contentIntent,
+        )
     }
 
     companion object {
@@ -108,5 +153,8 @@ class DotsService : NotificationListenerService() {
 
         private val state = MutableStateFlow<List<WaitingApp>>(emptyList())
         val waiting: StateFlow<List<WaitingApp>> = state
+        private val live = MutableStateFlow<List<LiveNote>>(emptyList())
+        /** What's going on live, most pressing first: calls, then clocks, directions, progress. */
+        val ongoing: StateFlow<List<LiveNote>> = live
     }
 }
