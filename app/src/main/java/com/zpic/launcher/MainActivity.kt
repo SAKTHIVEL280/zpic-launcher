@@ -610,7 +610,9 @@ class MainActivity : ComponentActivity() {
                 onEdgeSwipe = { dx, done ->
                     val b = (if (dx > 0f) settings.swipeRight else settings.swipeLeft).takeIf { it.action != Gesture.None && !editor.editing && !drawer.isShown }
                     val kind = if (dx > 0f) com.zpic.launcher.ui.GestureKind.SwipeRight else com.zpic.launcher.ui.GestureKind.SwipeLeft
-                    if (b != null && !done) swipe.track(b, if (dx > 0f) 1 else -1, dx, swipe.fire, haptics, kind, settings.showsGesture(kind))
+                    if (b != null && !done && dx != 0f) swipe.track(b, if (dx > 0f) 1 else -1, dx, swipe.fire, haptics, kind, settings.showsGesture(kind))
+                    // Brought all the way back: nothing will run, so nothing shows.
+                    else if (!done && dx == 0f) swipe.track(null, 0, 0f, swipe.fire, null)
                     if (done) { swipe.release(scope, motion); if (b != null && abs(dx) >= swipe.fire) latestGesture(b) }
                 },
                 onConfigure = { item -> runCatching { app.widgetHost.startAppWidgetConfigureActivityForResult(this@MainActivity, item.widgetId, 0, REQUEST_SETUP_AGAIN, null) } },

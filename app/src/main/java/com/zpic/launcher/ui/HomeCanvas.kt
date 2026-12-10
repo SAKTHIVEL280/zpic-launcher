@@ -206,6 +206,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.min
+import kotlin.math.sign
 import kotlin.math.roundToInt
 
 /** Whether a placed widget can be set up again: it says so itself, and needs a setup screen. */
@@ -1363,14 +1364,25 @@ fun HomePages(
     val edge = remember {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
             var pulled = 0f
+            var active = false
+            /** How far the finger itself has travelled sideways since it went down, px. */
+            var net = 0f
+            /*
+             * What's reported is the pull, but never more than the finger's own travel the same way: drawn back, the
+             * page's stretch takes the drag before this hears of it, so the pull alone stayed at its furthest and a
+             * swipe brought back still ran its gesture on letting go.
+             */
+            fun reported() = if (pulled == 0f || (net > 0f) != (pulled > 0f)) 0f else pulled.sign * minOf(kotlin.math.abs(pulled), kotlin.math.abs(net))
             override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
-                if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput && available.x != 0f) { pulled += available.x; edgeSwipe?.invoke(pulled, false) }
+                if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput && available.x != 0f) { pulled += available.x; active = true; edgeSwipe?.invoke(reported(), false) }
                 return Offset.Zero
             }
             override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
-                if (pulled != 0f) { edgeSwipe?.invoke(pulled, true); pulled = 0f }
+                if (active) { edgeSwipe?.invoke(reported(), true); pulled = 0f; active = false }
                 return androidx.compose.ui.unit.Velocity.Zero
             }
+            /** The finger moved: the reported pull follows it back. */
+            fun moved(x: Float) { net = x; if (active) edgeSwipe?.invoke(reported(), false) }
         }
     }
 
@@ -1579,7 +1591,19 @@ fun HomePages(
                 // Home's grid is placed left to right in every language, so dragging right always moves an item right.
                 CompositionLocalProvider(LocalContentDirection provides LocalLayoutDirection.current, LocalLayoutDirection provides LayoutDirection.Ltr) {
                 BoxWithConstraints(
-                    Modifier.fillMaxSize().nestedScroll(edge).onGloballyPositioned { frame = local(it); screen = it.findRootCoordinates().size }
+                    Modifier.fillMaxSize()
+                        // Watches the finger's own sideways travel (taking nothing) for the edge swipe, see edge.
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                edge.net = 0f
+                                do {
+                                    val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                    e.changes.firstOrNull { it.id == down.id }?.let { edge.moved(it.position.x - down.position.x) }
+                                } while (e.changes.any { it.pressed })
+                            }
+                        }
+                        .nestedScroll(edge).onGloballyPositioned { frame = local(it); screen = it.findRootCoordinates().size }
                         .graphicsLayer { val z = zoomAt(); scaleX = z; scaleY = z; translationY = shiftY * zoomT.value; transformOrigin = TransformOrigin(.5f, 0f) }
                         .onGloballyPositioned { pageRect = local(it) },
                 ) {
