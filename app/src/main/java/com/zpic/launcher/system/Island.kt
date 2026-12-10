@@ -837,7 +837,9 @@ private fun IslandUi(host: IslandHost) {
             target.takeIf { form != Form.Gone }, watch = form == Form.Card || form == Form.Wide,
         )
     }
-    val ground = androidx.compose.animation.animateColorAsState(if (form == Form.Card) look.card else look.pill, tween(280), label = "ground")
+    // Closing, it turns back to the pill's colour quickly: a light card fading to the dark pill over the whole close
+    // looked washed-out grey halfway (seen frame by frame).
+    val ground = androidx.compose.animation.animateColorAsState(if (form == Form.Card) look.card else look.pill, if (form == Form.Card) tween(280) else tween(120), label = "ground")
     // News arriving lights the island's rim for a moment, in its colour.
     val glow = remember { Animatable(0f) }
     val glowColor = when (alert) { is IslandAlert.Charging -> Color(0xFF7BE08A); is IslandAlert.LowBattery -> Color(0xFFFF6B6B); else -> look.pillInk.accent }
