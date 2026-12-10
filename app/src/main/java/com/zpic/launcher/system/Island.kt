@@ -332,7 +332,10 @@ class IslandHost(private val service: AccessibilityService) {
         val v = view ?: return; val p = params ?: return
         val w = draw?.let { (it.right + 4f).roundToInt().coerceIn(1, frame.value.screenW.coerceAtLeast(1)) } ?: 1
         val h = draw?.let { (it.bottom + 4f).roundToInt().coerceAtLeast(1) } ?: 1
-        if (p.width != w || p.height != h) { p.width = w; p.height = h; runCatching { wm.updateViewLayout(v, p) } }
+        if (p.width != w || p.height != h) {
+            if (w > p.width || h > p.height) grownAt = SystemClock.uptimeMillis()
+            p.width = w; p.height = h; runCatching { wm.updateViewLayout(v, p) }
+        }
         val t = pad ?: return; val tp = padParams ?: return
         val x: Int; val y: Int; val tw: Int; val th: Int
         if (touch == null) { x = -10; y = -10; tw = 1; th = 1 }
@@ -344,8 +347,12 @@ class IslandHost(private val service: AccessibilityService) {
         runCatching { wm.updateViewLayout(t, tp) }
     }
 
-    /** Whether the drawing window already reaches [box], so the island can grow into it on this frame. */
-    internal fun covers(box: IslandGeometry.Box): Boolean = params?.let { it.width >= box.right.roundToInt() && it.height >= box.bottom.roundToInt() } ?: false
+    /**
+     * When the drawing window was last made bigger. The window manager applies a new size a frame or two later, so an
+     * island about to grow into it waits that long, or its edge would be cut off for a frame.
+     */
+    internal var grownAt = 0L
+        private set
 
     private fun readFrame() {
         val metrics = service.resources.displayMetrics
@@ -789,14 +796,17 @@ private fun IslandUi(host: IslandHost) {
     val a = remember { Animatable(0f) }
     var from by remember { mutableStateOf(dot) }
     var settled by remember { mutableStateOf(true) }
+    /** Where the last animation was going: settled means settled there, not at a target that has just changed. */
+    var goal by remember { mutableStateOf(dot) }
     LaunchedEffect(target, corner, form) {
         // Back from nothing, it always grows out of the camera, wherever it was when it went.
         if (form != Form.Gone && a.value < .02f) { l.snapTo(dot.left); t.snapTo(dot.top); r.snapTo(dot.right); b.snapTo(dot.bottom); c.snapTo(dot.height / 2f) }
         from = IslandGeometry.Box(l.value, t.value, r.value, b.value)
-        // The drawing window grows first and the island after it, a frame or two later, so it's never cut off.
-        val wait = !host.covers(from.union(target))
+        goal = target
         settled = false
-        if (wait) repeat(3) { androidx.compose.runtime.withFrameNanos { } }
+        // The drawing window grows first and the island after it, a frame or two later, so it's never cut off. Closing,
+        // the window stays as it is until the island has drawn in, so it starts at once.
+        if (SystemClock.uptimeMillis() - host.grownAt < 120) repeat(2) { androidx.compose.runtime.withFrameNanos { } }
         val growing = target.width * target.height >= from.width * from.height
         val across = if (growing) spread<Float>() else close()
         val down = if (growing) drop<Float>() else close()
@@ -811,8 +821,15 @@ private fun IslandUi(host: IslandHost) {
         delay(400)
         settled = true
     }
-    // The drawing window reaches as far as the island goes; touches only where it rests.
-    val reach = if (form == Form.Gone && settled) null else if (settled) target else from.union(target)
+    // The drawing window reaches as far as the island goes; touches only where it rests. As the target changes it still
+    // covers where the island is now: trimmed straight to a smaller target, it cut the open card down to the pill for a
+    // frame as it began to close, the stutter seen on closing.
+    val still = settled && goal == target
+    val reach = when {
+        still -> if (form == Form.Gone) null else target
+        settled -> goal.union(target)
+        else -> from.union(target)
+    }
     val glowPad = 3f * d
     SideEffect {
         host.place(
