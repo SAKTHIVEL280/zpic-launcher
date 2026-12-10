@@ -137,6 +137,9 @@ class MotionWallpaper : WallpaperService() {
             this.visible = visible
             if (!visible) {
                 handler.removeCallbacksAndMessages(null)
+                // Hidden mid-unlock (straight into an app), it stops drawing at once and rests at home's moment: it went
+                // on rendering the rest of the unlock onto a surface no one could see.
+                if (playing) { playing = false; Choreographer.getInstance().removeFrameCallback(frame); progress = 1f }
                 return
             }
             if (isPreview) { handler.removeCallbacksAndMessages(null); previewAgain.run(); return }

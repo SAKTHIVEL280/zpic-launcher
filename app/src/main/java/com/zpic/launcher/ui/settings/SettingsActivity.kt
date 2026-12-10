@@ -1571,13 +1571,19 @@ private fun IconsPage(s: Settings, up: Up) {
 /** A scene at one moment, drawn off the main thread. */
 @Composable
 private fun SceneImage(scene: Scene, tones: Tones, p: Float, w: Int, h: Int, modifier: Modifier) {
+    // Two at a time, and a phone short of memory shows the card's colour rather than crashing settings: opening the
+    // stills started all sixty renders at once.
     val bitmap by produceState<Bitmap?>(null, scene, tones, p) {
-        value = withContext(Dispatchers.Default) { Scenes.picture(scene, tones, p, w, h) }
+        value = withContext(scenePainting) { runCatching { Scenes.picture(scene, tones, p, w, h) }.getOrNull() }
     }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
         bitmap?.let { Image(it.asImageBitmap(), "${scene.name}, ${tones.name}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
     }
 }
+
+/** Where scene thumbnails are painted: two at a time, so a page of them doesn't take every core and all the memory. */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+private val scenePainting = Dispatchers.Default.limitedParallelism(2)
 
 /**
  * A scene playing its unlock as the phone will: the lock screen's moment, the change, then home's, over again. A
@@ -2012,6 +2018,10 @@ private fun FocusPage(s: Settings, up: Up) {
                         v -> it.copy(manualMode = m.id, modeOff = null)
                         // Its schedule has it on: off until the schedule would end it, then the schedule carries on as usual.
                         byClock -> it.copy(manualMode = null, modeOff = m.id, modeOffUntil = com.zpic.launcher.data.nextHour(m.endHour))
+                        // Switched on by hand inside its own schedule: off means off too, until the schedule would end it.
+                        // Clearing only the hand switch let the schedule turn it straight back on.
+                        scheduled && com.zpic.launcher.data.activeMode(it.copy(manualMode = null, modeOff = null), java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))?.id == m.id ->
+                            it.copy(manualMode = null, modeOff = m.id, modeOffUntil = com.zpic.launcher.data.nextHour(m.endHour))
                         else -> it.copy(manualMode = null)
                     }
                 }
@@ -2215,7 +2225,7 @@ private fun UpdatesPage(s: Settings, up: Up) {
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
-            val ok = runCatching { context.contentResolver.openOutputStream(uri)!!.use { it.write(app.settings.export().toByteArray()) } }.isSuccess
+            val ok = runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(app.settings.export().toByteArray()) } }.isSuccess
             SystemActions.toast(context, if (ok) "Setup saved" else "Couldn't save")
         }
     }
@@ -2392,7 +2402,7 @@ private fun BackupPage() {
     val app = context.applicationContext as ZpicApp
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
-            val ok = runCatching { context.contentResolver.openOutputStream(uri)!!.use { it.write(app.settings.export().toByteArray()) } }.isSuccess
+            val ok = runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(app.settings.export().toByteArray()) } }.isSuccess
             SystemActions.toast(context, if (ok) "Setup saved" else "Couldn't save")
         }
     }

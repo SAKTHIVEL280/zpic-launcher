@@ -70,6 +70,8 @@ class Updater(
     /** Looks for a newer version now. A [manual] check reports a failure; an automatic one stays quiet about it. */
     fun check(manual: Boolean = true) {
         if (job?.isActive == true) return
+        // Mid-install (waiting for "allow installs" or Android's confirm screen) a check would orphan the downloaded file.
+        if (_state.value is UpdateState.NeedsPermission || _state.value is UpdateState.Installing) return
         val before = _state.value
         if (manual) _state.value = UpdateState.Checking
         job = scope.launch {

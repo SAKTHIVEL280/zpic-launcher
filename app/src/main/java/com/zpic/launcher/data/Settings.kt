@@ -184,7 +184,8 @@ data class Settings(
     /** The dock's background colour; null uses the theme's. */
     val dockColor: Int? = null,
     val homeLabels: Boolean = true,
-    val lockLayout: Boolean = false,
+    /** Phone-bound: a shared layout mustn't lock someone else's home. */
+    @Personal val lockLayout: Boolean = false,
     val hideStatusBar: Boolean = false,
     val homePages: Int = 1,
     val homeMain: Int = 0,
@@ -247,12 +248,13 @@ data class Settings(
     /** The scene Zpic's moving wallpaper plays (`Scenes`), and which of its colour sets. */
     val wallScene: String? = null,
     val wallTones: Int = 0,
-    val lockFollowsHome: Boolean = false,
+    /** Personal: a shared layout carrying it replaced the importer's own lock-screen photo. */
+    @Personal val lockFollowsHome: Boolean = false,
     /** How long the moving wallpaper takes to turn from the lock screen's moment into home's as the phone unlocks, ms. */
     val wallUnlockMs: Int = 1500,
 
     /** The dynamic island around the camera, drawn over every app by Zpic's accessibility service. Off until chosen. */
-    val island: Boolean = false,
+    @Personal val island: Boolean = false,
     val islandMusic: Boolean = true,
     val islandAlerts: Boolean = true,
     val islandCharging: Boolean = true,
@@ -268,8 +270,9 @@ data class Settings(
     /** How big the island is, times its natural size around the camera. */
     val islandSize: Float = 1f,
     /** Moves the island from where the camera is reported to be, dp, so it can sit exactly round the lens. */
-    val islandNudgeX: Int = 0,
-    val islandNudgeY: Int = 0,
+    /** Lined up with this phone's camera, so personal. */
+    @Personal val islandNudgeX: Int = 0,
+    @Personal val islandNudgeY: Int = 0,
     /** How wide the open card is, dp (never wider than the screen allows). */
     val islandCardWidth: Int = 360,
     /** The island takes Zpic's theme (its colours, light or dark) rather than plain black. */
@@ -401,6 +404,10 @@ fun restored(mine: Settings, saved: Settings): Settings {
     val held = gridOf(mine).filter { it.kind == HomeKind.Widget }.flatMap { it.stack + it.widgetId }.filter { it != -1 }.toSet() +
         listOf(mine.widgetId).filter { it != -1 }
     return saved.copy(
+        // What was measured on this phone stays this phone's: another phone's wallpaper id could match this one's.
+        wallLuma = mine.wallLuma, wallpaperSeed = mine.wallpaperSeed,
+        // A stable install restoring a beta tester's file shouldn't start being offered betas.
+        betaUpdates = mine.betaUpdates,
         widgetId = saved.widgetId.takeIf { it in held } ?: -1,
         grid = saved.grid?.mapNotNull { c ->
             if (c.kind != HomeKind.Widget) c
