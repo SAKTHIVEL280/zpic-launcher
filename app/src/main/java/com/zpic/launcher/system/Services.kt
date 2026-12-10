@@ -72,10 +72,11 @@ data class WaitingApp(val packageName: String, val count: Int, val latest: Long,
 }
 
 class DotsService : NotificationListenerService() {
-    override fun onListenerConnected() { instance = this; publish() }
+    override fun onListenerConnected() { instance = this; publish(); linked.value = true }
     override fun onNotificationPosted(sbn: StatusBarNotification?) = publish()
     override fun onNotificationRemoved(sbn: StatusBarNotification?) = publish()
-    override fun onListenerDisconnected() { instance = null; state.value = emptyList() }
+    // Live activities go too: a call or timer left on the island after notification access was taken away kept showing.
+    override fun onListenerDisconnected() { linked.value = false; instance = null; state.value = emptyList(); live.value = emptyList() }
 
     private fun publish() {
         val all = runCatching { activeNotifications.orEmpty() }.getOrDefault(emptyArray())
@@ -153,6 +154,12 @@ class DotsService : NotificationListenerService() {
 
         private val state = MutableStateFlow<List<WaitingApp>>(emptyList())
         val waiting: StateFlow<List<WaitingApp>> = state
+        private val linked = MutableStateFlow(false)
+        /**
+         * Connected to the system's notifications, with [waiting] holding everything already there. Turns true only after
+         * that first full list, so a reconnect's list isn't mistaken for a pile of new notifications.
+         */
+        val connected: StateFlow<Boolean> = linked
         private val live = MutableStateFlow<List<LiveNote>>(emptyList())
         /** What's going on live, most pressing first: calls, then clocks, directions, progress. */
         val ongoing: StateFlow<List<LiveNote>> = live

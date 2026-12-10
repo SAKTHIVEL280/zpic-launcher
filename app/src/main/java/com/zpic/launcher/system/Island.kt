@@ -321,6 +321,8 @@ class IslandHost(private val service: AccessibilityService) {
         owner?.stop()
         view = null; owner = null; params = null; pad = null; padParams = null
         music.value = null; alert.value = null
+        // A sample opened once from settings mustn't open the card by itself when the island is next switched on.
+        opener.value = 0L
     }
 
     /**
@@ -378,13 +380,21 @@ class IslandHost(private val service: AccessibilityService) {
     private var torchCb: CameraManager.TorchCallback? = null
     private var audioCb: android.media.AudioDeviceCallback? = null
     private var hideAlert: Runnable? = null
+    /** Whether the torch is on, whatever the settings say; shown only while Sound, devices and torch is on. */
+    private var torchOn = false
+    /** Ticks to make the live activity be looked at again (Zpic's timer ending). */
+    private val liveTick = MutableStateFlow(0L)
+    private val timerEnd = Runnable { liveTick.value = SystemClock.uptimeMillis() }
 
     private suspend fun watch() {
         startMusic()
         startSignals()
+        // Switching music or the torch off (or on) in settings shows at once, not at the player's or torch's next change.
+        scope.launch { app.settings.settings.map { it.islandMusic }.distinctUntilChanged().collect { refreshMusic() } }
+        scope.launch { app.settings.settings.map { it.islandSound }.distinctUntilChanged().collect { on -> torch.value = torchOn && on } }
         // Live: the phone's own ongoing calls, clocks, directions and downloads, and Zpic's own running timer or stopwatch.
         scope.launch {
-            kotlinx.coroutines.flow.combine(DotsService.ongoing, app.settings.settings) { notes, s -> notes to s }.collect { (notes, s) ->
+            kotlinx.coroutines.flow.combine(DotsService.ongoing, app.settings.settings, liveTick) { notes, s, _ -> notes to s }.collect { (notes, s) ->
                 if (!s.islandLive) { realLive = null; if (demoLive == null) live.value = null; return@collect }
                 val now = System.currentTimeMillis()
                 val zpic = com.zpic.launcher.data.gridOf(s).firstNotNullOfOrNull { c ->
@@ -401,22 +411,29 @@ class IslandHost(private val service: AccessibilityService) {
                     LiveNote.Kind.Call -> s.islandCalls; LiveNote.Kind.Timer -> s.islandTimers
                     LiveNote.Kind.Navigation -> s.islandDirections; LiveNote.Kind.Progress -> s.islandDownloads
                 }
+                // Zpic's own timer ending is looked at again the moment it ends, so it doesn't sit there reading 0:00.
+                handler.removeCallbacks(timerEnd)
+                zpic?.takeIf { it.countDown }?.clock?.let { end -> handler.postDelayed(timerEnd, (end - now).coerceAtLeast(0L) + 300L) }
                 val shown = notes.filter { wanted(it.kind) }
                 realLive = shown.firstOrNull { it.kind == LiveNote.Kind.Call } ?: shown.firstOrNull { it.kind == LiveNote.Kind.Timer } ?: zpic?.takeIf { s.islandTimers } ?: shown.firstOrNull()
                 if (demoLive == null) live.value = realLive
             }
         }
-        // New notifications: compared with what was already there, so opening the island doesn't replay old ones.
+        // New notifications: compared with what was already there, so opening the island doesn't replay old ones. Each is
+        // known by its key and when it was posted, so a chat's next message (the same notification, posted again) is news.
+        // While notification access is reconnecting nothing counts: its first full list is what was already there.
         var known: Set<String>? = null
-        DotsService.waiting.collect { list ->
+        kotlinx.coroutines.flow.combine(DotsService.waiting, DotsService.connected) { l, c -> l to c }.collect { (list, connected) ->
             if (!mediaOn) startMusic()
+            if (!connected) { known = null; return@collect }
             val notes = list.flatMap { w -> w.notes.map { w.packageName to it } }
-            val keys = notes.map { it.second.key }.toSet()
+            fun id(n: ShelfNote) = n.key + "@" + n.time
+            val keys = notes.map { id(it.second) }.toSet()
             val before = known
             known = keys
             if (before == null || !app.settings.settings.value.islandAlerts) return@collect
             // Only notifications made to be heard: a silent or minimised one stays in the panel and the shelf.
-            val fresh = notes.filter { it.second.key !in before && it.second.loud }.maxByOrNull { it.second.time } ?: return@collect
+            val fresh = notes.filter { id(it.second) !in before && it.second.loud }.maxByOrNull { it.second.time } ?: return@collect
             val (pkg, n) = fresh
             val pm = service.packageManager
             val label = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
@@ -509,10 +526,13 @@ class IslandHost(private val service: AccessibilityService) {
         val md = c.metadata
         val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
         val artist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: ""
-        val key = c.packageName + title + artist
+        // The cover is looked at again whenever the app gives a new one: many apps send the title first and the picture a
+        // moment later, and two tracks can share a title and artist.
+        val raw = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        val key = c.packageName + title + artist + "#" + (raw?.let { System.identityHashCode(it).toString() + ":" + it.generationId } ?: "none")
         if (key != lastArtKey) {
             lastArtKey = key
-            lastArt = (md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART))?.let { b ->
+            lastArt = raw?.let { b ->
                 val side = maxOf(b.width, b.height).coerceAtLeast(1); val f = 192f / side
                 runCatching { Bitmap.createScaledBitmap(b, (b.width * f).toInt().coerceAtLeast(1), (b.height * f).toInt().coerceAtLeast(1), true) }.getOrNull()
             }
@@ -600,6 +620,7 @@ class IslandHost(private val service: AccessibilityService) {
         val cm = service.getSystemService(CameraManager::class.java)
         val cb = object : CameraManager.TorchCallback() {
             override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                torchOn = enabled
                 torch.value = enabled && app.settings.settings.value.islandSound
             }
         }
@@ -758,8 +779,11 @@ private fun IslandUi(host: IslandHost) {
     }.coerceAtLeast(h)
     // Never wider than there's room for; the word then ends in an ellipsis.
     val wideTrail = (wordW + h * .75f).coerceIn(h * 1.2f, f.screenW * .62f).coerceAtMost(room(h * 1.15f))
-    // A running clock gets room for its longest reading, so its digits never run past the island's end.
-    val long = (live?.reading()?.length ?: 0) > 5
+    // A running clock gets room for its longest reading, so its digits never run past the island's end. Looked at every
+    // second (the reading itself ticks further down, where this didn't see it pass an hour); it changes only on the hour.
+    val long by produceState((live?.reading()?.length ?: 0) > 5, live) {
+        while (true) { value = (live?.reading()?.length ?: 0) > 5; if (live?.clock == null) break; delay(1000) }
+    }
     val clockW = remember(live?.clock != null, long, rowStyle, h, half) { (if (live?.clock != null) measure(if (long) "8:88:88" else "88:88") + h * .55f else h * .95f).coerceAtMost(room(h * .95f)) }
     val visible = f.portrait && (f.statusShown || s.islandFullScreen) && f.screenW > 0
     val form = when {
@@ -773,7 +797,7 @@ private fun IslandUi(host: IslandHost) {
     // The open card is as tall as what's in it, measured; until it has been, about that tall.
     val heights = remember { androidx.compose.runtime.mutableStateMapOf<String, Float>() }
     val cardKind = when { alert is IslandAlert.Note -> "note"; live != null -> "live"; else -> "music" }
-    val guess = when (cardKind) { "note" -> 92f; "live" -> 124f; else -> 190f } * d
+    val guess = when (cardKind) { "note" -> 92f; "live" -> if (music != null) 300f else 124f; else -> 190f } * d
     val cardBox = IslandGeometry.card(f.hole, f.screenW, d, ((heights[cardKind] ?: guess) - h).coerceAtLeast(36f * d), s.islandCardWidth.coerceIn(240, 480) * d, scale)
     // Gone, it has shrunk into the camera itself.
     val dot = IslandGeometry.compact(f.hole, f.screenW, d, 0f, 0f, scale).let { b ->
@@ -937,7 +961,14 @@ private fun IslandUi(host: IslandHost) {
                         ) {
                             when (val al = alert) {
                                 is IslandAlert.Note -> NoteCard(al, rowH)
-                                else -> live?.takeIf { kind == "live" }?.let { LiveCard(it, rowH) } ?: music?.let { MusicCard(it, host, rowH) { touchedAt = SystemClock.uptimeMillis() } }
+                                // With something live and music both going, the live card and the player under it: music's
+                                // controls were out of reach for as long as a call, directions or a timer lasted.
+                                else -> live?.takeIf { kind == "live" }?.let { l ->
+                                    Column {
+                                        LiveCard(l, rowH)
+                                        music?.let { MusicCard(it, host, 0.dp) { touchedAt = SystemClock.uptimeMillis() } }
+                                    }
+                                } ?: music?.let { MusicCard(it, host, rowH) { touchedAt = SystemClock.uptimeMillis() } }
                             }
                         }
                     }
