@@ -641,12 +641,12 @@ private enum class Form { Gone, Compact, Wide, Card }
 
 /*
  * Springs that move and stop, with at most one small overshoot. Opening, the island spreads sideways a touch ahead of
- * dropping down; closing, it lifts first and then draws in, so it reads as one shape growing out of the camera and back.
+ * dropping down. Closing, every edge draws in on one even spring with no overshoot: lifting first and drawing in after,
+ * on two springs, read as a stutter halfway.
  */
 private fun <T> spread() = spring<T>(dampingRatio = .82f, stiffness = 420f)
 private fun <T> drop() = spring<T>(dampingRatio = .88f, stiffness = 300f)
-private fun <T> lift() = spring<T>(dampingRatio = 1f, stiffness = 560f)
-private fun <T> drawIn() = spring<T>(dampingRatio = 1f, stiffness = 380f)
+private fun <T> close() = spring<T>(dampingRatio = 1f, stiffness = 460f)
 
 /** What the island's content is drawn in on what's behind it: text, accent, what reads on the accent, a faint well. */
 @androidx.compose.runtime.Immutable
@@ -798,14 +798,17 @@ private fun IslandUi(host: IslandHost) {
         settled = false
         if (wait) repeat(3) { androidx.compose.runtime.withFrameNanos { } }
         val growing = target.width * target.height >= from.width * from.height
-        val across = if (growing) spread<Float>() else drawIn()
-        val down = if (growing) drop<Float>() else lift()
+        val across = if (growing) spread<Float>() else close()
+        val down = if (growing) drop<Float>() else close()
         kotlinx.coroutines.coroutineScope {
             launch { l.animateTo(target.left, across) }; launch { r.animateTo(target.right, across) }
             launch { t.animateTo(target.top, down) }; launch { b.animateTo(target.bottom, down) }
             launch { c.animateTo(corner, down) }
             if (form == Form.Gone) launch { delay(120); a.animateTo(0f, tween(180)) } else launch { a.animateTo(1f, tween(120)) }
         }
+        // The drawing window is trimmed to the island only once it has been still a moment: resizing a window as the
+        // last frames of a close are drawn could show as a hitch at the very end.
+        delay(400)
         settled = true
     }
     // The drawing window reaches as far as the island goes; touches only where it rests.
@@ -927,8 +930,8 @@ private fun IslandUi(host: IslandHost) {
 }
 
 /**
- * Content arriving on the island: it comes into focus, from a soft blur and a little smaller to sharp and full size,
- * [order] steps after the island starts to grow, so a card's parts arrive one after another.
+ * Content arriving on the island: a card's parts come into focus, from a soft blur and a little smaller to sharp and full
+ * size, [order] steps after the island starts to grow, one after another; what sits on the pill fades and settles in.
  */
 @Composable
 private fun Reveal(order: Int = 0, modifier: Modifier = Modifier, rise: Boolean = true, content: @Composable () -> Unit) {
@@ -941,7 +944,9 @@ private fun Reveal(order: Int = 0, modifier: Modifier = Modifier, rise: Boolean 
             if (rise) translationY = (1f - v) * 8.dp.toPx()
             val k = .92f + .08f * v
             scaleX = k; scaleY = k
-            if (Build.VERSION.SDK_INT >= 31 && v < .98f) {
+            // The blur only for a card's parts: a pill's few dots arrive as the island is still closing round them, and a
+            // blur pass then is costly on some phones.
+            if (rise && Build.VERSION.SDK_INT >= 31 && v < .98f) {
                 val blur = (1f - v) * 10.dp.toPx()
                 renderEffect = androidx.compose.ui.graphics.BlurEffect(blur, blur, androidx.compose.ui.graphics.TileMode.Decal)
             }
