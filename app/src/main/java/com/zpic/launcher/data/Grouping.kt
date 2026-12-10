@@ -50,9 +50,17 @@ private fun matches(words: List<String>, keyword: String): Boolean {
         val phrase = keyword.split(' ')
         return words.windowed(phrase.size).any { w -> w.zip(phrase).all { (a, b) -> if (b == phrase.last()) a.startsWith(b) else a == b } }
     }
-    // Long keywords also count inside a single run-together word ("youtubemusic"), short ones only at its start.
-    return words.any { it.startsWith(keyword) || (keyword.length >= 6 && keyword in it) }
+    // Long keywords also count inside a single run-together word ("youtubemusic"), others only at its start, and a short
+    // one (four letters or fewer) only as the whole word or with a plain ending ("shop" in "Shopping"): "word" took
+    // "Wordle" to Work, "tax" a taxi app and "cred" Credential Manager to Finance.
+    return words.any { w ->
+        (keyword.length >= 6 && keyword in w) ||
+            w.startsWith(keyword) && (keyword.length > 4 || w.length == keyword.length || w.substring(keyword.length) in plainEndings)
+    }
 }
+
+/** Endings a short keyword may carry and still be the same word. */
+private val plainEndings = setOf("s", "es", "ing", "ping", "er", "ers", "ed")
 
 private fun byWords(words: List<String>): AppGroup? = keywords.firstOrNull { (_, list) -> list.any { matches(words, it) } }?.first
 

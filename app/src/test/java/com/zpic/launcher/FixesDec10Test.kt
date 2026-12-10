@@ -111,3 +111,15 @@ class TwoFingerPathTest {
         assertEquals(GestureKind.TwoDown, p.result(0f, -40f, 200f))
     }
 }
+
+/** Short group keywords match whole words, not the start of any word (2026-12-10). */
+class GroupWordsTest {
+    @Test fun shortKeywordsDontCatchLongerWords() {
+        val none = -1
+        assertTrue(com.zpic.launcher.data.classify("com.x.wordle", "Wordle", none) != com.zpic.launcher.data.AppGroup.Work)
+        assertTrue(com.zpic.launcher.data.classify("com.x.cab", "Taxi Go", none) != com.zpic.launcher.data.AppGroup.Finance)
+        assertTrue(com.zpic.launcher.data.classify("com.x.cm", "Credential Manager", none) != com.zpic.launcher.data.AppGroup.Finance)
+        // Still found with a plain ending.
+        assertEquals(com.zpic.launcher.data.AppGroup.Shopping, com.zpic.launcher.data.classify("com.x.y", "Shopping List", none))
+    }
+}

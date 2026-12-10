@@ -336,7 +336,10 @@ fun removePage(items: List<HomeCell>, page: Int, cols: Int, rows: Int): List<Hom
  * or its profile deleted), and leave the rest alone, like an app in a paused work profile, which comes back. A key maps
  * to its new key, or to null to drop it; keys left out stay as they are.
  */
-fun appKeyChanges(used: Collection<String>, installed: Collection<String>, gone: (String) -> Boolean): Map<String, String?> {
+fun appKeyChanges(used: Collection<String>, installed: Collection<String>, gone: (String) -> Boolean): Map<String, String?> = appKeyChanges(used, installed, gone, used)
+
+/** As above, with [onHome] the keys home itself shows: only those count as an app already being there under its new key. */
+fun appKeyChanges(used: Collection<String>, installed: Collection<String>, gone: (String) -> Boolean, onHome: Collection<String>): Map<String, String?> {
     fun app(k: String) = k.substringBefore('/') + "#" + k.substringAfterLast('#')
     val have = installed.toHashSet()
     val byApp = installed.groupBy(::app)
@@ -346,7 +349,8 @@ fun appKeyChanges(used: Collection<String>, installed: Collection<String>, gone:
         val same = byApp[app(k)].orEmpty()
         when {
             // Already on home under its new key: the old one is a duplicate now.
-            same.size == 1 -> out[k] = same[0].takeIf { it !in used }
+            // Only what's on home counts as already there: a new key merely remembered elsewhere (a launch count) isn't.
+            same.size == 1 -> out[k] = same[0].takeIf { it !in onHome }
             same.isEmpty() && gone(k) -> out[k] = null
         }
     }

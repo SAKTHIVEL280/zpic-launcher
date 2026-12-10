@@ -69,6 +69,7 @@ import com.zpic.launcher.data.groupId
 import com.zpic.launcher.data.groupTitle
 import com.zpic.launcher.data.GroupApp
 import com.zpic.launcher.data.shownGroup
+import com.zpic.launcher.data.shownOn
 import com.zpic.launcher.data.moveToGroup
 import com.zpic.launcher.data.Settings
 import com.zpic.launcher.data.SettingsRepo
@@ -103,8 +104,10 @@ fun AppMenu(app: AppEntry, settings: Settings, repo: SettingsRepo, onPlace: ((Ap
     val allApps by (context.applicationContext as ZpicApp).apps.apps.collectAsState()
     // A system call per app, so it's read off the main thread and the menu opens at once.
     // The group as the groups page shows it, so a lone app folded into Other is named Other here too.
-    val shownGroupId = remember(allApps, settings.groupOverrides, settings.customGroups, settings.renamed) {
-        shownGroup(allApps.map { GroupApp(it.key, it.label(settings), it.autoGroup) }, settings, app.key) ?: app.groupId(settings)
+    // From the apps the pages show (as the pages count them), so the menu names the group the app is under there.
+    val shownGroupId = remember(allApps, settings.groupOverrides, settings.customGroups, settings.renamed, settings.hidden, settings.modes, settings.manualMode) {
+        val visible = allApps.shownOn(com.zpic.launcher.data.AppVisibility.now(settings), com.zpic.launcher.data.Surface.AppPages) { it.key }
+        shownGroup(visible.map { GroupApp(it.key, it.label(settings), it.autoGroup) }, settings, app.key) ?: app.groupId(settings)
     }
     val shortcutList by produceState(emptyList<ShortcutInfo>(), app) { value = withContext(Dispatchers.IO) { shortcuts(context, app) } }
     val done = onDismiss

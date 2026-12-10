@@ -29,7 +29,7 @@ class ZpicApp : Application() {
             // What the callbacks miss: an app that switched its launcher entry (a new icon, a renamed activity), a deleted
             // work profile, apps removed while Zpic wasn't running. Otherwise each leaves an empty cell nobody can tap.
             repo.onListed = { list ->
-                val changes = com.zpic.launcher.data.appKeyChanges(home.usedAppKeys(), list.map { it.key }, repo::isGone)
+                val changes = com.zpic.launcher.data.appKeyChanges(home.usedAppKeys(), list.map { it.key }, repo::isGone, home.homeAppKeys())
                 if (changes.isNotEmpty()) android.os.Handler(android.os.Looper.getMainLooper()).post { home.rekeyApps(changes) }
             }
         }

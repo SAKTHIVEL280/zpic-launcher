@@ -52,7 +52,6 @@ fun PauseOverlay(label: String, seconds: Int, opensToday: Int, onOpen: () -> Uni
     val appear = remember { Animatable(0f) }
     val motion = LocalMotion.current
     LaunchedEffect(Unit) { appear.animateTo(1f, motion.spatial()) }
-    val morph = remember { Morph(MaterialShapes.Circle.normalized(), MaterialShapes.Cookie7Sided.normalized()) }
     val breath by rememberInfiniteTransition(label = "breath").animateFloat(
         0f, 1f, infiniteRepeatable(tween(2600), RepeatMode.Reverse), label = "b",
     )
@@ -72,11 +71,12 @@ fun PauseOverlay(label: String, seconds: Int, opensToday: Int, onOpen: () -> Uni
         Box(Modifier.size(180.dp), Alignment.Center) {
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
+                    // A circle that breathes in and out, nothing more: it used to turn into a spinning cookie, a shape
+                    // morph of the kind Zpic doesn't do.
                     val s = .75f + breath * .25f
                     scaleX = s; scaleY = s
-                    rotationZ = breath * 40f
                     clip = true
-                    shape = MorphShape(morph, breath)
+                    shape = androidx.compose.foundation.shape.CircleShape
                 }.background(colors.primaryContainer)
             )
             Text(if (left > 0) left.toString() else "", style = MaterialTheme.typography.displayMedium, color = colors.onPrimaryContainer)

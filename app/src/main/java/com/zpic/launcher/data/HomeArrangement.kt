@@ -102,8 +102,16 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
 
     /** Takes apps that are gone for good off home, out of folders, the dock and the pinned list. */
     /** Every app key home refers to: its apps, the apps in its folders, the dock and the pinned list. */
+    /** App keys home itself shows: its cells, the dock, the pinned list. */
+    fun homeAppKeys(): Set<String> = now.let { s -> gridOf(s).flatMap { c -> listOfNotNull(c.app) + c.apps }.toSet() + s.dock + s.favorites }
+
     fun usedAppKeys(): Set<String> = now.let { s ->
-        gridOf(s).flatMap { c -> listOfNotNull(c.app) + c.apps }.toSet() + s.dock + s.favorites
+        gridOf(s).flatMap { c -> listOfNotNull(c.app) + c.apps }.toSet() + s.dock + s.favorites +
+            // Everything else that remembers an app by its key: an app whose launcher entry changed (an update renaming
+            // it) used to come out of hiding, lose its pause, its group, folder and slot.
+            s.hidden + s.distracting + s.modes.flatMap { it.hidden } + s.drawerFolders.flatMap { it.apps } +
+            s.groupOverrides.keys + s.groupAppOrder.values.flatten() + s.customSlots.keys + s.appDouble.keys + s.appDouble.values +
+            s.iconOverrides.keys + s.launchCounts.keys + s.openCounts.keys + s.recents.map { it.key }
     }
 
     /** Applies [appKeyChanges]: each key to its new one, or removed where it maps to null. */
@@ -120,6 +128,17 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
                 grid = if (s.grid == null) null else g,
                 dock = s.dock.map { moved[it] ?: it }, favorites = s.favorites.map { moved[it] ?: it },
                 renamed = s.renamed.mapKeys { (k, _) -> moved[k] ?: k },
+                hidden = s.hidden.map { moved[it] ?: it }.toSet(), distracting = s.distracting.map { moved[it] ?: it }.toSet(),
+                modes = s.modes.map { m -> m.copy(hidden = m.hidden.map { moved[it] ?: it }.toSet()) },
+                drawerFolders = s.drawerFolders.map { f -> f.copy(apps = f.apps.map { moved[it] ?: it }) },
+                groupOverrides = s.groupOverrides.mapKeys { (k, _) -> moved[k] ?: k },
+                groupAppOrder = s.groupAppOrder.mapValues { (_, v) -> v.map { moved[it] ?: it } },
+                customSlots = s.customSlots.mapKeys { (k, _) -> moved[k] ?: k },
+                appDouble = s.appDouble.entries.associate { (k, v) -> (moved[k] ?: k) to (moved[v] ?: v) },
+                iconOverrides = s.iconOverrides.mapKeys { (k, _) -> moved[k] ?: k },
+                launchCounts = s.launchCounts.mapKeys { (k, _) -> moved[k] ?: k },
+                openCounts = s.openCounts.mapKeys { (k, _) -> moved[k] ?: k },
+                recents = s.recents.map { r -> r.copy(key = moved[r.key] ?: r.key) },
             )
         }
     }

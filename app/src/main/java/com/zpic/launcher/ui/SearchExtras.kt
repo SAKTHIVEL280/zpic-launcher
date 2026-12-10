@@ -105,8 +105,9 @@ fun SearchExtras(query: String, s: Settings) {
         value = if (s.searchShortcuts) withContext(Dispatchers.IO) { allShortcuts(context) } else emptyList()
     }
     val people by produceState(emptyList<Contact>(), query, s.searchContacts) {
-        value = emptyList()
-        if (s.searchContacts && query.length >= 2) { delay(120); value = withContext(Dispatchers.IO) { contacts(context, query) } }
+        // The last results stay while the next are looked up: cleared on every keystroke, the rows blinked and the list jumped.
+        if (!(s.searchContacts && query.length >= 2)) { value = emptyList(); return@produceState }
+        delay(120); value = withContext(Dispatchers.IO) { contacts(context, query) }
     }
     people.forEach { p -> ExtraRow(Icons.Outlined.Person, p.name, "Contact") { SystemActions.start(context, Intent(Intent.ACTION_VIEW, p.uri)) } }
     // A shortcut opens its app straight away, so none for apps that are hidden, in a focus mode that's on, or that

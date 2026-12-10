@@ -198,7 +198,8 @@ private fun RailBubble(visible: Boolean, letter: Char?, index: Int, y: Float?, a
         ) {
             Box(
                 Modifier.fillMaxSize()
-                    .graphicsLayer { rotationZ = spin.value; clip = true; this.shape = shape }
+                    // Still: the scalloped bubble used to spin with each letter.
+                    .graphicsLayer { clip = true; this.shape = shape }
                     .background(colors.primaryContainer)
             )
             AnimatedContent(
