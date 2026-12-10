@@ -1,0 +1,4 @@
+2.0.0 beta 3
+- Dynamic island: no more jumping in from the side. Tap anywhere else to close it, swipe up to put it away, swipe down to open it. Follows your theme (or stays black), opens smoothly with its content coming into focus.
+- Shelf joined to the edge melts back for gestures too, so no gap. Pick its shape, or keep your icon shape.
+- Every gesture shows what it'll do as you make it (pinches in the middle, apps by their icon), each one on or off.
