@@ -1895,11 +1895,14 @@ private fun GesturesPage(s: Settings, up: Up) {
 @Composable
 private fun GestureEachRow(s: Settings, up: Up) {
     val haptics = LocalHaptics.current
+    // Only gestures that do something: one set to Nothing never shows anything to switch off.
     val all = listOf(
-        GestureKind.SwipeDown to "Swipe down", GestureKind.SwipeLeft to "Swipe left", GestureKind.SwipeRight to "Swipe right",
-        GestureKind.PinchIn to "Pinch in", GestureKind.PinchOut to "Pinch out",
-        GestureKind.TwoUp to "Two fingers up", GestureKind.TwoDown to "Two fingers down", GestureKind.TwoLeft to "Two fingers left", GestureKind.TwoRight to "Two fingers right",
-    )
+        Triple(GestureKind.SwipeDown, "Swipe down", s.swipeDown), Triple(GestureKind.SwipeLeft, "Swipe left", s.swipeLeft), Triple(GestureKind.SwipeRight, "Swipe right", s.swipeRight),
+        Triple(GestureKind.PinchIn, "Pinch in", s.pinchIn), Triple(GestureKind.PinchOut, "Pinch out", s.pinchOut),
+        Triple(GestureKind.TwoUp, "Two fingers up", s.twoFingerUp), Triple(GestureKind.TwoDown, "Two fingers down", s.twoFingerDown),
+        Triple(GestureKind.TwoLeft, "Two fingers left", s.twoFingerLeft), Triple(GestureKind.TwoRight, "Two fingers right", s.twoFingerRight),
+    ).filter { it.third.action != Gesture.None }.map { it.first to it.second }
+    if (all.isEmpty()) return
     RowSurface(key = "Animate each gesture") {
         Column {
             TwoLine("Animate each gesture", "Tap one to make it run quietly, with no label and no movement as you make it")
