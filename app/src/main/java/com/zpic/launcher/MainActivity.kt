@@ -1,5 +1,6 @@
 package com.zpic.launcher
 
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.SideEffect
 import com.zpic.launcher.data.forTheme
 import kotlin.math.roundToInt
@@ -95,6 +96,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.math.abs
 
+
+/** Widget bindings no item holds have been given back since this process started (see MainActivity.onCreate). */
+private var widgetsSwept = false
+
 class MainActivity : ComponentActivity() {
     private val app get() = application as ZpicApp
     private val homePresses = MutableStateFlow(0)
@@ -121,6 +126,18 @@ class MainActivity : ComponentActivity() {
     private val closePages = MutableStateFlow(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Once per start, a while after: widget bindings no item holds any more are given back. A widget removed and the
+        // app then killed inside its undo window kept its binding allocated for good, its provider still updating it.
+        if (!widgetsSwept && android.os.Build.VERSION.SDK_INT >= 26) {
+            widgetsSwept = true
+            lifecycleScope.launch {
+                kotlinx.coroutines.delay(15_000)
+                val s = app.settings.settings.value
+                val held = com.zpic.launcher.data.gridOf(s).filter { it.kind == com.zpic.launcher.data.HomeKind.Widget }.flatMap { it.stack + it.widgetId }.toSet() +
+                    s.widgetId + listOfNotNull(pendingWidget?.id) + (app.home.undoable.value?.let { it.stack + it.widgetId } ?: emptyList())
+                runCatching { app.widgetHost.appWidgetIds.filter { it != -1 && it !in held }.forEach { app.widgetHost.deleteAppWidgetId(it) } }
+            }
+        }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),

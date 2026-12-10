@@ -1596,7 +1596,7 @@ private fun ScenePlayer(scene: Scene, tones: Tones, modifier: Modifier) {
         com.zpic.launcher.system.SceneKind.Still -> return BoxWithConstraints(modifier) {
             val wPx = constraints.maxWidth; val hPx = constraints.maxHeight
             val frames by produceState<com.zpic.launcher.system.Frames?>(null, scene, tones, wPx, hPx) {
-                value = withContext(Dispatchers.Default) { Scenes.frames(scene, tones, wPx, hPx) }
+                value = withContext(scenePainting) { runCatching { Scenes.frames(scene, tones, wPx, hPx) }.getOrNull() }
             }
             val f = frames
             if (f == null) SceneImage(scene, tones, 1f, THUMB_W, THUMB_H, Modifier.fillMaxSize())
@@ -1618,7 +1618,7 @@ private fun ScenePlayer(scene: Scene, tones: Tones, modifier: Modifier) {
         // A lit scene's frames are rendered for this size first; its still picture shows meanwhile.
         val wPx = constraints.maxWidth; val hPx = constraints.maxHeight
         val frames by produceState<com.zpic.launcher.system.Frames?>(null, scene, tones, wPx, hPx) {
-            value = if (scene.lit == null && scene.live == null) null else withContext(Dispatchers.Default) { Scenes.frames(scene, tones, wPx, hPx) }
+            value = if (scene.lit == null && scene.live == null) null else withContext(scenePainting) { runCatching { Scenes.frames(scene, tones, wPx, hPx) }.getOrNull() }
         }
         // An animated scene's motion is rendered small for each frame of the unlock, as on the phone.
         val buffer = remember(wPx, hPx) { if (scene.live != null) Scenes.LiveBuffer(wPx.coerceAtLeast(1), hPx.coerceAtLeast(1)) else null }
