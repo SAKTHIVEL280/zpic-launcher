@@ -474,6 +474,8 @@ class MainActivity : ComponentActivity() {
                         if (drawer.isShown || pending != null) return@awaitEachGesture
                         var two = false
                         var tracked = false
+                        // Held once its hint shows: turning the fingers afterwards can't make it another gesture.
+                        val path = com.zpic.launcher.ui.TwoFingerPath(slop) { bindingFor(it) != null }
                         var startDist = 0f; var startX = 0f; var startY = 0f; var lastDist = 0f; var lastX = 0f; var lastY = 0f
                         while (true) {
                             val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
@@ -486,14 +488,16 @@ class MainActivity : ComponentActivity() {
                                 e.changes.forEach { it.consume() }
                                 // As it's made: its hint (in the middle for a pinch, at the far edge for a swipe) and home
                                 // giving with the fingers, read early from a third of the distance that runs it.
-                                val k = com.zpic.launcher.ui.twoFingerKind(lastDist - startDist, lastX - startX, lastY - startY, slop * .3f)
-                                val nb = bindingFor(k)
-                                if (k != null && nb != null && !drawer.isShown && pending == null) {
+                                val now = path.now(lastDist - startDist, lastX - startX, lastY - startY)
+                                val nb = now?.let { bindingFor(it.first) }
+                                if (now != null && nb != null) {
+                                    val (k, along) = now
                                     val (dir, amount) = when (k) {
-                                        com.zpic.launcher.ui.GestureKind.PinchIn -> 3 to startDist - lastDist
-                                        com.zpic.launcher.ui.GestureKind.PinchOut -> 3 to lastDist - startDist
-                                        com.zpic.launcher.ui.GestureKind.TwoLeft, com.zpic.launcher.ui.GestureKind.TwoRight -> (if (lastX > startX) 1 else -1) to lastX - startX
-                                        else -> (if (lastY > startY) 2 else -2) to lastY - startY
+                                        com.zpic.launcher.ui.GestureKind.PinchIn, com.zpic.launcher.ui.GestureKind.PinchOut -> 3 to along
+                                        com.zpic.launcher.ui.GestureKind.TwoLeft -> -1 to -along
+                                        com.zpic.launcher.ui.GestureKind.TwoRight -> 1 to along
+                                        com.zpic.launcher.ui.GestureKind.TwoUp -> -2 to -along
+                                        else -> 2 to along
                                     }
                                     swipe.track(nb, dir, amount, slop, haptics, k, settings.showsGesture(k))
                                     tracked = true
@@ -503,9 +507,9 @@ class MainActivity : ComponentActivity() {
                         }
                         if (tracked) swipe.release(scope, motion)
                         if (two) {
-                            val b = bindingFor(com.zpic.launcher.ui.twoFingerKind(lastDist - startDist, lastX - startX, lastY - startY, slop))
+                            val b = bindingFor(path.result(lastDist - startDist, lastX - startX, lastY - startY))
                             // Home's alone: a pinch over the open app pages or the pause screen is theirs, not home's.
-                            if (b != null && b.action != Gesture.None && !drawer.isShown && pending == null) { haptics.tick(); latestGesture(b) }
+                            if (b != null && !drawer.isShown && pending == null) { haptics.tick(); latestGesture(b) }
                         }
                     }
                 }
@@ -519,6 +523,13 @@ class MainActivity : ComponentActivity() {
                      * drawn downward used to switch to swipe down's gesture halfway.
                      */
                     var locked = 0
+                    /**
+                     * Ruled out once another swipe's hint has started to show, well before the lock: a swipe left whose
+                     * label was already up, bent downward before it locked, still ran swipe down. Up stays possible
+                     * until the lock, for a thumb arc that starts level and bends up into the app pages.
+                     */
+                    var noDown = false
+                    var noSide = false
                     var dx = 0f; var dy = 0f
                     var tracker = VelocityTracker()
                     val fire = 64.dp.toPx() * settings.gestureReach
@@ -529,9 +540,9 @@ class MainActivity : ComponentActivity() {
                         locked == 2 -> settings.swipeDown.takeIf { dy > 0f }
                         locked == 1 -> settings.swipeRight.takeIf { dx > 0f }
                         locked == -1 -> settings.swipeLeft.takeIf { dx < 0f }
-                        vertical == true && dy > 0f && !engaged -> settings.swipeDown
-                        vertical == false && dx > 0f -> settings.swipeRight
-                        vertical == false && dx < 0f -> settings.swipeLeft
+                        vertical == true && dy > 0f && !engaged && !noDown -> settings.swipeDown
+                        vertical == false && dx > 0f && !noSide -> settings.swipeRight
+                        vertical == false && dx < 0f && !noSide -> settings.swipeLeft
                         else -> null
                     }?.takeIf { it.action != Gesture.None }
                     fun follow() {
@@ -543,12 +554,14 @@ class MainActivity : ComponentActivity() {
                         // Half way to firing, where its hint has fully shown: early enough to hold, late enough that a
                         // thumb arc starting nearly level and bending up into a swipe up isn't caught sideways.
                         if (locked == 0 && b != null && abs(amount) >= fire * .5f) locked = dir
+                        // Its hint has started to show: from here it can't turn into the swipe across from it.
+                        if (b != null && abs(amount) >= fire * .15f) { if (dir == 2) noSide = true else noDown = true }
                     }
                     // Home's swipes only for touches that start on home: over the open app pages (or the pause screen)
                     // they took slow, slightly angled scrolls away from the list. The pages handle their own drags.
                     detectDragGesturesUnless(
                         skip = { drawer.isShown || pending != null },
-                        onDragStart = { at -> vertical = null; engaged = false; locked = 0; dx = 0f; dy = 0f; tracker = VelocityTracker(); swipe.start(at) },
+                        onDragStart = { at -> vertical = null; engaged = false; locked = 0; noDown = false; noSide = false; dx = 0f; dy = 0f; tracker = VelocityTracker(); swipe.start(at) },
                         onDragEnd = {
                             swipe.release(scope, motion)
                             val velocity = tracker.calculateVelocity()
@@ -557,9 +570,9 @@ class MainActivity : ComponentActivity() {
                             if (vertical == true && locked == 0 && dy < -fire && velocity.y < 700f) drawer.open()
                             else if (vertical == true && drawer.value > 0f) drawer.settle(-velocity.y)
                             // Not after the sheet has followed the finger: a swipe up that came back down isn't a swipe down.
-                            else if (vertical == true && dy > fire && !engaged) latestGesture(settings.swipeDown)
-                            else if (vertical == false && dx > fire) latestGesture(settings.swipeRight)
-                            else if (vertical == false && dx < -fire) latestGesture(settings.swipeLeft)
+                            else if (vertical == true && dy > fire && !engaged && !noDown) latestGesture(settings.swipeDown)
+                            else if (vertical == false && dx > fire && !noSide) latestGesture(settings.swipeRight)
+                            else if (vertical == false && dx < -fire && !noSide) latestGesture(settings.swipeLeft)
                         },
                         onDragCancel = { swipe.release(scope, motion, fired = false); if (drawer.value > 0f) drawer.settle(0f) },
                         onDrag = { change, delta: Offset ->
