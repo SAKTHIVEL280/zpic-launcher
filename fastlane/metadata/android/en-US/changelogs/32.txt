@@ -1,0 +1,3 @@
+2.0.0 beta 6
+- Dynamic island closes smoothly: no flash or freeze as it starts, and it turns dark right away instead of fading through grey.
+- A gesture can no longer turn into another midway: a two-finger swipe left bent downward stays a swipe left, and a one-finger swipe left can't become swipe down once its label shows.
