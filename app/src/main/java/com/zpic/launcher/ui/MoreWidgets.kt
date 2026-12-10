@@ -285,7 +285,11 @@ internal fun upcomingEvents(context: Context, days: Int, max: Int = 24): List<Ev
         )?.use { c ->
             buildList {
                 while (c.moveToNext() && size < max) {
-                    val e = Event(c.getLong(0), c.getString(1).orEmpty().ifBlank { "Untitled" }, c.getLong(2), c.getLong(3), c.getInt(4) == 1, c.getInt(5))
+                    val allDay = c.getInt(4) == 1
+                    // All-day events come as UTC midnight to UTC midnight: moved to local midnight, or west of UTC one
+                    // showed under the day before and went at evening on its own day.
+                    fun local(t: Long) = if (allDay) t - java.util.TimeZone.getDefault().getOffset(t) else t
+                    val e = Event(c.getLong(0), c.getString(1).orEmpty().ifBlank { "Untitled" }, local(c.getLong(2)), local(c.getLong(3)), allDay, c.getInt(5))
                     // Done already: gone. All-day events are kept for their whole day.
                     if (e.end > now) add(e)
                 }
@@ -441,7 +445,8 @@ fun TimerWidget(cell: HomeCell, ink: Color) {
     val done by remember(end) { derivedStateOf { end != null && end - now.longValue <= 0 } }
     val left = { when { end != null -> end - now.longValue; rem != null -> rem; else -> dur } }
     val shownSecs by remember(end, rem, dur) { derivedStateOf { (left().coerceAtLeast(0) + 999) / 1000 } }
-    LaunchedEffect(done) { if (done) haptics?.confirm() }
+    // Once, as it ends: not again each time home comes back to a timer that finished long ago.
+    LaunchedEffect(done) { if (done && end != null && System.currentTimeMillis() - end < 3_000) haptics?.confirm() }
     fun set(f: (HomeCell) -> HomeCell) = update(cell.id, f)
     val start = {
         val ms = rem?.takeIf { it > 0 } ?: dur
@@ -452,10 +457,15 @@ fun TimerWidget(cell: HomeCell, ink: Color) {
         if (rings) SystemActions.toast(context, "Your Clock app is running it too: pause it there")
         set { it.withOpt("rem", "${(end ?: 0L) - System.currentTimeMillis()}").withOpt("end", null) }
     }
-    val reset = { set { it.withOpt("end", null).withOpt("rem", null) } }
+    val reset = {
+        // Zpic can't stop the Clock app's own timer: say so, or it rang later at the old time.
+        if (rings && end != null && end > System.currentTimeMillis()) SystemActions.toast(context, "Your Clock app is running it too: stop it there")
+        set { it.withOpt("end", null).withOpt("rem", null) }
+    }
     val ringColor by animateColorAsState(if (done) colors.alert else colors.accent, tween(400), label = "done")
     // A finished timer pulses for half a minute to be noticed, then rests red until tapped.
-    val pulse = rememberLoop(1200, running = rememberBriefly(done && rememberOnScreen(), 30_000))
+    // Only in the half minute after it ends: it pulsed for another half minute every time home came back.
+    val pulse = rememberLoop(1200, running = rememberBriefly(done && rememberOnScreen() && end != null && System.currentTimeMillis() - end < 30_000, 30_000))
     WidgetFrame(cell, colors, onClick = { if (done) reset() else if (running) pause() else start() }) { ws ->
         val text = if (done) "Done" else clockText(shownSecs * 1000)
         val ring: @Composable (Modifier) -> Unit = { m ->
@@ -591,7 +601,8 @@ fun NoteWidget(cell: HomeCell, ink: Color) {
                         // Ticks the item off, or back on, right on home.
                         update(cell.id) { c ->
                             val all = c.opts["text"].orEmpty().lines().toMutableList()
-                            val at = all.indexOfFirst { it == l }.takeIf { it >= 0 } ?: return@update c
+                            // This row's own line (the i-th written one): with two the same, the first was always ticked.
+                            val at = all.withIndex().filter { it.value.isNotBlank() }.getOrNull(i)?.index?.takeIf { all[it] == l } ?: return@update c
                             all[at] = if (checked) l.removePrefix(DONE) else DONE + l
                             c.withOpt("text", all.joinToString("\n"))
                         }
@@ -656,7 +667,7 @@ fun WorldClockWidget(cell: HomeCell, ink: Color, s: Settings) {
         val analog = cell.worldStyle() == WorldStyle.Analog
         if (shown.size == 1 || ws.slim && !ws.wide) {
             val z = TimeZone.getTimeZone(shown.first())
-            val f = SimpleDateFormat(if (h24) "HH:mm" else "h:mm", locale).apply { timeZone = z }
+            val f = SimpleDateFormat(if (h24) "HH:mm" else "h:mm a", locale).apply { timeZone = z }
             if (analog && !ws.wide) Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Dial(z, now, colors, Modifier.weight(1f).fillMaxWidth())
                 if (!ws.tiny) Text(cityOf(z.id), color = colors.content, fontSize = ws.text(.09f, 11f, 16f), fontWeight = FontWeight.Medium, maxLines = 1)
@@ -673,7 +684,7 @@ fun WorldClockWidget(cell: HomeCell, ink: Color, s: Settings) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
             shown.forEach { id ->
                 val z = TimeZone.getTimeZone(id)
-                val f = SimpleDateFormat(if (h24) "HH:mm" else "h:mm", locale).apply { timeZone = z }
+                val f = SimpleDateFormat(if (h24) "HH:mm" else "h:mm a", locale).apply { timeZone = z }
                 // The dial tells the time in the analog design, so its row keeps the room for the city's name; the
                 // digital one gives the time the end of the row, sized to the width.
                 Row(verticalAlignment = Alignment.CenterVertically) {

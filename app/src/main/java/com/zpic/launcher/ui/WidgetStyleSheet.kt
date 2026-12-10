@@ -387,7 +387,12 @@ fun ZonePickerSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
 fun NoteEditorSheet(cell: HomeCell, onDismiss: () -> Unit, onSave: (HomeCell) -> Unit) {
     var text by remember { mutableStateOf(cell.opts["text"].orEmpty()) }
     val list = cell.noteStyle() == NoteStyle.Checklist
-    ModalBottomSheet(onDismiss, sheetState = rememberFullSheetState()) {
+    // Swiped away or tapped outside, what was written is kept: it used to be thrown away unless Save was pressed.
+    val keep = {
+        val t = text.trimEnd().ifEmpty { null }
+        if (t != cell.opts["text"]) onSave(cell.withOpt("text", t)) else onDismiss()
+    }
+    ModalBottomSheet(keep, sheetState = rememberFullSheetState()) {
         Column(Modifier.navigationBarsPadding().imePadding().padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Edit, null, tint = MaterialTheme.colorScheme.primary)

@@ -729,7 +729,9 @@ internal fun rememberBattery(): Pair<Int, Boolean> {
             i ?: return
             val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1); val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
             val status = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-            state = (if (level >= 0 && scale > 0) level * 100 / scale else -1) to (status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL)
+            state = (if (level >= 0 && scale > 0) level * 100 / scale else -1) to (status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL ||
+                // Plugged in and held (many phones stop at 80% to spare the battery) counts as charging too.
+                i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0)
         }
         val receiver = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = read(i) }
         read(ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED))

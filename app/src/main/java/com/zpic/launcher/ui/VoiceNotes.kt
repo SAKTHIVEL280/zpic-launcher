@@ -166,14 +166,16 @@ fun VoiceNoteWidget(cell: HomeCell, ink: Color) {
     LaunchedEffect(mine) { while (mine) { elapsed = System.currentTimeMillis() - Voice.started; delay(250) } }
     LaunchedEffect(onScreen) { if (!onScreen) { if (Voice.recording == cell.id) Voice.stop(); Voice.stopPlaying() } }
     DisposableEffect(cell.id) { onDispose { if (Voice.recording == cell.id) Voice.stop() } }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    // Refused for good, the next tap opens Zpic's page in Android's settings where the microphone can be allowed: a toast
+    // alone told the user to allow it but never where.
+    val askMic = rememberPermissionAsk(Manifest.permission.RECORD_AUDIO) { granted ->
         if (granted) Voice.record(context, cell.id) else com.zpic.launcher.system.SystemActions.toast(context, "Zpic needs the microphone to record")
     }
     val toggle = {
         when {
             mine -> Voice.stop()
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED -> { Voice.record(context, cell.id) }
-            else -> ask.launch(Manifest.permission.RECORD_AUDIO)
+            else -> askMic()
         }
         Unit
     }

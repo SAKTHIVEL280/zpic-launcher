@@ -200,8 +200,12 @@ private fun calendarNow(): Calendar = Calendar.getInstance().apply { timeInMilli
 /** The time, refreshed on the minute, or on the second when something on the face needs it. */
 @Composable
 private fun rememberNow(resumeTick: Int, everySecond: Boolean): Calendar {
-    val now by produceState(calendarNow(), resumeTick, everySecond) {
-        while (true) {
+    // Only while home is on screen: behind an app (or the app pages) it woke the phone every second or minute for nothing.
+    // Back on screen it reads the time at once and carries on.
+    val onScreen = rememberOnScreen()
+    val now by produceState(calendarNow(), resumeTick, everySecond, onScreen) {
+        value = calendarNow()
+        while (onScreen) {
             val c = calendarNow()
             value = c
             val unit = if (everySecond) 1_000L else 60_000L
