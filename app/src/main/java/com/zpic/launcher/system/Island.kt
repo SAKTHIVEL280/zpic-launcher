@@ -89,6 +89,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -181,9 +183,13 @@ class IslandHost(private val service: AccessibilityService) {
     )
 
     private var view: ComposeView? = null
+    private var pad: TouchPad? = null
     private var owner: OverlayOwner? = null
     private var params: WindowManager.LayoutParams? = null
+    private var padParams: WindowManager.LayoutParams? = null
     private var sources: Job? = null
+    /** A tap somewhere other than the island, while it's open or showing news: the moment it happened. */
+    val outside = MutableStateFlow(0L)
 
     fun start() {
         scope.launch {
@@ -195,8 +201,14 @@ class IslandHost(private val service: AccessibilityService) {
 
     fun configChanged() { readFrame() }
 
-    // ---------------------------------------------------------------- Window
+    // ---------------------------------------------------------------- Windows
 
+    /*
+     * Two windows. The island is drawn in one that never moves: it sits at the screen's top-left corner, takes no
+     * touches and only grows or shrinks to cover the island, so the island is drawn at fixed screen positions and can
+     * never jump when a window moves a frame late. Touches go to a second, invisible window placed exactly over the
+     * island, which hands them on to the first and hears about taps anywhere else, so an open island can close.
+     */
     private fun attach() {
         if (view != null) return
         readFrame()
@@ -205,24 +217,37 @@ class IslandHost(private val service: AccessibilityService) {
             setViewTreeLifecycleOwner(o); setViewTreeSavedStateRegistryOwner(o)
             setContent { IslandUi(this@IslandHost) }
         }
+        val cutout = if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         val p = WindowManager.LayoutParams(
+            1, 1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0; layoutInDisplayCutoutMode = cutout; title = "Zpic island" }
+        val t = TouchPad(service, onOutside = { outside.value = SystemClock.uptimeMillis() }) { e -> forward(e) }
+        val tp = WindowManager.LayoutParams(
             1, 1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = -10; y = -10
-            layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            title = "Zpic island"
-        }
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = -10; y = -10; layoutInDisplayCutoutMode = cutout; title = "Zpic island touch" }
         runCatching { wm.addView(v, p) }.onFailure { o.stop(); owner = null; return }
-        view = v; params = p
+        runCatching { wm.addView(t, tp) }.onFailure { runCatching { wm.removeView(v) }; o.stop(); owner = null; return }
+        view = v; params = p; pad = t; padParams = tp
         (service as? LockService)?.watchWindows(true)
         sources = scope.launch { watch() }
         if (service.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) debugHook()
+    }
+
+    /** A touch on the island's touch window, handed to the island where it's drawn (the same place on screen). */
+    private fun forward(e: android.view.MotionEvent) {
+        val v = view ?: return; val tp = padParams ?: return; val p = params ?: return
+        val c = android.view.MotionEvent.obtain(e)
+        c.offsetLocation((tp.x - p.x).toFloat(), (tp.y - p.y).toFloat())
+        v.dispatchTouchEvent(c)
+        c.recycle()
     }
 
     private var testSession: android.media.session.MediaSession? = null
@@ -292,25 +317,35 @@ class IslandHost(private val service: AccessibilityService) {
         sources?.cancel(); sources = null
         stopSources()
         view?.let { runCatching { wm.removeView(it) } }
+        pad?.let { runCatching { wm.removeView(it) } }
         owner?.stop()
-        view = null; owner = null; params = null
+        view = null; owner = null; params = null; pad = null; padParams = null
         music.value = null; alert.value = null
     }
 
-    /** Puts the window exactly over [box] (screen px), or out of the way and untouchable for none. */
-    internal fun place(box: IslandGeometry.Box?) {
+    /**
+     * Sizes the drawing window to reach [draw] (screen px; it stays at the top-left corner, so nothing drawn in it moves)
+     * and puts the touch window exactly over [touch], or out of the way and untouchable for none. [watch]: hear about taps
+     * anywhere else, while the island is open or showing news.
+     */
+    internal fun place(draw: IslandGeometry.Box?, touch: IslandGeometry.Box?, watch: Boolean) {
         val v = view ?: return; val p = params ?: return
-        val x: Int; val y: Int; val w: Int; val h: Int; val touch: Boolean
-        if (box == null) { x = -10; y = -10; w = 1; h = 1; touch = false }
-        else { x = box.left.toInt(); y = box.top.toInt(); w = box.width.roundToInt().coerceAtLeast(1); h = box.height.roundToInt().coerceAtLeast(1); touch = true }
-        val flags = if (touch) p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv() else p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        if (p.x == x && p.y == y && p.width == w && p.height == h && p.flags == flags) return
-        p.x = x; p.y = y; p.width = w; p.height = h; p.flags = flags
-        runCatching { wm.updateViewLayout(v, p) }
+        val w = draw?.let { (it.right + 4f).roundToInt().coerceIn(1, frame.value.screenW.coerceAtLeast(1)) } ?: 1
+        val h = draw?.let { (it.bottom + 4f).roundToInt().coerceAtLeast(1) } ?: 1
+        if (p.width != w || p.height != h) { p.width = w; p.height = h; runCatching { wm.updateViewLayout(v, p) } }
+        val t = pad ?: return; val tp = padParams ?: return
+        val x: Int; val y: Int; val tw: Int; val th: Int
+        if (touch == null) { x = -10; y = -10; tw = 1; th = 1 }
+        else { x = (touch.left - 2f).toInt(); y = (touch.top - 2f).toInt(); tw = (touch.width + 4f).roundToInt().coerceAtLeast(1); th = (touch.height + 4f).roundToInt().coerceAtLeast(1) }
+        var flags = if (touch != null) tp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv() else tp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        flags = if (touch != null && watch) flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH else flags and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
+        if (tp.x == x && tp.y == y && tp.width == tw && tp.height == th && tp.flags == flags) return
+        tp.x = x; tp.y = y; tp.width = tw; tp.height = th; tp.flags = flags
+        runCatching { wm.updateViewLayout(t, tp) }
     }
 
-    /** Where the window is now, so the island is drawn at the same place on screen whatever the window's size. */
-    internal fun origin(): IntOffset = params?.let { IntOffset(it.x, it.y) } ?: IntOffset.Zero
+    /** Whether the drawing window already reaches [box], so the island can grow into it on this frame. */
+    internal fun covers(box: IslandGeometry.Box): Boolean = params?.let { it.width >= box.right.roundToInt() && it.height >= box.bottom.roundToInt() } ?: false
 
     private fun readFrame() {
         val metrics = service.resources.displayMetrics
@@ -589,26 +624,83 @@ private class OverlayOwner : LifecycleOwner, SavedStateRegistryOwner {
     fun stop() { registry.currentState = Lifecycle.State.DESTROYED }
 }
 
+/** The island's invisible touch window: hands each touch on, and says when a tap lands anywhere else. */
+@android.annotation.SuppressLint("ViewConstructor", "ClickableViewAccessibility")
+private class TouchPad(context: Context, private val onOutside: () -> Unit, private val onTouch: (android.view.MotionEvent) -> Unit) : android.view.View(context) {
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE) { onOutside(); return true }
+        onTouch(e)
+        return true
+    }
+}
+
 // ---------------------------------------------------------------- What it looks like
 
-/** The island's shapes: tucked around the hole, wide for a moment's news, or open as a card. */
-private enum class Shape { Gone, Compact, Wide, Card }
+/** The island's forms: tucked around the hole, wide for a moment's news, or open as a card. */
+private enum class Form { Gone, Compact, Wide, Card }
 
-/** Springs with life in them but no wobble: one gentle overshoot, settling fast (Material 3 Expressive's spatial spring). */
-private fun <T> grow() = spring<T>(dampingRatio = .78f, stiffness = 380f)
-private fun <T> shrink() = spring<T>(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)
+/*
+ * Springs that move and stop, with at most one small overshoot. Opening, the island spreads sideways a touch ahead of
+ * dropping down; closing, it lifts first and then draws in, so it reads as one shape growing out of the camera and back.
+ */
+private fun <T> spread() = spring<T>(dampingRatio = .82f, stiffness = 420f)
+private fun <T> drop() = spring<T>(dampingRatio = .88f, stiffness = 300f)
+private fun <T> lift() = spring<T>(dampingRatio = 1f, stiffness = 560f)
+private fun <T> drawIn() = spring<T>(dampingRatio = 1f, stiffness = 380f)
+
+/** What the island's content is drawn in on what's behind it: text, accent, what reads on the accent, a faint well. */
+@androidx.compose.runtime.Immutable
+private data class Ink(val text: Color, val accent: Color, val onAccent: Color, val well: Color)
+
+private val LocalInk = androidx.compose.runtime.staticCompositionLocalOf { Ink(Color.White, Color(0xFFB4C5FF), Color.Black, Color.White.copy(alpha = .1f)) }
+
+/** The island's colours: its pill round the camera, its open card, and the ink on each. */
+private data class Look(val scheme: ColorScheme, val pill: Color, val card: Color, val pillInk: Ink, val cardInk: Ink)
+
+/**
+ * Zpic's theme, light or dark, when the island follows it; else black with the phone's own colours. Round the camera
+ * it's always dark (in a light theme, the theme's darkest tone) so the lens disappears into it.
+ */
+@Composable
+private fun rememberLook(s: com.zpic.launcher.data.Settings): Look {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    if (!s.islandTheme) {
+        val scheme = remember { if (Build.VERSION.SDK_INT >= 31) dynamicDarkColorScheme(ctx) else darkColorScheme() }
+        val ink = Ink(Color.White, scheme.primary, scheme.onPrimary, Color.White.copy(alpha = .1f))
+        return remember(scheme) { Look(scheme, Color.Black, Color.Black, ink, ink) }
+    }
+    val dark = com.zpic.launcher.ui.isZpicDark(s)
+    val scheme = com.zpic.launcher.ui.rememberZpicScheme(s, dark)
+    return remember(scheme, dark, s.pureBlack) {
+        if (dark) {
+            val ink = Ink(scheme.onSurface, scheme.primary, scheme.onPrimary, scheme.onSurface.copy(alpha = .1f))
+            val pill = if (s.pureBlack) Color.Black else androidx.compose.ui.graphics.lerp(Color.Black, scheme.surfaceContainerLowest, .6f)
+            // Raised a step above the theme's surfaces, so the card stands apart from Zpic's own screens behind it.
+            Look(scheme, pill, scheme.surfaceContainerHighest, ink, ink)
+        } else Look(
+            scheme, scheme.inverseSurface, scheme.surfaceContainerLow,
+            Ink(scheme.inverseOnSurface, scheme.inversePrimary, scheme.inverseSurface, scheme.inverseOnSurface.copy(alpha = .12f)),
+            Ink(scheme.onSurface, scheme.primary, scheme.onPrimary, scheme.onSurface.copy(alpha = .07f)),
+        )
+    }
+}
+
+/** The island's outline at the place on screen it has reached. */
+private data class Outline(val l: Float, val t: Float, val r: Float, val b: Float, val c: Float) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection, density: androidx.compose.ui.unit.Density) =
+        androidx.compose.ui.graphics.Outline.Rounded(androidx.compose.ui.geometry.RoundRect(l, t, maxOf(l, r), maxOf(t, b), androidx.compose.ui.geometry.CornerRadius(c)))
+}
 
 @Composable
 private fun IslandUi(host: IslandHost) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
     val view = androidx.compose.ui.platform.LocalView.current
-    val scheme: ColorScheme = remember { if (Build.VERSION.SDK_INT >= 31) dynamicDarkColorScheme(ctx) else darkColorScheme() }
     val music by host.music.collectAsState()
     val torch by host.torch.collectAsState()
     val alert by host.alert.collectAsState()
     val live by host.live.collectAsState()
     val raw by host.frame.collectAsState()
     val s by host.settings.collectAsState()
+    val look = rememberLook(s)
     var open by remember { mutableStateOf(false) }
     var touchedAt by remember { mutableStateOf(0L) }
     // Asked to open (a sample from settings).
@@ -618,6 +710,11 @@ private fun IslandUi(host: IslandHost) {
     LaunchedEffect(music == null && live == null) { if (music == null && live == null) open = false }
     // Open, it closes by itself once left alone a while.
     LaunchedEffect(open, touchedAt, s.islandCloseMs) { if (open) { delay(s.islandCloseMs.coerceIn(2000, 30_000).toLong()); open = false } }
+    // A tap anywhere else closes the card and puts news away, as tapping outside any popup does.
+    LaunchedEffect(Unit) {
+        var seen = host.outside.value
+        host.outside.collect { at -> if (at != seen) { seen = at; open = false; host.dismissAlert() } }
+    }
     // A light tap as news arrives.
     LaunchedEffect(alert?.id) {
         if (alert != null && s.islandHaptic) view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.CONFIRM else android.view.HapticFeedbackConstants.KEYBOARD_TAP)
@@ -628,6 +725,7 @@ private fun IslandUi(host: IslandHost) {
     val f = raw.copy(hole = raw.hole.copy(cx = raw.hole.cx + s.islandNudgeX * d, cy = raw.hole.cy + s.islandNudgeY * d))
     val scale = s.islandSize.coerceIn(.7f, 1.4f)
     val h = IslandGeometry.height(f.hole, d, scale)
+    val rowTop = f.hole.cy - h / 2f
     val density = LocalDensity.current
     // Text on the pill is sized by the pill, not by the phone's text size: the pill can't grow taller to fit bigger text.
     val rowStyle = with(density) { androidx.compose.ui.text.TextStyle(fontSize = (h * .44f).coerceIn(11f * d, 17f * d).toDp().toSp(), fontWeight = FontWeight.SemiBold) }
@@ -657,128 +755,202 @@ private fun IslandUi(host: IslandHost) {
     val long = (live?.reading()?.length ?: 0) > 5
     val clockW = remember(live?.clock != null, long, rowStyle, h, half) { (if (live?.clock != null) measure(if (long) "8:88:88" else "88:88") + h * .55f else h * .95f).coerceAtMost(room(h * .95f)) }
     val visible = f.portrait && (f.statusShown || s.islandFullScreen) && f.screenW > 0
-    val shape = when {
-        !visible -> Shape.Gone
-        alert is IslandAlert.Note -> Shape.Card
-        alert != null -> Shape.Wide
-        open && (live != null || music != null) -> Shape.Card
-        live != null || music != null || torch -> Shape.Compact
-        else -> Shape.Gone
+    val form = when {
+        !visible -> Form.Gone
+        alert is IslandAlert.Note -> Form.Card
+        alert != null -> Form.Wide
+        open && (live != null || music != null) -> Form.Card
+        live != null || music != null || torch -> Form.Compact
+        else -> Form.Gone
     }
     // The open card is as tall as what's in it, measured; until it has been, about that tall.
     val heights = remember { androidx.compose.runtime.mutableStateMapOf<String, Float>() }
     val cardKind = when { alert is IslandAlert.Note -> "note"; live != null -> "live"; else -> "music" }
     val guess = when (cardKind) { "note" -> 92f; "live" -> 124f; else -> 190f } * d
-    val target = when (shape) {
-        Shape.Gone -> IslandGeometry.compact(f.hole, f.screenW, d, 0f, 0f, scale).let { b ->
-            // Shrinks into the hole itself before it goes.
-            val cx = f.hole.cx; val r = minOf(f.hole.w, f.hole.h) / 2f
-            IslandGeometry.Box(cx - r, b.top + (b.height / 2f - r), cx + r, b.top + (b.height / 2f + r))
-        }
-        Shape.Compact -> when {
+    val cardBox = IslandGeometry.card(f.hole, f.screenW, d, ((heights[cardKind] ?: guess) - h).coerceAtLeast(36f * d), s.islandCardWidth.coerceIn(240, 480) * d, scale)
+    // Gone, it has shrunk into the camera itself.
+    val dot = IslandGeometry.compact(f.hole, f.screenW, d, 0f, 0f, scale).let { b ->
+        val r = minOf(f.hole.w, f.hole.h).coerceAtLeast(2f * d) / 2f
+        IslandGeometry.Box(f.hole.cx - r, b.top + b.height / 2f - r, f.hole.cx + r, b.top + b.height / 2f + r)
+    }
+    val target = when (form) {
+        Form.Gone -> dot
+        Form.Compact -> when {
             live != null -> IslandGeometry.compact(f.hole, f.screenW, d, h * .95f, clockW, scale)
             else -> IslandGeometry.compact(f.hole, f.screenW, d, if (music != null) h * .95f else 0f, if (music != null || torch) h * .95f else 0f, scale)
         }
-        Shape.Wide -> IslandGeometry.compact(f.hole, f.screenW, d, h * 1.15f, wideTrail, scale)
-        Shape.Card -> IslandGeometry.card(f.hole, f.screenW, d, ((heights[cardKind] ?: guess) - h).coerceAtLeast(36f * d), s.islandCardWidth.coerceIn(240, 480) * d, scale)
+        Form.Wide -> IslandGeometry.compact(f.hole, f.screenW, d, h * 1.15f, wideTrail, scale)
+        Form.Card -> cardBox
     }
-    val corner = if (shape == Shape.Card) minOf(28f * d, target.height / 2f) else target.height / 2f
-    val l = remember { Animatable(target.left) }; val t = remember { Animatable(target.top) }
-    val r = remember { Animatable(target.right) }; val b = remember { Animatable(target.bottom) }
-    val c = remember { Animatable(corner) }
-    val a = remember { Animatable(if (shape == Shape.Gone) 0f else 1f) }
-    var from by remember { mutableStateOf(target) }
+    val corner = if (form == Form.Card) minOf(28f * d, target.height / 2f) else target.height / 2f
+    val l = remember { Animatable(dot.left) }; val t = remember { Animatable(dot.top) }
+    val r = remember { Animatable(dot.right) }; val b = remember { Animatable(dot.bottom) }
+    val c = remember { Animatable(dot.height / 2f) }
+    val a = remember { Animatable(0f) }
+    var from by remember { mutableStateOf(dot) }
     var settled by remember { mutableStateOf(true) }
-    LaunchedEffect(target, corner, shape) {
+    LaunchedEffect(target, corner, form) {
+        // Back from nothing, it always grows out of the camera, wherever it was when it went.
+        if (form != Form.Gone && a.value < .02f) { l.snapTo(dot.left); t.snapTo(dot.top); r.snapTo(dot.right); b.snapTo(dot.bottom); c.snapTo(dot.height / 2f) }
         from = IslandGeometry.Box(l.value, t.value, r.value, b.value)
+        // The drawing window grows first and the island after it, a frame or two later, so it's never cut off.
+        val wait = !host.covers(from.union(target))
         settled = false
+        if (wait) repeat(3) { androidx.compose.runtime.withFrameNanos { } }
         val growing = target.width * target.height >= from.width * from.height
-        val spec = if (growing) grow<Float>() else shrink()
-        if (shape != Shape.Gone) a.snapTo(1f)
+        val across = if (growing) spread<Float>() else drawIn()
+        val down = if (growing) drop<Float>() else lift()
         kotlinx.coroutines.coroutineScope {
-            launch { l.animateTo(target.left, spec) }; launch { t.animateTo(target.top, spec) }
-            launch { r.animateTo(target.right, spec) }; launch { b.animateTo(target.bottom, spec) }
-            launch { c.animateTo(corner, spec) }
-            if (shape == Shape.Gone) launch { delay(140); a.animateTo(0f, tween(160)) }
+            launch { l.animateTo(target.left, across) }; launch { r.animateTo(target.right, across) }
+            launch { t.animateTo(target.top, down) }; launch { b.animateTo(target.bottom, down) }
+            launch { c.animateTo(corner, down) }
+            if (form == Form.Gone) launch { delay(120); a.animateTo(0f, tween(180)) } else launch { a.animateTo(1f, tween(120)) }
         }
         settled = true
     }
-    // The window covers the island wherever it's going, and only that: nothing else on screen loses a touch.
-    val window = if (shape == Shape.Gone && settled) null else if (settled) target else from.union(target)
-    SideEffect { host.place(window?.let { IslandGeometry.Box(it.left - 2, it.top - 2, it.right + 2, it.bottom + 2) }) }
-    // Black round the camera always (so the lens disappears into it); the open card in your colours, if chosen.
-    val ground by androidx.compose.animation.animateColorAsState(if (shape == Shape.Card && s.islandCardTint) scheme.surfaceContainerHigh else Color.Black, tween(260), label = "ground")
+    // The drawing window reaches as far as the island goes; touches only where it rests.
+    val reach = if (form == Form.Gone && settled) null else if (settled) target else from.union(target)
+    val glowPad = 3f * d
+    SideEffect {
+        host.place(
+            reach?.let { IslandGeometry.Box(it.left - glowPad, it.top - glowPad, it.right + glowPad, it.bottom + glowPad) },
+            target.takeIf { form != Form.Gone }, watch = form == Form.Card || form == Form.Wide,
+        )
+    }
+    val ground = androidx.compose.animation.animateColorAsState(if (form == Form.Card) look.card else look.pill, tween(280), label = "ground")
+    // News arriving lights the island's rim for a moment, in its colour.
+    val glow = remember { Animatable(0f) }
+    val glowColor = when (alert) { is IslandAlert.Charging -> Color(0xFF7BE08A); is IslandAlert.LowBattery -> Color(0xFFFF6B6B); else -> look.pillInk.accent }
+    LaunchedEffect(alert?.id) {
+        if (alert == null) return@LaunchedEffect
+        glow.snapTo(0f); delay(160)
+        glow.animateTo(1f, tween(240)); glow.animateTo(0f, tween(1100, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
 
-    MaterialTheme(colorScheme = scheme) {
-        Box(Modifier.fillMaxSize()) {
-            Box(
-                Modifier
-                    .offset { val o = host.origin(); IntOffset((l.value - o.x).roundToInt(), (t.value - o.y).roundToInt()) }
-                    .size(with(density) { (r.value - l.value).coerceAtLeast(0f).toDp() }, with(density) { (b.value - t.value).coerceAtLeast(0f).toDp() })
-                    .graphicsLayer { alpha = a.value; this.shape = RoundedCornerShape(c.value); clip = true }
-                    .background(ground)
-                    .pointerInput(shape, music, torch, alert, live, s.islandTapOpensApp) {
-                        detectTapGestures(
-                            onTap = {
-                                touchedAt = SystemClock.uptimeMillis()
-                                val al = alert
-                                when {
-                                    al is IslandAlert.Note -> host.openNote(al)
-                                    al != null -> host.dismissAlert()
-                                    shape == Shape.Compact && (live != null || music != null) ->
-                                        if (s.islandTapOpensApp) live?.let { host.openLive(it) } ?: music?.let { host.openApp(it.pkg) } else open = true
-                                    shape == Shape.Card && live != null -> { open = false; host.openLive(live!!) }
-                                    shape == Shape.Compact && torch -> host.torchOff()
-                                }
-                            },
-                            onLongPress = { live?.let { host.openLive(it) } ?: music?.let { host.openApp(it.pkg) } },
+    MaterialTheme(colorScheme = look.scheme) {
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer { alpha = a.value; clip = true; shape = Outline(l.value, t.value, r.value, b.value, c.value) }
+                .drawBehind { drawRect(ground.value) }
+                .drawWithContent {
+                    drawContent()
+                    val g = glow.value
+                    if (g > 0f) {
+                        val w = 1.6f * d
+                        drawRoundRect(
+                            glowColor.copy(alpha = g * .9f), Offset(l.value + w / 2f, t.value + w / 2f),
+                            androidx.compose.ui.geometry.Size((r.value - l.value - w).coerceAtLeast(0f), (b.value - t.value - w).coerceAtLeast(0f)),
+                            androidx.compose.ui.geometry.CornerRadius((c.value - w / 2f).coerceAtLeast(0f)), style = Stroke(w),
                         )
                     }
-                    .pointerInput(shape) { detectVerticalDragGestures { change, dy -> if (dy < -6f) { change.consume(); open = false; host.dismissAlert() } } },
-            ) {
-                val holeX = f.hole.cx - l.value
-                AnimatedContent(
-                    Triple(shape, alert?.id ?: 0L, cardKind), label = "island",
-                    transitionSpec = { (fadeIn(tween(220, delayMillis = 90)) + scaleIn(tween(260, delayMillis = 60), initialScale = .94f)) togetherWith fadeOut(tween(90)) },
-                ) { (sh, _, kind) ->
-                    val rowH = with(density) { h.toDp() }
-                    when (sh) {
-                        Shape.Gone -> Box(Modifier.fillMaxSize())
-                        Shape.Compact -> live?.let { LiveCompact(it, f, holeX, h, rowH, clockW, rowStyle) } ?: Compact(music, torch, f, holeX, h, rowH)
-                        Shape.Wide -> when (val al = alert) {
-                            is IslandAlert.Charging -> Wide(Icons.Outlined.BatteryChargingFull, word, true, f, holeX, h, rowH, wideTrail, rowStyle)
+                }
+                .pointerInput(form, music, torch, alert, live, s.islandTapOpensApp) {
+                    detectTapGestures(
+                        onTap = {
+                            touchedAt = SystemClock.uptimeMillis()
+                            val al = alert
+                            when {
+                                al is IslandAlert.Note -> host.openNote(al)
+                                al != null -> host.dismissAlert()
+                                form == Form.Compact && (live != null || music != null) ->
+                                    if (s.islandTapOpensApp) live?.let { host.openLive(it) } ?: music?.let { host.openApp(it.pkg) } else open = true
+                                form == Form.Card && live != null -> { open = false; host.openLive(live!!) }
+                                form == Form.Compact && torch -> host.torchOff()
+                            }
+                        },
+                        onLongPress = { live?.let { host.openLive(it) } ?: music?.let { host.openApp(it.pkg) } },
+                    )
+                }
+                // Up puts it away; down on the compact island opens its card.
+                .pointerInput(form, music != null, live != null) {
+                    var total = 0f; var done = false
+                    detectVerticalDragGestures(onDragStart = { total = 0f; done = false }) { change, dy ->
+                        total += dy
+                        if (done) return@detectVerticalDragGestures
+                        if (total < -10.dp.toPx()) { done = true; change.consume(); open = false; host.dismissAlert() }
+                        else if (total > 10.dp.toPx() && form == Form.Compact && (music != null || live != null)) { done = true; change.consume(); touchedAt = SystemClock.uptimeMillis(); open = true }
+                    }
+                },
+        ) {
+            AnimatedContent(
+                Triple(form, alert?.id ?: 0L, cardKind), Modifier.fillMaxSize(), label = "island",
+                transitionSpec = { fadeIn(tween(160, delayMillis = 60)) togetherWith fadeOut(tween(110)) using null },
+            ) { (sh, _, kind) ->
+              // A plain box between: the transition hands its content the whole window as its smallest size, which made
+              // the card's content as wide as the window instead of the card.
+              Box(Modifier.fillMaxSize()) {
+                val rowH = with(density) { h.toDp() }
+                val holeX = f.hole.cx
+                // What sits on the pill: one row, laid out across the screen at the camera's height.
+                @Composable fun row(content: @Composable () -> Unit) = androidx.compose.runtime.CompositionLocalProvider(LocalInk provides look.pillInk) {
+                    Box(Modifier.offset { IntOffset(0, rowTop.roundToInt()) }.fillMaxWidth().height(rowH)) { content() }
+                }
+                when (sh) {
+                    Form.Gone -> Box(Modifier.fillMaxSize())
+                    Form.Compact -> row { live?.let { LiveCompact(it, f, holeX, h, rowH, clockW, rowStyle) } ?: Compact(music, torch, f, holeX, h, rowH) }
+                    Form.Wide -> row {
+                        when (val al = alert) {
+                            is IslandAlert.Charging -> Wide(null, word, f, holeX, h, rowH, wideTrail, rowStyle, tint = Color(0xFF7BE08A), battery = al.level)
                             is IslandAlert.Ringer -> {
                                 val icon = when (al.mode) { AudioManager.RINGER_MODE_SILENT -> Icons.Outlined.VolumeOff; AudioManager.RINGER_MODE_VIBRATE -> Icons.Outlined.Vibration; else -> Icons.Outlined.VolumeUp }
-                                Wide(icon, word, false, f, holeX, h, rowH, wideTrail, rowStyle)
+                                Wide(icon, word, f, holeX, h, rowH, wideTrail, rowStyle)
                             }
-                            is IslandAlert.LowBattery -> Wide(Icons.Outlined.BatteryAlert, word, false, f, holeX, h, rowH, wideTrail, rowStyle, tint = Color(0xFFFF6B6B))
-                            is IslandAlert.Device -> Wide(Icons.Outlined.Headphones, word, false, f, holeX, h, rowH, wideTrail, rowStyle)
-                            is IslandAlert.Dnd -> Wide(if (al.on) Icons.Outlined.DoNotDisturbOn else Icons.Outlined.DoNotDisturbOff, word, false, f, holeX, h, rowH, wideTrail, rowStyle)
+                            is IslandAlert.LowBattery -> Wide(null, word, f, holeX, h, rowH, wideTrail, rowStyle, tint = Color(0xFFFF6B6B), battery = al.level)
+                            is IslandAlert.Device -> Wide(Icons.Outlined.Headphones, word, f, holeX, h, rowH, wideTrail, rowStyle)
+                            is IslandAlert.Dnd -> Wide(if (al.on) Icons.Outlined.DoNotDisturbOn else Icons.Outlined.DoNotDisturbOff, word, f, holeX, h, rowH, wideTrail, rowStyle)
                             else -> Box(Modifier.fillMaxSize())
                         }
-                        // Laid out at its natural height (the island grows to it), its text no bigger than fits a card.
-                        Shape.Card -> androidx.compose.runtime.CompositionLocalProvider(
-                            LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale.coerceAtMost(1.3f)),
+                    }
+                    // Laid out at its natural height and its final width (the island grows round it, uncovering it), its
+                    // text no bigger than fits a card.
+                    Form.Card -> androidx.compose.runtime.CompositionLocalProvider(
+                        LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale.coerceAtMost(1.3f)),
+                        LocalInk provides look.cardInk,
+                    ) {
+                        Box(
+                            Modifier.offset { IntOffset(cardBox.left.roundToInt(), rowTop.roundToInt()) }
+                                .width(with(density) { cardBox.width.toDp() })
+                                .wrapContentHeight(Alignment.Top, unbounded = true)
+                                .onSizeChanged { if (it.height > 0) heights[kind] = it.height.toFloat() },
                         ) {
-                            Box(
-                                Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
-                                    .onSizeChanged { if (it.height > 0) heights[kind] = it.height.toFloat() },
-                            ) {
-                                when (val al = alert) {
-                                    is IslandAlert.Note -> NoteCard(al, rowH)
-                                    else -> live?.takeIf { kind == "live" }?.let { LiveCard(it, rowH) } ?: music?.let { MusicCard(it, host, rowH) { touchedAt = SystemClock.uptimeMillis() } }
-                                }
+                            when (val al = alert) {
+                                is IslandAlert.Note -> NoteCard(al, rowH)
+                                else -> live?.takeIf { kind == "live" }?.let { LiveCard(it, rowH) } ?: music?.let { MusicCard(it, host, rowH) { touchedAt = SystemClock.uptimeMillis() } }
                             }
                         }
                     }
                 }
+              }
             }
         }
     }
 }
 
 /**
- * The two places beside the hole, as px from the island's left: before it and after it for a hole in the middle, both
+ * Content arriving on the island: it comes into focus, from a soft blur and a little smaller to sharp and full size,
+ * [order] steps after the island starts to grow, so a card's parts arrive one after another.
+ */
+@Composable
+private fun Reveal(order: Int = 0, modifier: Modifier = Modifier, rise: Boolean = true, content: @Composable () -> Unit) {
+    val p = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { delay(70L + order * 50L); p.animateTo(1f, spring(dampingRatio = 1f, stiffness = 340f)) }
+    Box(
+        modifier.graphicsLayer {
+            val v = p.value
+            alpha = v
+            if (rise) translationY = (1f - v) * 8.dp.toPx()
+            val k = .92f + .08f * v
+            scaleX = k; scaleY = k
+            if (Build.VERSION.SDK_INT >= 31 && v < .98f) {
+                val blur = (1f - v) * 10.dp.toPx()
+                renderEffect = androidx.compose.ui.graphics.BlurEffect(blur, blur, androidx.compose.ui.graphics.TileMode.Decal)
+            }
+        },
+    ) { content() }
+}
+
+/**
+ * The two places beside the hole, as px from the screen's left: before it and after it for a hole in the middle, both
  * on the inner side for a hole to one side.
  */
 private fun slots(f: IslandHost.Frame, holeX: Float, h: Float): Pair<Float, Float> {
@@ -793,7 +965,7 @@ private fun slots(f: IslandHost.Frame, holeX: Float, h: Float): Pair<Float, Floa
 
 @Composable
 private fun Compact(music: IslandMusic?, torch: Boolean, f: IslandHost.Frame, holeX: Float, h: Float, rowH: androidx.compose.ui.unit.Dp) {
-    val scheme = MaterialTheme.colorScheme
+    val ink = LocalInk.current
     val density = LocalDensity.current
     val (first, second) = slots(f, holeX, h)
     val dot = rowH * .68f
@@ -801,53 +973,92 @@ private fun Compact(music: IslandMusic?, torch: Boolean, f: IslandHost.Frame, ho
     Box(Modifier.fillMaxSize()) {
         if (music != null) {
             // The cover, round, and how far through the track it is.
-            Box(Modifier.at(first).clip(CircleShape).background(scheme.surfaceContainerHighest), Alignment.Center) {
-                music.art?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                    ?: Icon(Icons.Outlined.MusicNote, null, Modifier.size(dot * .6f), tint = scheme.primary)
+            Reveal(0, Modifier.at(first), rise = false) {
+                Box(Modifier.fillMaxSize().clip(CircleShape).background(ink.well), Alignment.Center) {
+                    music.art?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                        ?: Icon(Icons.Outlined.MusicNote, null, Modifier.size(dot * .6f), tint = ink.accent)
+                }
             }
             val p by produceState(music.progress(), music) { while (true) { value = music.progress(); delay(1000) } }
-            Box(Modifier.at(second), Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val w = dot.toPx() * .12f
-                    drawArc(scheme.primary.copy(alpha = .22f), 0f, 360f, false, style = Stroke(w))
-                    drawArc(scheme.primary, -90f, 360f * p, false, style = Stroke(w, cap = StrokeCap.Round))
+            val shown by androidx.compose.animation.core.animateFloatAsState(p, tween(900), label = "ring")
+            Reveal(1, Modifier.at(second), rise = false) {
+                Box(Modifier.fillMaxSize(), Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val w = dot.toPx() * .12f
+                        drawArc(ink.accent.copy(alpha = .22f), 0f, 360f, false, style = Stroke(w))
+                        drawArc(ink.accent, -90f, 360f * shown, false, style = Stroke(w, cap = StrokeCap.Round))
+                    }
+                    Icon(if (music.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, null, Modifier.size(dot * .5f), tint = ink.accent)
                 }
-                Icon(if (music.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, null, Modifier.size(dot * .5f), tint = scheme.primary)
             }
         } else if (torch) {
-            Box(Modifier.at(second), Alignment.Center) { Icon(Icons.Outlined.FlashlightOn, "Torch on, tap to turn off", Modifier.size(dot * .78f), tint = scheme.tertiary) }
+            Reveal(0, Modifier.at(second), rise = false) {
+                Box(Modifier.fillMaxSize(), Alignment.Center) { Icon(Icons.Outlined.FlashlightOn, "Torch on, tap to turn off", Modifier.size(dot * .78f), tint = Color(0xFFFFD36B)) }
+            }
+        }
+    }
+}
+
+/** A battery that fills to [level] as it arrives, in [color]; with a bolt while charging. */
+@Composable
+private fun Battery(level: Int, color: Color, charging: Boolean, modifier: Modifier) {
+    val fill = remember { Animatable(0f) }
+    LaunchedEffect(level) { fill.animateTo(level.coerceIn(0, 100) / 100f, tween(900, delayMillis = 180, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+    Canvas(modifier) {
+        val w = size.width; val h = size.height
+        val sw = h * .08f
+        val bodyW = w * .84f; val bodyH = h * .56f
+        val top = (h - bodyH) / 2f
+        drawRoundRect(color.copy(alpha = .5f), Offset(sw / 2f, top + sw / 2f), androidx.compose.ui.geometry.Size(bodyW - sw, bodyH - sw), androidx.compose.ui.geometry.CornerRadius(bodyH * .28f), style = Stroke(sw))
+        drawRoundRect(color.copy(alpha = .5f), Offset(bodyW + sw * .6f, top + bodyH * .32f), androidx.compose.ui.geometry.Size(w - bodyW - sw * .6f, bodyH * .36f), androidx.compose.ui.geometry.CornerRadius(sw))
+        val inset = sw * 2f
+        val full = bodyW - inset * 2f
+        drawRoundRect(color, Offset(inset, top + inset), androidx.compose.ui.geometry.Size((full * fill.value).coerceAtLeast(0f), bodyH - inset * 2f), androidx.compose.ui.geometry.CornerRadius(bodyH * .16f))
+        if (charging) {
+            // A bolt across the middle, cut out of the fill.
+            val cx = bodyW / 2f; val cy = h / 2f; val bh = bodyH * .62f
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(cx + bh * .12f, cy - bh / 2f); lineTo(cx - bh * .26f, cy + bh * .06f); lineTo(cx - bh * .02f, cy + bh * .06f)
+                lineTo(cx - bh * .12f, cy + bh / 2f); lineTo(cx + bh * .26f, cy - bh * .06f); lineTo(cx + bh * .02f, cy - bh * .06f); close()
+            }
+            drawPath(path, Color.Black.copy(alpha = .55f))
         }
     }
 }
 
 /** A moment's news, as a phone's own island says it: its symbol on one side of the camera, one word on the other. */
 @Composable
-private fun Wide(icon: ImageVector, word: String, charging: Boolean, f: IslandHost.Frame, holeX: Float, h: Float, rowH: androidx.compose.ui.unit.Dp, trail: Float, style: androidx.compose.ui.text.TextStyle, tint: Color? = null) {
-    val scheme = MaterialTheme.colorScheme
+private fun Wide(icon: ImageVector?, word: String, f: IslandHost.Frame, holeX: Float, h: Float, rowH: androidx.compose.ui.unit.Dp, trail: Float, style: androidx.compose.ui.text.TextStyle, tint: Color? = null, battery: Int? = null) {
+    val ink = LocalInk.current
     val density = LocalDensity.current
     val half = IslandGeometry.half(f.hole, f.density, h)
     val side = IslandGeometry.side(f.hole, f.screenW)
     val iconSize = rowH * .6f
-    val green = Color(0xFF7BE08A)
-    // Where each goes, px from the island's left: before and after the hole, or both after a hole to one side.
+    // Where each goes, px from the screen's left: before and after the hole, or both after a hole to one side.
     val lead = h * 1.15f
     val iconX = when (side) { IslandGeometry.Side.Center -> holeX - half - lead / 2f; IslandGeometry.Side.Left -> holeX + half + lead / 2f; IslandGeometry.Side.Right -> holeX - half - trail - lead / 2f }
     val wordX = when (side) { IslandGeometry.Side.Center -> holeX + half + h * .3f; IslandGeometry.Side.Left -> holeX + half + lead; IslandGeometry.Side.Right -> holeX - half - trail + h * .15f }
     val wordW = with(density) { (trail - h * .45f).coerceAtLeast(1f).toDp() }
     Box(Modifier.fillMaxSize()) {
-        Icon(icon, null, Modifier.offset { IntOffset((iconX - with(density) { iconSize.toPx() } / 2f).roundToInt(), ((h - with(density) { iconSize.toPx() }) / 2f).roundToInt()) }.size(iconSize), tint = tint ?: if (charging) green else scheme.primary)
-        Box(Modifier.offset { IntOffset(wordX.roundToInt(), 0) }.width(wordW).height(rowH), contentAlignment = Alignment.CenterStart) {
-            Text(word, color = tint ?: if (charging) green else Color.White, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val at = Modifier.offset { IntOffset((iconX - with(density) { iconSize.toPx() } / 2f).roundToInt(), ((h - with(density) { iconSize.toPx() }) / 2f).roundToInt()) }.size(iconSize)
+        Reveal(0, at, rise = false) {
+            if (battery != null) Battery(battery, tint ?: ink.accent, charging = tint == Color(0xFF7BE08A), modifier = Modifier.fillMaxSize())
+            else if (icon != null) Icon(icon, null, Modifier.fillMaxSize(), tint = tint ?: ink.accent)
+        }
+        Reveal(1, Modifier.offset { IntOffset(wordX.roundToInt(), 0) }.width(wordW).height(rowH), rise = false) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                Text(word, color = tint ?: ink.text, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
 
 /** What a live activity looks like: its symbol and colour. */
-private fun LiveNote.look(scheme: ColorScheme): Pair<ImageVector, Color> = when (kind) {
+private fun LiveNote.look(accent: Color): Pair<ImageVector, Color> = when (kind) {
     LiveNote.Kind.Call -> Icons.Outlined.Call to Color(0xFF6FDD8B)
     LiveNote.Kind.Timer -> Icons.Outlined.Timer to Color(0xFFFFB86B)
     LiveNote.Kind.Navigation -> Icons.Outlined.Navigation to Color(0xFF7FB2FF)
-    LiveNote.Kind.Progress -> Icons.Outlined.Download to scheme.primary
+    LiveNote.Kind.Progress -> Icons.Outlined.Download to accent
 }
 
 /** A clock's reading now: time left counting down, time passed counting up. */
@@ -860,9 +1071,9 @@ private fun LiveNote.reading(now: Long = System.currentTimeMillis()): String {
 
 @Composable
 private fun LiveCompact(l: LiveNote, f: IslandHost.Frame, holeX: Float, h: Float, rowH: androidx.compose.ui.unit.Dp, trail: Float, style: androidx.compose.ui.text.TextStyle) {
-    val scheme = MaterialTheme.colorScheme
+    val ink = LocalInk.current
     val density = LocalDensity.current
-    val (icon, tint) = l.look(scheme)
+    val (icon, tint) = l.look(ink.accent)
     val half = IslandGeometry.half(f.hole, f.density, h)
     val side = IslandGeometry.side(f.hole, f.screenW)
     val dot = rowH * .66f
@@ -872,19 +1083,20 @@ private fun LiveCompact(l: LiveNote, f: IslandHost.Frame, holeX: Float, h: Float
     val readX = when (side) { IslandGeometry.Side.Center -> holeX + half + trail / 2f; IslandGeometry.Side.Left -> holeX + half + slot + trail / 2f; IslandGeometry.Side.Right -> holeX - half - trail / 2f }
     val reading by produceState(l.reading(), l) { while (true) { value = l.reading(); delay(1000) } }
     Box(Modifier.fillMaxSize()) {
-        Box(
-            Modifier.offset { IntOffset((iconX - with(density) { dot.toPx() } / 2f).roundToInt(), ((h - with(density) { dot.toPx() }) / 2f).roundToInt()) }.size(dot).clip(CircleShape).background(tint.copy(alpha = .18f)),
-            Alignment.Center,
-        ) { Icon(icon, null, Modifier.size(dot * .62f), tint = tint) }
+        Reveal(0, Modifier.offset { IntOffset((iconX - with(density) { dot.toPx() } / 2f).roundToInt(), ((h - with(density) { dot.toPx() }) / 2f).roundToInt()) }.size(dot), rise = false) {
+            Box(Modifier.fillMaxSize().clip(CircleShape).background(tint.copy(alpha = .18f)), Alignment.Center) { Icon(icon, null, Modifier.size(dot * .62f), tint = tint) }
+        }
         val readW = with(density) { trail.toDp() }
-        Box(Modifier.offset { IntOffset((readX - trail / 2f).roundToInt(), 0) }.width(readW).height(rowH), Alignment.Center) {
-            if (l.clock != null) Text(reading, color = tint, style = style, maxLines = 1, softWrap = false)
-            else if (l.max > 0 && !l.indeterminate) Canvas(Modifier.size(dot)) {
-                val w = this.size.minDimension * .12f
-                drawArc(tint.copy(alpha = .22f), 0f, 360f, false, style = Stroke(w))
-                drawArc(tint, -90f, 360f * l.progress / l.max.coerceAtLeast(1), false, style = Stroke(w, cap = StrokeCap.Round))
+        Reveal(1, Modifier.offset { IntOffset((readX - trail / 2f).roundToInt(), 0) }.width(readW).height(rowH), rise = false) {
+            Box(Modifier.fillMaxSize(), Alignment.Center) {
+                if (l.clock != null) Text(reading, color = tint, style = style, maxLines = 1, softWrap = false)
+                else if (l.max > 0 && !l.indeterminate) Canvas(Modifier.size(dot)) {
+                    val w = this.size.minDimension * .12f
+                    drawArc(tint.copy(alpha = .22f), 0f, 360f, false, style = Stroke(w))
+                    drawArc(tint, -90f, 360f * l.progress / l.max.coerceAtLeast(1), false, style = Stroke(w, cap = StrokeCap.Round))
+                }
+                else Icon(icon, null, Modifier.size(dot * .7f), tint = tint)
             }
-            else Icon(icon, null, Modifier.size(dot * .7f), tint = tint)
         }
     }
 }
@@ -892,42 +1104,47 @@ private fun LiveCompact(l: LiveNote, f: IslandHost.Frame, holeX: Float, h: Float
 /** A live activity opened: what it is, its clock or progress large, and a tap opens it in its app. */
 @Composable
 private fun LiveCard(l: LiveNote, rowH: androidx.compose.ui.unit.Dp) {
-    val scheme = MaterialTheme.colorScheme
-    val (icon, tint) = l.look(scheme)
+    val ink = LocalInk.current
+    val (icon, tint) = l.look(ink.accent)
     val reading by produceState(l.reading(), l) { while (true) { value = l.reading(); delay(1000) } }
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = rowH + 2.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(tint.copy(alpha = .18f)), Alignment.Center) { Icon(icon, null, Modifier.size(24.dp), tint = tint) }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(l.title.ifBlank { when (l.kind) { LiveNote.Kind.Call -> "Call"; LiveNote.Kind.Timer -> "Timer"; LiveNote.Kind.Navigation -> "Directions"; LiveNote.Kind.Progress -> "In progress" } }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (l.text.isNotBlank()) Text(l.text, color = Color.White.copy(alpha = .7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Reveal(0) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(tint.copy(alpha = .18f)), Alignment.Center) { Icon(icon, null, Modifier.size(24.dp), tint = tint) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(l.title.ifBlank { when (l.kind) { LiveNote.Kind.Call -> "Call"; LiveNote.Kind.Timer -> "Timer"; LiveNote.Kind.Navigation -> "Directions"; LiveNote.Kind.Progress -> "In progress" } }, color = ink.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (l.text.isNotBlank()) Text(l.text, color = ink.text.copy(alpha = .7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (l.clock != null) Text(reading, Modifier.padding(start = 8.dp), color = tint, fontSize = 24.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
             }
-            if (l.clock != null) Text(reading, Modifier.padding(start = 8.dp), color = tint, fontSize = 24.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
         }
-        if (l.max > 0 || l.indeterminate) {
+        if (l.max > 0 || l.indeterminate) Reveal(1) {
             val f = if (l.max > 0) (l.progress.toFloat() / l.max).coerceIn(0f, 1f) else 0f
+            val shown by androidx.compose.animation.core.animateFloatAsState(f, tween(600), label = "live")
             Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(tint.copy(alpha = .22f))) {
-                if (!l.indeterminate) Box(Modifier.fillMaxWidth(f).height(6.dp).clip(CircleShape).background(tint))
+                if (!l.indeterminate) Box(Modifier.fillMaxWidth(shown).height(6.dp).clip(CircleShape).background(tint))
             }
         }
-        Text("Tap to open", color = Color.White.copy(alpha = .5f), fontSize = 12.sp, maxLines = 1)
+        Reveal(2) { Text("Tap to open", color = ink.text.copy(alpha = .5f), fontSize = 12.sp, maxLines = 1) }
     }
 }
 
 @Composable
 private fun NoteCard(a: IslandAlert.Note, rowH: androidx.compose.ui.unit.Dp) {
-    val scheme = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = rowH + 2.dp, bottom = 16.dp)) {
-        Row(verticalAlignment = Alignment.Top) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(scheme.surfaceContainerHighest), Alignment.Center) {
-                a.icon?.let { Image(it.asImageBitmap(), null, Modifier.size(32.dp)) } ?: Icon(Icons.Outlined.Notifications, null, tint = scheme.primary)
+    val ink = LocalInk.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = rowH + 2.dp, bottom = 16.dp), verticalAlignment = Alignment.Top) {
+        Reveal(0) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(ink.well), Alignment.Center) {
+                a.icon?.let { Image(it.asImageBitmap(), null, Modifier.size(32.dp)) } ?: Icon(Icons.Outlined.Notifications, null, tint = ink.accent)
             }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("${a.app} · now", color = scheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(a.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (a.text.isNotBlank()) Text(a.text, color = Color.White.copy(alpha = .72f), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(12.dp))
+        Reveal(1, Modifier.weight(1f)) {
+            Column {
+                Text("${a.app} · now", color = ink.accent, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(a.title, color = ink.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (a.text.isNotBlank()) Text(a.text, color = ink.text.copy(alpha = .72f), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -935,41 +1152,47 @@ private fun NoteCard(a: IslandAlert.Note, rowH: androidx.compose.ui.unit.Dp) {
 
 @Composable
 private fun MusicCard(m: IslandMusic, host: IslandHost, rowH: androidx.compose.ui.unit.Dp, touched: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
+    val ink = LocalInk.current
     val p by produceState(m.progress(), m) { while (true) { value = m.progress(); delay(500) } }
     fun clock(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); return "%d:%02d".format(s / 60, s % 60) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = rowH + 2.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.clickable { touched(); host.openApp(m.pkg) }, verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(scheme.surfaceContainerHighest), Alignment.Center) {
-                m.art?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } ?: Icon(Icons.Outlined.MusicNote, null, tint = scheme.primary)
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(m.title.ifBlank { "Playing" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (m.artist.isNotBlank()) Text(m.artist, color = Color.White.copy(alpha = .7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        if (m.duration > 0) Column {
-            Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(scheme.primary.copy(alpha = .22f))) {
-                Box(Modifier.fillMaxWidth(p).height(4.dp).clip(CircleShape).background(scheme.primary))
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                Text(clock((p * m.duration).toLong()), color = Color.White.copy(alpha = .6f), fontSize = 11.sp, maxLines = 1)
-                Spacer(Modifier.weight(1f))
-                Text("-" + clock(m.duration - (p * m.duration).toLong()), color = Color.White.copy(alpha = .6f), fontSize = 11.sp, maxLines = 1)
+        Reveal(0) {
+            Row(Modifier.clickable { touched(); host.openApp(m.pkg) }, verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(ink.well), Alignment.Center) {
+                    m.art?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } ?: Icon(Icons.Outlined.MusicNote, null, tint = ink.accent)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(m.title.ifBlank { "Playing" }, color = ink.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (m.artist.isNotBlank()) Text(m.artist, color = ink.text.copy(alpha = .7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            @Composable fun button(icon: ImageVector, label: String, big: Boolean = false, onClick: () -> Unit) {
-                Box(
-                    Modifier.size(if (big) 52.dp else 40.dp).clip(CircleShape).background(if (big) scheme.primary else Color.White.copy(alpha = .08f))
-                        .clickable { touched(); onClick() },
-                    Alignment.Center,
-                ) { Icon(icon, label, Modifier.size(if (big) 28.dp else 22.dp), tint = if (big) scheme.onPrimary else Color.White) }
+        if (m.duration > 0) Reveal(1) {
+            Column {
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(ink.accent.copy(alpha = .22f))) {
+                    Box(Modifier.fillMaxWidth(p).height(4.dp).clip(CircleShape).background(ink.accent))
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    Text(clock((p * m.duration).toLong()), color = ink.text.copy(alpha = .6f), fontSize = 11.sp, maxLines = 1)
+                    Spacer(Modifier.weight(1f))
+                    Text("-" + clock(m.duration - (p * m.duration).toLong()), color = ink.text.copy(alpha = .6f), fontSize = 11.sp, maxLines = 1)
+                }
             }
-            button(Icons.Outlined.SkipPrevious, "Previous") { host.control { it.skipToPrevious() } }
-            button(if (m.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (m.playing) "Pause" else "Play", big = true) { host.control { if (m.playing) it.pause() else it.play() } }
-            button(Icons.Outlined.SkipNext, "Next") { host.control { it.skipToNext() } }
+        }
+        Reveal(2) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                @Composable fun button(icon: ImageVector, label: String, big: Boolean = false, onClick: () -> Unit) {
+                    Box(
+                        Modifier.size(if (big) 52.dp else 40.dp).clip(CircleShape).background(if (big) ink.accent else ink.well)
+                            .clickable { touched(); onClick() },
+                        Alignment.Center,
+                    ) { Icon(icon, label, Modifier.size(if (big) 28.dp else 22.dp), tint = if (big) ink.onAccent else ink.text) }
+                }
+                button(Icons.Outlined.SkipPrevious, "Previous") { host.control { it.skipToPrevious() } }
+                button(if (m.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (m.playing) "Pause" else "Play", big = true) { host.control { if (m.playing) it.pause() else it.play() } }
+                button(Icons.Outlined.SkipNext, "Next") { host.control { it.skipToNext() } }
+            }
         }
     }
 }

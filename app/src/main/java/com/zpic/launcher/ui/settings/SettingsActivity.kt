@@ -2028,6 +2028,7 @@ private fun IslandPage(s: Settings, up: Up) {
     val service = SystemActions.isLockServiceOn(context)
     Group("Dynamic island") {
         Toggle("Show the dynamic island", "Around your camera, in every app: what's playing, new notifications, charging and more. Tucked away when there's nothing to show", s.island) { v -> up { it.copy(island = v) } }
+        if (s.island) Toggle("Follow Zpic's theme", "Takes your theme's colours, light or dark, like the rest of Zpic. Off, it's black with your phone's colours. Round the camera it always stays dark", s.islandTheme) { v -> up { it.copy(islandTheme = v) } }
         if (s.island && !service) Note("Needs one permission", "Turn on Zpic screen lock in Accessibility: it draws the island over other apps. It reads nothing on your screen.") {
             FilledTonalButton({ SystemActions.start(context, Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Accessibility") }
         }
@@ -2050,7 +2051,6 @@ private fun IslandPage(s: Settings, up: Up) {
         Range("Move left or right", s.islandNudgeX.coerceIn(-24, 24).toFloat(), -24f..24f, steps = 47, format = { v -> nudge(v.roundToInt(), "right", "left") }) { v -> up { it.copy(islandNudgeX = v.roundToInt()) } }
         Range("Move up or down", s.islandNudgeY.coerceIn(-16, 16).toFloat(), -16f..16f, steps = 31, format = { v -> nudge(v.roundToInt(), "down", "up") }) { v -> up { it.copy(islandNudgeY = v.roundToInt()) } }
         Range("Open card width", s.islandCardWidth.coerceIn(240, 480).toFloat(), 240f..480f, steps = 11, format = { v -> "${v.roundToInt()} dp" }) { v -> up { it.copy(islandCardWidth = (v / 20f).roundToInt() * 20) } }
-        Toggle("Card in your colours", "The open card takes your Material You colours instead of black. Round the camera it stays black", s.islandCardTint) { v -> up { it.copy(islandCardTint = v) } }
     }
     if (s.island) Group("Behaviour") {
         Range("News stays for", s.islandAlertMs.coerceIn(1500, 10_000) / 1000f, 1.5f..10f, steps = 16, format = { v -> "%.1f s".format(v) }) { v -> up { it.copy(islandAlertMs = (v * 2).roundToInt() * 500) } }

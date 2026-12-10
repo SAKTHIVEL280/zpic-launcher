@@ -270,8 +270,8 @@ data class Settings(
     val islandNudgeY: Int = 0,
     /** How wide the open card is, dp (never wider than the screen allows). */
     val islandCardWidth: Int = 360,
-    /** The open card in your Material You colours rather than black. */
-    val islandCardTint: Boolean = false,
+    /** The island takes Zpic's theme (its colours, light or dark) rather than plain black. */
+    val islandTheme: Boolean = true,
     /** How long a moment's news stays, ms. */
     val islandAlertMs: Int = 4000,
     /** How long an open card stays when left alone, ms. */

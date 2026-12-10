@@ -190,23 +190,36 @@ private fun presetScheme(hue: Float, chroma: Float, dark: Boolean): ColorScheme 
     )
 }
 
+/** Whether Zpic is in its dark theme now. Pure black is a dark theme by definition, so it wins over a light system. */
 @Composable
-fun ZpicTheme(settings: Settings, content: @Composable () -> Unit) {
+fun isZpicDark(settings: Settings): Boolean = settings.pureBlack || when (settings.themeMode) {
+    ThemeMode.System -> isSystemInDarkTheme()
+    ThemeMode.Light -> false
+    ThemeMode.Dark -> true
+}
+
+/**
+ * Zpic's colour scheme as the settings make it now, for anything drawn outside Zpic's own screens (the dynamic
+ * island) that should still look like Zpic.
+ */
+@Composable
+fun rememberZpicScheme(settings: Settings, dark: Boolean = isZpicDark(settings)): ColorScheme {
     val context = LocalContext.current
-    // Pure black is a dark theme by definition, so choosing it must win over a light system.
-    val dark = settings.pureBlack || when (settings.themeMode) {
-        ThemeMode.System -> isSystemInDarkTheme()
-        ThemeMode.Light -> false
-        ThemeMode.Dark -> true
-    }
     // The phone's own report wins; the colour Zpic noted when it set the wallpaper is the fallback.
     val seed = rememberWallpaper().accent ?: settings.wallpaperSeed
     // Built only when something it depends on changes. Settings change on every app launch, and a new scheme
     // each time would redraw every screen that reads a colour. The configuration key covers system colours.
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val scheme = remember(settings.palette, settings.customHue, settings.customChroma, settings.pureBlack, dark, seed, configuration) {
+    return remember(settings.palette, settings.customHue, settings.customChroma, settings.pureBlack, dark, seed, configuration) {
         buildScheme(context, settings, dark, seed)
     }
+}
+
+@Composable
+fun ZpicTheme(settings: Settings, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val seed = rememberWallpaper().accent ?: settings.wallpaperSeed
+    val scheme = rememberZpicScheme(settings)
     val type = remember(settings.font) { typographyFor(settings.font) }
     val motion = remember(
         settings.motion, settings.animSpeed, settings.animBounce, settings.motionGestures, settings.gestureHints, settings.motionPress,

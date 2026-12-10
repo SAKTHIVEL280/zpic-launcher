@@ -151,7 +151,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Move left or right", "Dynamic island", "island position nudge align camera lens left right offset"),
     SettingEntry("Move up or down", "Dynamic island", "island position nudge align camera lens up down offset"),
     SettingEntry("Open card width", "Dynamic island", "island card width wide narrow expanded"),
-    SettingEntry("Card in your colours", "Dynamic island", "island colour color material you tint black card"),
+    SettingEntry("Follow Zpic's theme", "Dynamic island", "island theme colour color material you tint black card light dark", shownWhen = "the island is on"),
     SettingEntry("News stays for", "Dynamic island", "island duration how long alert notification time"),
     SettingEntry("Open card closes after", "Dynamic island", "island close timeout card"),
     SettingEntry("Tap opens the app", "Dynamic island", "island tap open app directly"),
