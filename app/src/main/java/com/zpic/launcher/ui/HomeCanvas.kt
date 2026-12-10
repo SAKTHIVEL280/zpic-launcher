@@ -577,7 +577,14 @@ internal fun NotificationPeek(app: AppEntry, w: WaitingApp, s: Settings, colors:
                     androidx.compose.material3.FilledTonalButton({ onLaunch(app, null); onClose() }) { Text("Open app") }
                 }
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    notes.forEach { n -> key(n.key) { NoteCard(n, app, s, onOpen = { if (!DotsService.open(context, n)) onLaunch(app, null); onClose() }) } }
+                    notes.forEach { n -> key(n.key) { NoteCard(n, app, s, onOpen = {
+                        // Through the launch gate like any other way in: a distracting app, or one at its daily limit, gets
+                        // its pause (and the open is counted). The notification itself opened it straight past both.
+                        val day = com.zpic.launcher.data.LaunchGate.day()
+                        if (com.zpic.launcher.data.LaunchGate.decide(s, app.key, day) != com.zpic.launcher.data.Gate.Open || !DotsService.open(context, n)) onLaunch(app, null)
+                        else (context.applicationContext as com.zpic.launcher.ZpicApp).settings.update { com.zpic.launcher.data.LaunchGate.record(it, app.key, day, System.currentTimeMillis()) }
+                        onClose()
+                    }) } }
                 }
                 if (notes.size > 1) androidx.compose.material3.OutlinedButton({ notes.forEach { DotsService.dismiss(it.key) }; onClose() }, Modifier.align(Alignment.End).padding(end = 12.dp, top = 8.dp)) { Text("Clear all") }
             }
@@ -1506,7 +1513,7 @@ fun HomePages(
                 HomeKind.Widget -> {
                     // A stack acts on the widget it's showing.
                     val shown = stackShowing[c.id]?.takeIf { it == c.widgetId || it in c.stack } ?: c.widgetId
-                    if (c.stack.isNotEmpty()) add(Triple(Icons.Outlined.Remove, "Unstack") { arrangement.unstack(c.id, shown) })
+                    if (c.stack.isNotEmpty() && !s.lockLayout) add(Triple(Icons.Outlined.Remove, "Unstack") { arrangement.unstack(c.id, shown) })
                     if (canReconfigure(AppWidgetManager.getInstance(context).getAppWidgetInfo(shown))) add(Triple(Icons.Outlined.Tune, "Setup") { onConfigure(c.copy(widgetId = shown)) })
                 }
                 in com.zpic.launcher.data.ZPIC_WIDGETS -> {
@@ -1737,7 +1744,8 @@ fun HomePages(
                         if (pages > 1) PageChip(Icons.Outlined.Home, if (s.homeMain == pager.currentPage) "Main page" else "Make main", s.homeMain == pager.currentPage) { arrangement.makeMain(pager.currentPage) }
                         // Which page this is: the page dots are hidden while arranging.
                         if (pages > 1) Text("${pager.currentPage + 1} / $pages", Modifier.align(Alignment.CenterVertically).padding(horizontal = 4.dp), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        PageChip(Icons.Outlined.Add, "Add page") {
+                        // A locked layout keeps its pages as they are too.
+                        if (!s.lockLayout) PageChip(Icons.Outlined.Add, "Add page") {
                             val added = arrangement.addPage()
                             // Turned to once the pager has it: scrolled to too soon, the turn was clamped and seemed to do nothing.
                             scope.launch {
@@ -1745,7 +1753,7 @@ fun HomePages(
                                 pager.animateScrollToPage(added, animationSpec = motion.settle())
                             }
                         }
-                        if (pages > 1) PageChip(Icons.Outlined.Delete, "Delete page") { deleting = pager.currentPage }
+                        if (pages > 1 && !s.lockLayout) PageChip(Icons.Outlined.Delete, "Delete page") { deleting = pager.currentPage }
                         // The grid as you see it: app spaces across by down, the same numbers Settings shows.
                         PageChip(Icons.Outlined.GridView, "Grid ${s.homeColumns / 2} × ${s.homeRows / 2}", gridOpen) { gridOpen = !gridOpen }
                     }

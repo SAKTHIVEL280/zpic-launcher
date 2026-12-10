@@ -193,6 +193,10 @@ class MainActivity : ComponentActivity() {
         // A widget still pending with no screen open for it will never be answered: free its binding.
         if (!awaiting) abandonWidget()
         resumeTick.value++
+        // Notification access allowed but its listener not connected (after an update, or killed by the phone): ask
+        // Android to connect it again, or the shelf and dots stayed empty with nothing said.
+        if (SystemActions.isDotsOn(this) && !DotsService.connected.value && android.os.Build.VERSION.SDK_INT >= 24)
+            runCatching { android.service.notification.NotificationListenerService.requestRebind(android.content.ComponentName(this, DotsService::class.java)) }
         app.apps.refreshIfStale()
         app.wallpaperState.refresh()
         syncLockWallpaper()
@@ -238,8 +242,17 @@ class MainActivity : ComponentActivity() {
     private fun Root(settings: Settings) {
         val allApps by app.apps.apps.collectAsState()
         val resumeForMode by resumeTick.collectAsState()
-        // Which apps show where: re-read on every return, since a focus mode's schedule may have started meanwhile.
-        val visibility = remember(settings.modes, settings.manualMode, settings.hidden, settings.drawerFolders, resumeForMode) { AppVisibility.now(settings) }
+        // Which apps show where: re-read on every return, and on the hour while home stays on screen, since a focus mode's
+        // schedule may start or end at any hour (it used to wait for the next return).
+        val hourTick by androidx.compose.runtime.produceState(0L) {
+            while (true) {
+                val c = java.util.Calendar.getInstance()
+                val toNext = (60 - c.get(java.util.Calendar.MINUTE)) * 60_000L - c.get(java.util.Calendar.SECOND) * 1000L
+                kotlinx.coroutines.delay(toNext.coerceAtLeast(1000L) + 500L)
+                value++
+            }
+        }
+        val visibility = remember(settings.modes, settings.manualMode, settings.modeOff, settings.modeOffUntil, settings.hidden, settings.drawerFolders, resumeForMode, hourTick) { AppVisibility.now(settings) }
         val mode = visibility.mode
         val apps = remember(allApps, visibility) { allApps.shownOn(visibility, Surface.Home) { it.key } }
         val waiting by DotsService.waiting.collectAsState()
@@ -740,7 +753,13 @@ class MainActivity : ComponentActivity() {
         if (lockHelp) androidx.compose.material3.AlertDialog(
             onDismissRequest = { lockHelp = false },
             title = { androidx.compose.material3.Text("Allow this gesture?") },
-            text = { androidx.compose.material3.Text("Zpic needs its screen lock turned on in Accessibility. It only locks, shows recent apps or takes a screenshot when you ask, and reads nothing. Or choose another gesture for this.") },
+            text = {
+                androidx.compose.material3.Text(
+                    "Turn on \"Zpic screen lock\" in Accessibility. It only locks, shows recent apps or takes a screenshot when you ask, and reads nothing. Or choose another gesture for this." +
+                        // Installed from outside the Play Store, Android 13 and later grey the switch out until allowed in App info.
+                        if (android.os.Build.VERSION.SDK_INT >= 33) "\n\nIf its switch is greyed out: open App info, tap ⋮ (top right), choose Allow restricted settings, then come back and turn it on." else "",
+                )
+            },
             confirmButton = {
                 androidx.compose.material3.TextButton({
                     lockHelp = false
@@ -748,7 +767,13 @@ class MainActivity : ComponentActivity() {
                 }) { androidx.compose.material3.Text("Turn it on") }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton({ lockHelp = false; openSettings(SettingsActivity.ROUTE_GESTURES) }) { androidx.compose.material3.Text("Change gesture") }
+                androidx.compose.foundation.layout.Row {
+                    if (android.os.Build.VERSION.SDK_INT >= 33) androidx.compose.material3.TextButton({
+                        lockHelp = false
+                        SystemActions.start(this@MainActivity, android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null)))
+                    }) { androidx.compose.material3.Text("App info") }
+                    androidx.compose.material3.TextButton({ lockHelp = false; openSettings(SettingsActivity.ROUTE_GESTURES) }) { androidx.compose.material3.Text("Change gesture") }
+                }
             },
         )
         if (widgetPage >= 0) WidgetSheet(
