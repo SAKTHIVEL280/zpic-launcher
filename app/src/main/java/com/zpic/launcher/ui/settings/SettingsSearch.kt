@@ -141,6 +141,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Keep lock screen matched", "Wallpaper", "lock screen wallpaper same"),
     SettingEntry("Dim wallpaper", "Wallpaper", "darken dim brightness"),
     SettingEntry("Join the screen edge", "Notifications", "shelf edge side join melt corner screen"),
+    SettingEntry("Shelf shape", "Notifications", "shelf shape container circle squircle square cookie clover icon shape custom", shownWhen = "the shelf is on"),
     SettingEntry("Show the dynamic island", "Dynamic island", "dynamic island camera punch hole notch pill music notifications charging"),
     SettingEntry("Music", "Dynamic island", "island music playing cover progress player"),
     SettingEntry("New notifications", "Dynamic island", "island notification alert peek"),

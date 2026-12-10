@@ -78,6 +78,15 @@ internal fun iconShapePath(shape: IconShape, x: Float, y: Float, side: Float): a
 /** Shapes with straight sides, which stretch into a strip by joining two ends; the rest are blobs. */
 internal val IconShape.stretches get() = this == IconShape.Circle || this == IconShape.Squircle || this == IconShape.Square
 
+/** How round a shelf's corners are joined to the screen's edge, as a share of its thickness: blobs join as a pill. */
+internal val IconShape.joinRound get() = when (this) { IconShape.Squircle -> .36f; IconShape.Square -> .2f; else -> .5f }
+
+/** A shape's name as settings show it. */
+internal val IconShape.title get() = when (this) {
+    IconShape.Circle -> "Circle"; IconShape.Squircle -> "Squircle"; IconShape.Square -> "Rounded square"; IconShape.Cookie -> "Cookie"
+    IconShape.Clover -> "Clover"; IconShape.Sunny -> "Sunny"; IconShape.Arch -> "Arch"
+}
+
 /**
  * The notification shelf's outline, in the icon shape. A shape with straight sides (circle, squircle, square) makes
  * a strip with that shape's ends, so a squircle icon gets a squircle-ended shelf. A blob (cookie, clover, sunny,

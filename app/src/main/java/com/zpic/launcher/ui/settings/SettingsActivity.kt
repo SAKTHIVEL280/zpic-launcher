@@ -209,6 +209,7 @@ import com.zpic.launcher.ui.baseWidgetLook
 import com.zpic.launcher.ui.AppPickerSheet
 import com.zpic.launcher.ui.AppMultiPickerSheet
 import com.zpic.launcher.ui.GestureDemo
+import androidx.compose.ui.graphics.drawOutline
 import com.zpic.launcher.ui.GestureKind
 import com.zpic.launcher.ui.title
 import com.zpic.launcher.ui.takesTypeface
@@ -2021,6 +2022,36 @@ private fun AppPickDialog(title: String, apps: List<AppEntry>, s: Settings, init
  * The dynamic island: a black shape that grows out of the camera to show what's playing, a new notification, charging
  * or the sound mode, over every app. It's drawn by Zpic's accessibility service, so it needs that on.
  */
+/** The shelf's shape: the icons' own, or one picked here, each shown as a little shelf. */
+@Composable
+private fun ShelfShapeRow(s: Settings, up: Up) {
+    val scheme = MaterialTheme.colorScheme
+    val haptics = LocalHaptics.current
+    RowSurface(key = "Shelf shape") {
+        Column {
+            TwoLine("Shelf shape", s.shelfShape?.let { "${it.title}, chosen here" } ?: "Follows your icon shape: ${s.iconShape.title}")
+            Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                (listOf<IconShape?>(null) + IconShape.entries).forEach { shape ->
+                    val on = shape == s.shelfShape
+                    val drawn = shape ?: s.iconShape
+                    val fill = if (on) scheme.primary else scheme.onSurfaceVariant.copy(alpha = .45f)
+                    Column(
+                        Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) scheme.secondaryContainer else Color.Transparent)
+                            .selectable(on, role = androidx.compose.ui.semantics.Role.RadioButton) { haptics?.tick(); up { it.copy(shelfShape = shape) } }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        androidx.compose.foundation.Canvas(Modifier.size(width = 60.dp, height = 24.dp)) {
+                            drawOutline(com.zpic.launcher.ui.ShelfShape(drawn, 3, true).createOutline(size, layoutDirection, this), fill)
+                        }
+                        Text(if (shape == null) "Icons" else shape.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, color = if (on) scheme.onSecondaryContainer else scheme.onSurfaceVariant, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun IslandPage(s: Settings, up: Up) {
     @Suppress("UNUSED_VARIABLE") val resumed = LocalResumes.current
@@ -2099,6 +2130,7 @@ private fun NotificationsPage(s: Settings, up: Up) {
             Choice("Order", listOf(true, false), s.shelfNewestFirst, { if (it) "Newest first" else "Oldest first" }, onPick = { v -> up { it.copy(shelfNewestFirst = v) } })
             Choice("Layout", com.zpic.launcher.data.ShelfLayout.entries, s.shelfLayout, { it.title }, hint = "Size the shelf to as little as half a row on home", onPick = { v -> up { it.copy(shelfLayout = v) } })
             Toggle("Join the screen edge", "Placed against the left or right side, the shelf reaches the edge of the screen and flows into it", s.shelfJoinEdge) { v -> up { it.copy(shelfJoinEdge = v) } }
+            ShelfShapeRow(s, up)
             Choice("Alignment", HomeAlign.entries, s.shelfAlign, {
                 when (it) { HomeAlign.Start -> "Start"; HomeAlign.Center -> "Middle"; HomeAlign.End -> "End" }
             }, hint = "Top to bottom on a tall shelf, left to right on a wide one", onPick = { v -> up { it.copy(shelfAlign = v) } })

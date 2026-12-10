@@ -307,6 +307,8 @@ data class Settings(
     val shelfLayout: ShelfLayout = ShelfLayout.Auto,
     /** Against the left or right side of home, the shelf reaches the screen's edge and flows into it. */
     val shelfJoinEdge: Boolean = true,
+    /** The shelf's own shape; null follows the icon shape. */
+    val shelfShape: IconShape? = null,
     /** The app the music widget plays when nothing is playing yet. Picked the first time play is tapped. */
     @Personal val musicApp: String? = null,
     /** Brightness of the wallpaper Zpic last set, region by region, so text can pick a readable colour. */
