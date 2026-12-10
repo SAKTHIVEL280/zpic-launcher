@@ -148,7 +148,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by app.settings.settings.collectAsState()
             // In the dark theme, its own colours when it has them. Writes always go to the stored settings.
-            ZpicTheme(settings) { Root(settings.forTheme(isNightTheme(settings))) }
+            ZpicTheme(settings) {
+                // Something opened from search that isn't an app (a shortcut, a contact): counted as leaving from the app
+                // pages, so coming back finds them, as it does for an app.
+                val fromSearch = remember { { launched.value++; pagesReturn.opened(true, android.os.SystemClock.elapsedRealtime()) } }
+                androidx.compose.runtime.CompositionLocalProvider(com.zpic.launcher.ui.LocalOpenedFromSearch provides fromSearch) {
+                    Root(settings.forTheme(isNightTheme(settings)))
+                }
+            }
         }
     }
 
@@ -527,6 +534,7 @@ class MainActivity : ComponentActivity() {
                         var firstId: androidx.compose.ui.input.pointer.PointerId? = null
                         var secondId: androidx.compose.ui.input.pointer.PointerId? = null
                         var pairLost = false
+                        try {
                         while (true) {
                             val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                             val down = e.changes.filter { it.pressed }
@@ -558,8 +566,11 @@ class MainActivity : ComponentActivity() {
                             } else if (two) e.changes.forEach { it.consume() }
                             if (down.isEmpty()) break
                         }
-                        twoDown[0] = false
-                        if (tracked) swipe.release(scope, motion)
+                        } finally {
+                            // Also when the watch is restarted mid-gesture (a gesture setting changed): its hint used to stay up.
+                            twoDown[0] = false
+                            if (tracked) swipe.release(scope, motion)
+                        }
                         if (two) {
                             val k = path.result(lastDist - startDist, lastX - startX, lastY - startY)
                             val b = bindingFor(k)

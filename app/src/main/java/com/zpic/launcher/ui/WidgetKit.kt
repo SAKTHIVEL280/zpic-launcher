@@ -175,6 +175,9 @@ fun widgetColors(cell: HomeCell, ink: Color, scheme: ColorScheme, paint: WidgetP
     paint.tint?.let { t -> c = c.copy(content = t, muted = t.copy(alpha = .72f)) }
     val a = cell.bgAlpha()
     if (a < 1f) c = c.copy(surface = c.surface.copy(alpha = c.surface.alpha * a), edge = c.edge.copy(alpha = c.edge.alpha * a), glow = c.glow?.let { it.copy(alpha = it.alpha * a) })
+    // With little card left, the text stands on the wallpaper: it takes the wallpaper's own text colour (as the Clear look
+    // does), unless the widget has a colour of its own. The theme's card text was unreadable on some wallpapers.
+    if (a < .35f && paint.tint == null && paint.bg == null) c = c.copy(content = ink, muted = ink.copy(alpha = .72f), track = ink.copy(alpha = .22f), soft = ink.copy(alpha = .12f))
     return c
 }
 

@@ -92,6 +92,8 @@ private object Voice {
     var player: MediaPlayer? = null
     var playing by mutableStateOf<File?>(null)
 
+    private var appContext: Context? = null
+
     /** Lists change when a clip is saved or deleted. */
     var version by mutableLongStateOf(0L)
 
@@ -108,9 +110,12 @@ private object Voice {
             // Ten minutes at most: a note, not a lecture.
             r.setMaxDuration(10 * 60_000)
             r.setOnInfoListener { _, what, _ -> if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) stop() }
+            // A call or another app taking the microphone: stop and keep what there is, rather than show "Recording" over
+            // silence.
+            r.setOnErrorListener { _, _, _ -> stop() }
             r.setOutputFile(f.path)
             r.prepare(); r.start()
-            recorder = r; file = f; recording = cellId; started = System.currentTimeMillis()
+            recorder = r; file = f; recording = cellId; started = System.currentTimeMillis(); appContext = context.applicationContext
         }.onFailure { runCatching { r.release() }; f.delete() }.isSuccess
     }
 
@@ -124,6 +129,8 @@ private object Voice {
         recorder = null; file = null; recording = null
         if (f != null) {
             if (ok && length >= 700) f.renameTo(File(f.parentFile, "${started}_$length.m4a")) else f.delete()
+            // Said, not lost in silence: a take long enough to matter that couldn't be finished.
+            if (!ok && length >= 700) appContext?.let { com.zpic.launcher.system.SystemActions.toast(it, "That recording couldn't be saved") }
         }
         version++
     }

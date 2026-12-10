@@ -96,9 +96,13 @@ private fun ExtraRow(icon: ImageVector, title: String, hint: String, onClick: ()
  * Beyond apps: contacts if allowed, app shortcuts if chosen, and pages of the phone's Settings. Shortcuts are off
  * unless switched on (asked for on GitHub): they crowded the apps being searched for.
  */
+/** Tells home something was opened from search that isn't an app, so coming back finds the app pages. */
+val LocalOpenedFromSearch = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> { {} }
+
 @Composable
 fun SearchExtras(query: String, s: Settings) {
     val context = LocalContext.current
+    val opened = LocalOpenedFromSearch.current
     val launcher = remember { context.getSystemService(LauncherApps::class.java) }
     // Read only once they're wanted: a query of every app's shortcuts is wasted work otherwise.
     val shortcuts by produceState(emptyList<ShortcutInfo>(), s.searchShortcuts) {
@@ -109,7 +113,7 @@ fun SearchExtras(query: String, s: Settings) {
         if (!(s.searchContacts && query.length >= 2)) { value = emptyList(); return@produceState }
         delay(120); value = withContext(Dispatchers.IO) { contacts(context, query) }
     }
-    people.forEach { p -> ExtraRow(Icons.Outlined.Person, p.name, "Contact") { SystemActions.start(context, Intent(Intent.ACTION_VIEW, p.uri)) } }
+    people.forEach { p -> ExtraRow(Icons.Outlined.Person, p.name, "Contact") { if (runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, p.uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) opened() else SystemActions.start(context, Intent(Intent.ACTION_VIEW, p.uri)) } }
     // A shortcut opens its app straight away, so none for apps that are hidden, in a focus mode that's on, or that
     // pause before opening (by hand or past today's limit): those would slip past the hiding and the pause.
     val blocked = remember(s) {
@@ -121,7 +125,7 @@ fun SearchExtras(query: String, s: Settings) {
     }
     val matched = remember(shortcuts, query, blocked) { shortcuts.filter { it.`package` !in blocked && rank(query, (it.shortLabel ?: "").toString()) > 0 }.take(3) }
     matched.forEach { sc ->
-        ExtraRow(Icons.Outlined.ArrowOutward, (sc.shortLabel ?: "").toString(), "Shortcut") { runCatching { launcher.startShortcut(sc, null, null) } }
+        ExtraRow(Icons.Outlined.ArrowOutward, (sc.shortLabel ?: "").toString(), "Shortcut") { if (runCatching { launcher.startShortcut(sc, null, null) }.isSuccess) opened() }
     }
     // Zpic's own settings, opened at the very row, which flashes: every option is a search away.
     val mine = remember(query, s.searchZpicSettings) { if (s.searchZpicSettings && query.trim().length >= 3) com.zpic.launcher.ui.settings.searchSettings(query).take(3) else emptyList() }

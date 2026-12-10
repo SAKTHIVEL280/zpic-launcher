@@ -73,10 +73,18 @@ data class WaitingApp(val packageName: String, val count: Int, val latest: Long,
 
 class DotsService : NotificationListenerService() {
     override fun onListenerConnected() { instance = this; publish(); linked.value = true }
-    override fun onNotificationPosted(sbn: StatusBarNotification?) = publish()
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) = publish()
+    // Coalesced: a chat flood or a download posting many times a second rebuilt every notification each time, on the main
+    // thread. Now a burst becomes one update a moment after it.
+    override fun onNotificationPosted(sbn: StatusBarNotification?) = soon()
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) = soon()
+    // A channel made silent (or loud) shows on the island's next notification, not only once that app posts again.
+    override fun onNotificationRankingUpdate(rankingMap: NotificationListenerService.RankingMap?) = soon()
+
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val publishSoon = Runnable { publish() }
+    private fun soon() { handler.removeCallbacks(publishSoon); handler.postDelayed(publishSoon, 120) }
     // Live activities go too: a call or timer left on the island after notification access was taken away kept showing.
-    override fun onListenerDisconnected() { linked.value = false; instance = null; state.value = emptyList(); live.value = emptyList() }
+    override fun onListenerDisconnected() { handler.removeCallbacks(publishSoon); linked.value = false; instance = null; state.value = emptyList(); live.value = emptyList() }
 
     private fun publish() {
         val all = runCatching { activeNotifications.orEmpty() }.getOrDefault(emptyArray())

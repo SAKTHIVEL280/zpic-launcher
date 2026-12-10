@@ -1249,5 +1249,18 @@ private fun MusicCard(m: IslandMusic, host: IslandHost, rowH: androidx.compose.u
                 button(Icons.Outlined.SkipNext, "Next") { host.control { it.skipToNext() } }
             }
         }
+        // The torch on while music plays: the pill shows the music, so the torch is turned off from here.
+        val torch by host.torch.collectAsState()
+        if (torch) Reveal(3) {
+            Row(
+                Modifier.fillMaxWidth().clip(CircleShape).background(ink.well).clickable { touched(); host.torchOff() }.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.FlashlightOn, null, Modifier.size(20.dp), tint = Color(0xFFFFD36B))
+                Spacer(Modifier.width(10.dp))
+                Text("Torch on", color = ink.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Text("Turn off", color = ink.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
