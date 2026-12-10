@@ -127,7 +127,13 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
     fun forgetApps(gone: (String) -> Boolean) = store.update { s ->
         bySize.clear()
         var g = gridOf(s).filter { !(it.kind == HomeKind.App && it.app != null && gone(it.app)) }
-        g.filter { it.kind == HomeKind.Folder }.forEach { f -> f.apps.filter(gone).forEach { k -> g = withoutFromFolder(g, f.id, k) } }
+        // One app at a time, each time finding the folder afresh: a folder down to one app becomes an app cell with a new
+        // id, and the old id then matched nothing, leaving a cell for an app that's gone.
+        repeat(200) {
+            val f = g.firstOrNull { it.kind == HomeKind.Folder && it.apps.any(gone) } ?: return@repeat
+            g = withoutFromFolder(g, f.id, f.apps.first(gone))
+        }
+        g = g.filter { !(it.kind == HomeKind.App && it.app != null && gone(it.app)) }
         s.copy(grid = if (s.grid == null) null else g, dock = s.dock.filterNot(gone), favorites = s.favorites.filterNot(gone))
     }
 
@@ -146,6 +152,9 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
     fun undo(): Boolean {
         val back = pending.value ?: return false
         pending.value = null
+        // The clock, pinned list, shelf and intention are one of a kind: put back after another was added meanwhile, home
+        // had two (sharing one id).
+        if (back.kind in setOf(HomeKind.Clock, HomeKind.Pins, HomeKind.Shelf, HomeKind.Intention) && gridOf(store.settings.value).any { it.kind == back.kind }) return false
         // Placed, not dropped: dropping onto whatever took its cell meanwhile would fold it into a folder or stack.
         edit { g, s -> placeNear(g, back, s.homeColumns, s.homeRows) }
         return true
@@ -268,10 +277,17 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
         if (c == it.homeColumns && r == it.homeRows) return@update it
         // A home still on the default layout has no saved grid: the default is built for whatever grid is set.
         if (it.grid == null) return@update it.copy(homeColumns = c, homeRows = r)
+        // Changed since by something else (a restored backup, a shared layout, resetting colours): the layouts kept for
+        // other sizes are from before it, and stepping back to one brought the old layout back.
+        if (gridOf(it) != lastSized) bySize.clear()
         bySize[it.homeColumns to it.homeRows] = gridOf(it)
         val back = bySize[c to r]
-        it.copy(homeColumns = c, homeRows = r, grid = back ?: regrid(gridOf(it), it.homeColumns, it.homeRows, c, r))
+        val next = back ?: regrid(gridOf(it), it.homeColumns, it.homeRows, c, r)
+        it.copy(homeColumns = c, homeRows = r, grid = next).also { n -> lastSized = gridOf(n) }
     }
+
+    /** The layout as the last size change left it, to tell whether something else has changed it since. */
+    private var lastSized: List<HomeCell>? = null
 
     /**
      * Puts a home made on an uneven grid onto whole app spaces: an even number of steps each way, and every app and

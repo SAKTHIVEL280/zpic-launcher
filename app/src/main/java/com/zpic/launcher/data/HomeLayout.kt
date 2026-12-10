@@ -221,7 +221,9 @@ fun drop(items: List<HomeCell>, moved: HomeCell, cols: Int, rows: Int): List<Hom
             if (gap < bestGap) { bestGap = gap; best = probe }
         }
     }
-    return if (best != null) rest + best else items
+    // No room anywhere on that page: on to the nearest page that has room, as the message after it says. It used to snap
+    // back to where it started.
+    return if (best != null) rest + best else placeNear(rest, at, cols, rows)
 }
 
 /** How far an item may be resized, in grid cells. Widgets bring their own limits; everything else is free. */
