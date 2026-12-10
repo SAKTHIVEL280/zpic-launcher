@@ -137,9 +137,11 @@ class SwipeFeedback {
         if (kind != this.kind) this.kind = kind
         if (shows != this.shows) this.shows = shows
         travel.floatValue = if (b == null) 0f else amount
-        val now = b != null && abs(amount) >= fire
-        // A tick the moment it would fire, so the finger knows without looking.
-        if (now != armed) { armed = now; if (now) haptics?.tick() }
+        // Armed at the firing distance, and let go of only a little short of it, so a finger resting right at the point
+        // doesn't buzz over and over.
+        val now = b != null && abs(amount) >= if (armed) fire * .85f else fire
+        // A tick the moment it would fire, so the finger knows without looking; none for a gesture set to run quietly.
+        if (now != armed) { armed = now; if (now && shows) haptics?.tick() }
     }
 
     /** Springs back to rest. */

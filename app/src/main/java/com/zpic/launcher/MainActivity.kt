@@ -376,6 +376,17 @@ class MainActivity : ComponentActivity() {
         // The gesture handlers below outlive recompositions, so they call these, which always hold the latest
         // settings: a pause or daily limit set a moment ago applies to the very next swipe.
         val latestGesture by rememberUpdatedState(runGesture)
+        // A gesture that can run now: not "Nothing", not an app that's gone, not arranging a locked layout. One that
+        // can't shows no hint and gives no tick: before, it armed, buzzed and then did nothing.
+        val usableNow: (GestureBinding?) -> GestureBinding? = { b ->
+            b?.takeIf { when (it.action) { Gesture.None -> false; Gesture.App -> apps.any { a -> a.key == it.app }; Gesture.Arrange -> !settings.lockLayout; else -> true } }
+        }
+        val usable by rememberUpdatedState(usableNow)
+        // The one-finger firing distance, for the edge swipe too: it read the shared hint's, which a two-finger gesture
+        // had set to its own.
+        val oneFire = with(density) { 64.dp.toPx() } * settings.gestureReach
+        /** Two fingers are down: a page drag they cut short isn't a released edge swipe. */
+        val twoDown = remember { BooleanArray(1) }
         BackHandler(enabled = true) { }
         // Through a derived state: the sheet's target changes with every drag event, and reading it here re-ran this
         // whole screen on every frame of a pull.
@@ -410,7 +421,7 @@ class MainActivity : ComponentActivity() {
                 }
                 .pointerInput(settings.doubleTap, editor.editing, motion) {
                     if (!editor.editing) detectTapGestures(
-                        onDoubleTap = { at -> if (settings.doubleTap.action != Gesture.None) { haptics.tick(); latestGesture(settings.doubleTap) } },
+                        onDoubleTap = { at -> usable(settings.doubleTap)?.let { haptics.tick(); latestGesture(it) } },
                     )
                 }
                 // Holding empty space arranges home, but only once the hold is clear: a finger that rests and then
@@ -428,8 +439,10 @@ class MainActivity : ComponentActivity() {
                         val early = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                             var ended = false
                             while (!ended) {
-                                val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
-                                ended = c == null || !c.pressed || c.isConsumed || moved(c, viewConfiguration.touchSlop)
+                                val e = awaitPointerEvent()
+                                val c = e.changes.firstOrNull { it.id == down.id }
+                                // A second finger makes it a pinch or two-finger swipe, not a hold.
+                                ended = c == null || !c.pressed || c.isConsumed || moved(c, viewConfiguration.touchSlop) || e.changes.count { it.pressed } > 1
                             }
                             true
                         }
@@ -439,8 +452,10 @@ class MainActivity : ComponentActivity() {
                         val swiped = withTimeoutOrNull(450L) {
                             var result: Boolean? = null
                             while (result == null) {
-                                val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                                val e = awaitPointerEvent()
+                                val c = e.changes.firstOrNull { it.id == down.id }
                                 result = when {
+                                    e.changes.count { it.pressed } > 1 -> true
                                     c == null || !c.pressed -> false
                                     moved(c, viewConfiguration.touchSlop * 2) -> true
                                     else -> null
@@ -466,7 +481,7 @@ class MainActivity : ComponentActivity() {
                         com.zpic.launcher.ui.GestureKind.TwoUp -> settings.twoFingerUp
                         com.zpic.launcher.ui.GestureKind.TwoDown -> settings.twoFingerDown
                         else -> null
-                    }?.takeIf { it.action != Gesture.None }
+                    }.let { usable(it) }
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                         // Over the open app pages or the pause screen the touch is theirs: not even watched, so two fingers
@@ -477,13 +492,21 @@ class MainActivity : ComponentActivity() {
                         // Held once its hint shows: turning the fingers afterwards can't make it another gesture.
                         val path = com.zpic.launcher.ui.TwoFingerPath(slop) { bindingFor(it) != null }
                         var startDist = 0f; var startX = 0f; var startY = 0f; var lastDist = 0f; var lastX = 0f; var lastY = 0f
+                        // The same two fingers throughout: one lifting and another landing used to jump the middle
+                        // against where the first pair started, making a gesture out of nothing.
+                        var firstId: androidx.compose.ui.input.pointer.PointerId? = null
+                        var secondId: androidx.compose.ui.input.pointer.PointerId? = null
+                        var pairLost = false
                         while (true) {
                             val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                             val down = e.changes.filter { it.pressed }
-                            if (down.size >= 2) {
-                                val a = down[0].position; val b = down[1].position
+                            if (down.size >= 2 && !two) { firstId = down[0].id; secondId = down[1].id }
+                            val pa = down.firstOrNull { it.id == firstId }; val pb = down.firstOrNull { it.id == secondId }
+                            if (two && (pa == null || pb == null)) pairLost = true
+                            if (down.size >= 2 && pa != null && pb != null && !pairLost) {
+                                val a = pa.position; val b = pb.position
                                 val d = (a - b).getDistance(); val cx = (a.x + b.x) / 2f; val cy = (a.y + b.y) / 2f
-                                if (!two) { two = true; startDist = d; startX = cx; startY = cy }
+                                if (!two) { two = true; twoDown[0] = true; startDist = d; startX = cx; startY = cy }
                                 lastDist = d; lastX = cx; lastY = cy
                                 e.changes.forEach { it.consume() }
                                 // As it's made: its hint (in the middle for a pinch, at the far edge for a swipe) and home
@@ -505,11 +528,17 @@ class MainActivity : ComponentActivity() {
                             } else if (two) e.changes.forEach { it.consume() }
                             if (down.isEmpty()) break
                         }
+                        twoDown[0] = false
                         if (tracked) swipe.release(scope, motion)
                         if (two) {
-                            val b = bindingFor(path.result(lastDist - startDist, lastX - startX, lastY - startY))
+                            val k = path.result(lastDist - startDist, lastX - startX, lastY - startY)
+                            val b = bindingFor(k)
                             // Home's alone: a pinch over the open app pages or the pause screen is theirs, not home's.
-                            if (b != null && !drawer.isShown && pending == null) { haptics.tick(); latestGesture(b) }
+                            // One tick: its hint already ticked as it armed, unless it ran quietly.
+                            if (b != null && !drawer.isShown && pending == null) {
+                                if (!tracked || k == null || !settings.showsGesture(k)) haptics.tick()
+                                latestGesture(b)
+                            }
                         }
                     }
                 }
@@ -544,7 +573,7 @@ class MainActivity : ComponentActivity() {
                         vertical == false && dx > 0f && !noSide -> settings.swipeRight
                         vertical == false && dx < 0f && !noSide -> settings.swipeLeft
                         else -> null
-                    }?.takeIf { it.action != Gesture.None }
+                    }.let { usable(it) }
                     fun follow() {
                         val b = pending()
                         val dir = when { b == null -> 0; locked != 0 -> locked; vertical == true -> 2; dx > 0f -> 1; else -> -1 }
@@ -612,12 +641,14 @@ class MainActivity : ComponentActivity() {
                 // With more than one page, a swipe right on the first page or left on the last has no page to turn
                 // to: it runs that swipe's gesture instead, with the same hint.
                 onEdgeSwipe = { dx, done ->
-                    val b = (if (dx > 0f) settings.swipeRight else settings.swipeLeft).takeIf { it.action != Gesture.None && !editor.editing && !drawer.isShown }
+                    val b = usable(if (dx > 0f) settings.swipeRight else settings.swipeLeft)?.takeIf { !editor.editing && !drawer.isShown }
                     val kind = if (dx > 0f) com.zpic.launcher.ui.GestureKind.SwipeRight else com.zpic.launcher.ui.GestureKind.SwipeLeft
-                    if (b != null && !done && dx != 0f) swipe.track(b, if (dx > 0f) 1 else -1, dx, swipe.fire, haptics, kind, settings.showsGesture(kind))
+                    // A second finger landing cut the page drag short: that's a two-finger gesture, not this swipe.
+                    val cut = twoDown[0]
+                    if (b != null && !done && dx != 0f && !cut) swipe.track(b, if (dx > 0f) 1 else -1, dx, oneFire, haptics, kind, settings.showsGesture(kind))
                     // Brought all the way back: nothing will run, so nothing shows.
-                    else if (!done && dx == 0f) swipe.track(null, 0, 0f, swipe.fire, null)
-                    if (done) { swipe.release(scope, motion); if (b != null && abs(dx) >= swipe.fire) latestGesture(b) }
+                    else if (!done && (dx == 0f || cut)) swipe.track(null, 0, 0f, oneFire, null)
+                    if (done) { swipe.release(scope, motion); if (b != null && !cut && abs(dx) >= oneFire) latestGesture(b) }
                 },
                 onConfigure = { item -> runCatching { app.widgetHost.startAppWidgetConfigureActivityForResult(this@MainActivity, item.widgetId, 0, REQUEST_SETUP_AGAIN, null) } },
                 toMain = homeHere,
