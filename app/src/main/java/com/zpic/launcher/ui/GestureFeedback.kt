@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -98,19 +99,25 @@ val Gesture.icon: ImageVector get() = when (this) {
 }
 
 /**
- * A swipe on home as it happens: which one it is, how far it has gone, and whether letting go now will run it.
+ * A gesture on home as it happens: which one it is, how far it has gone, and whether letting go now will run it.
  * Only the travel changes on every frame, and it's read in layer blocks alone, so following the finger redraws
  * home without recomposing anything.
  */
 @Stable
 class SwipeFeedback {
-    /** The distance a swipe must travel to count, px. */
+    /** The distance a gesture must travel to count, px. */
     var fire = 1f
     private val travel = mutableFloatStateOf(0f)
-    /** 1 right, -1 left, 2 down, 0 none. */
+    /** Where it shows and which way home gives: 1 right, -1 left, 2 down, -2 up, 3 in the middle (a pinch, a double-tap); 0 none. */
     var dir by mutableIntStateOf(0)
         private set
     var binding by mutableStateOf<GestureBinding?>(null)
+        private set
+    /** Which gesture it is, for its own setting: shown as it's made, or not. */
+    var kind by mutableStateOf<GestureKind?>(null)
+        private set
+    /** Shown as it's made: the hint says what it does and home follows the finger. Off for a gesture set to run quietly. */
+    var shows by mutableStateOf(true)
         private set
     /** Far enough that letting go runs it. */
     var armed by mutableStateOf(false)
@@ -122,9 +129,13 @@ class SwipeFeedback {
         travel.floatValue = 0f
     }
 
-    fun track(b: GestureBinding?, direction: Int, amount: Float, fire: Float, haptics: Haptics?) {
+    fun track(b: GestureBinding?, direction: Int, amount: Float, fire: Float, haptics: Haptics?, kind: GestureKind? = null, shows: Boolean = true) {
+        settling?.cancel()
+        this.fire = fire
         if (b != binding) binding = b
         if (direction != dir) dir = direction
+        if (kind != this.kind) this.kind = kind
+        if (shows != this.shows) this.shows = shows
         travel.floatValue = if (b == null) 0f else amount
         val now = b != null && abs(amount) >= fire
         // A tick the moment it would fire, so the finger knows without looking.
@@ -138,50 +149,86 @@ class SwipeFeedback {
         settling = scope.launch {
             if (!fired) armed = false
             animate(from, 0f, animationSpec = motion.settle()) { v, _ -> travel.floatValue = v }
-            armed = false; binding = null; dir = 0
+            armed = false; binding = null; dir = 0; kind = null
         }
     }
 
-    /** How far along the swipe is, 0 to 1 at the point it fires (and a little past). Read in layer blocks. */
+    /**
+     * A gesture that's made in an instant (a double-tap): its hint pops up in the middle, already filled, for a moment,
+     * then goes, while the gesture runs.
+     */
+    fun flash(b: GestureBinding, kind: GestureKind, shows: Boolean, scope: CoroutineScope, motion: ZpicMotion) {
+        settling?.cancel()
+        settling = scope.launch {
+            this@SwipeFeedback.kind = kind; this@SwipeFeedback.shows = shows
+            binding = b; dir = 3; armed = true
+            animate(0f, fire, animationSpec = motion.effects()) { v, _ -> travel.floatValue = v }
+            kotlinx.coroutines.delay(420)
+            animate(travel.floatValue, 0f, animationSpec = motion.settle()) { v, _ -> travel.floatValue = v }
+            armed = false; binding = null; dir = 0; this@SwipeFeedback.kind = null
+        }
+    }
+
+    /** How far along the gesture is, 0 to 1 at the point it fires (and a little past). Read in layer blocks. */
     val progress: Float get() = (abs(travel.floatValue) / fire.coerceAtLeast(1f)).coerceIn(0f, 1.4f)
 
     /** Gives a little and then resists, never passing [limit]. */
     private fun rubber(v: Float, limit: Float): Float = v.sign * limit * (1f - 1f / (abs(v) / limit * .6f + 1f))
 
+    private val pinch get() = kind == GestureKind.PinchIn || kind == GestureKind.PinchOut
+
     /** How far home moves sideways with the finger, px. Read in layer blocks. */
     // A small give, a quarter of the firing distance at most: home sliding further read as too much.
-    fun pullX(follows: Boolean = true): Float = if (follows && (dir == 1 || dir == -1)) rubber(travel.floatValue, fire * .22f) else 0f
-    fun pullY(follows: Boolean = true): Float = if (follows && dir == 2) rubber(travel.floatValue, fire * .22f) else 0f
+    fun pullX(follows: Boolean = true): Float = if (follows && shows && (dir == 1 || dir == -1)) rubber(travel.floatValue, fire * .22f) else 0f
+    fun pullY(follows: Boolean = true): Float = if (follows && shows && (dir == 2 || dir == -2)) rubber(travel.floatValue, fire * .22f) else 0f
+
+    /** How much home shrinks under a pinch in, or grows under a pinch out, as a scale. Read in layer blocks. */
+    fun pinchScale(follows: Boolean = true): Float {
+        if (!follows || !shows || !pinch || dir != 3) return 1f
+        val give = abs(rubber(travel.floatValue, fire * .5f)) / fire.coerceAtLeast(1f)
+        return if (kind == GestureKind.PinchIn) 1f - give * .09f else 1f + give * .06f
+    }
+
+    /** Whether home is moving sideways or in scale with a gesture now, which pulls joined shelves off the screen's edge. */
+    fun shiftsHome(follows: Boolean): Boolean = follows && shows && binding != null && (dir == 1 || dir == -1 || (dir == 3 && pinch))
 }
 
+/** Whether [kind] shows as it's made (its hint, and home following), by the settings. */
+fun Settings.showsGesture(kind: GestureKind) = kind.name !in gestureQuiet
+
 /**
- * While swiping on home, a pill slides in from the edge the swipe pulls away from and says what letting go will do.
- * It fills with the theme's colour the moment the swipe is far enough.
+ * While making a gesture on home, a pill says what letting go will do: sliding in from the edge a swipe pulls away
+ * from, or growing in the middle for a pinch or double-tap. It fills with the theme's colour the moment the gesture
+ * is far enough. An app shows its own icon.
  */
 @Composable
 fun GestureHint(swipe: SwipeFeedback, apps: List<AppEntry>, s: Settings) {
     val b = swipe.binding ?: return
     val dir = swipe.dir
-    if (dir == 0) return
+    if (dir == 0 || !swipe.shows) return
     val scheme = MaterialTheme.colorScheme
     val armed = swipe.armed
     val bg by animateColorAsState(if (armed) scheme.primary else scheme.surfaceContainerHighest, LocalMotion.current.effects(), label = "hint")
     val fg by animateColorAsState(if (armed) scheme.onPrimary else scheme.onSurface, LocalMotion.current.effects(), label = "hintInk")
-    val name = b.action.title(apps.firstOrNull { it.key == b.app }?.label(s))
-    Box(Modifier.fillMaxSize().statusBarsPadding().padding(16.dp), when (dir) { 1 -> Alignment.CenterStart; -1 -> Alignment.CenterEnd; else -> Alignment.TopCenter }) {
+    val app = if (b.action == Gesture.App) apps.firstOrNull { it.key == b.app } else null
+    val name = b.action.title(app?.label(s))
+    val align = when (dir) { 1 -> Alignment.CenterStart; -1 -> Alignment.CenterEnd; 2 -> Alignment.TopCenter; -2 -> Alignment.BottomCenter; else -> Alignment.Center }
+    Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp).padding(bottom = if (dir == -2) 48.dp else 0.dp), align) {
         Row(
             Modifier.graphicsLayer {
                 val p = swipe.progress
                 val shown = FastOutSlowInEasing.transform((p / .5f).coerceIn(0f, 1f))
                 alpha = shown
-                val k = .82f + .18f * p.coerceAtMost(1f) + (if (p > 1f) (p - 1f) * .15f else 0f)
+                // In the middle it grows from smaller, as if coming toward you; at an edge it slides in from it.
+                val k = (if (dir == 3) .7f + .3f * shown else .82f + .18f * p.coerceAtMost(1f)) + (if (p > 1f) (p - 1f) * .15f else 0f)
                 scaleX = k; scaleY = k
                 val slide = (1f - shown) * 24.dp.toPx()
-                when (dir) { 1 -> translationX = -slide; -1 -> translationX = slide; else -> translationY = -slide }
+                when (dir) { 1 -> translationX = -slide; -1 -> translationX = slide; 2 -> translationY = -slide; -2 -> translationY = slide }
             }.clip(CircleShape).background(bg).padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(32.dp).clip(CircleShape).background(fg.copy(alpha = .12f)), Alignment.Center) {
+            if (app != null) AppIcon(app, s, 32, rememberIconColors(scheme.onSurface, s))
+            else Box(Modifier.size(32.dp).clip(CircleShape).background(fg.copy(alpha = .12f)), Alignment.Center) {
                 Icon(b.action.icon, null, Modifier.size(18.dp), tint = fg)
             }
             Spacer(Modifier.width(10.dp))
@@ -214,11 +261,11 @@ enum class GestureKind { SwipeUp, SwipeDown, SwipeLeft, SwipeRight, DoubleTap, P
 
 /**
  * A small phone that shows the gesture being made, over and over: a fingertip travels across its screen and leaves a
- * fading trail, then what the gesture does pops up in the middle. It makes clear which way "swipe left" goes, which a
+ * fading trail, then what the gesture does pops up in the middle (an app as its own icon). It makes clear which way "swipe left" goes, which a
  * word alone didn't. Still, with an arrow, when motion is reduced.
  */
 @Composable
-fun GestureDemo(kind: GestureKind, action: Gesture, modifier: Modifier = Modifier) {
+fun GestureDemo(kind: GestureKind, action: Gesture, modifier: Modifier = Modifier, app: AppEntry? = null, s: Settings? = null) {
     val scheme = MaterialTheme.colorScheme
     val motion = LocalMotion.current
     val still = motion.reduced
@@ -310,6 +357,7 @@ fun GestureDemo(kind: GestureKind, action: Gesture, modifier: Modifier = Modifie
             }
         }
         // What it does, popping up once the gesture is made.
+        val iconDp = (maxWidth.value * .34f).toInt().coerceAtLeast(12)
         if (action != Gesture.None) Box(
             Modifier.size(maxWidth * .44f).graphicsLayer {
                 val now = t?.value ?: 1f
@@ -319,6 +367,10 @@ fun GestureDemo(kind: GestureKind, action: Gesture, modifier: Modifier = Modifie
                 scaleX = k; scaleY = k
             }.clip(CircleShape).background(scheme.primaryContainer),
             Alignment.Center,
-        ) { Icon(action.icon, null, Modifier.fillMaxSize(.56f), tint = scheme.onPrimaryContainer) }
+        ) {
+            // An app shows its own icon, not a generic symbol.
+            if (app != null && s != null) AppIcon(app, s, iconDp, rememberIconColors(scheme.onPrimaryContainer, s))
+            else Icon(action.icon, null, Modifier.fillMaxSize(.56f), tint = scheme.onPrimaryContainer)
+        }
     }
 }

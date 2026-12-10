@@ -104,6 +104,8 @@ data class Settings(
     val motionGestures: Boolean = true,
     /** While swiping on home, a small label says what letting go will do. */
     val gestureHints: Boolean = true,
+    /** Gestures (by [com.zpic.launcher.ui.GestureKind] name) that run without showing anything as they're made. */
+    val gestureQuiet: Set<String> = emptySet(),
     /** How far a swipe must travel to count, as a share of the usual distance. */
     val gestureReach: Float = 1f,
     /** Icons and widgets sink a little under the finger. */

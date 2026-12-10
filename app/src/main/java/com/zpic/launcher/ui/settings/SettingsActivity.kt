@@ -209,9 +209,9 @@ import com.zpic.launcher.ui.baseWidgetLook
 import com.zpic.launcher.ui.AppPickerSheet
 import com.zpic.launcher.ui.AppMultiPickerSheet
 import com.zpic.launcher.ui.GestureDemo
-import androidx.compose.ui.graphics.drawOutline
 import com.zpic.launcher.ui.GestureKind
 import com.zpic.launcher.ui.title
+import androidx.compose.ui.graphics.drawOutline
 import com.zpic.launcher.ui.takesTypeface
 import com.zpic.launcher.ui.icon
 import com.zpic.launcher.ui.ClockFace
@@ -1878,14 +1878,41 @@ private fun GesturesPage(s: Settings, up: Up) {
         GestureRow("Two-finger swipe right", GestureKind.TwoRight, s.twoFingerRight, s) { v -> up { it.copy(twoFingerRight = v) } }
     }
     Group("Feel") {
-        Toggle("Show what a swipe will do", "While you swipe, a small label says what letting go does", s.gestureHints) { v -> up { it.copy(gestureHints = v) } }
-        Toggle("Home follows your finger", "Home gives a little as you swipe, then springs back", s.motionGestures) { v -> up { it.copy(motionGestures = v) } }
+        Toggle("Show what a gesture will do", "While you make one, a small label says what letting go does: at the edge for a swipe, in the middle for a pinch or double-tap", s.gestureHints) { v -> up { it.copy(gestureHints = v) } }
+        Toggle("Home follows your finger", "Home gives a little as you swipe, draws in or spreads as you pinch, then springs back", s.motionGestures) { v -> up { it.copy(motionGestures = v) } }
+        if (s.gestureHints || s.motionGestures) GestureEachRow(s, up)
         Range("Swipe distance", s.gestureReach, .5f..2f, format = { when { it < .8f -> "Short"; it > 1.3f -> "Long"; else -> "Normal" } }) { v -> up { it.copy(gestureReach = v) } }
     }
     val uses = listOf(s.swipeDown, s.swipeLeft, s.swipeRight, s.doubleTap, s.pinchIn, s.pinchOut, s.twoFingerUp, s.twoFingerDown, s.twoFingerLeft, s.twoFingerRight).any { it.action in serviceGestures }
     if (uses && !SystemActions.isLockServiceOn(context)) Group("Permission") {
         Note("Needs one permission", "Turn on Zpic screen lock in Accessibility. It only locks, shows recent apps or takes a screenshot when you ask, and reads nothing.") {
             FilledTonalButton({ SystemActions.start(context, Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Accessibility") }
+        }
+    }
+}
+
+/** Which gestures show as they're made (their hint, and home following), each on or off. */
+@Composable
+private fun GestureEachRow(s: Settings, up: Up) {
+    val haptics = LocalHaptics.current
+    val all = listOf(
+        GestureKind.SwipeDown to "Swipe down", GestureKind.SwipeLeft to "Swipe left", GestureKind.SwipeRight to "Swipe right",
+        GestureKind.DoubleTap to "Double-tap", GestureKind.PinchIn to "Pinch in", GestureKind.PinchOut to "Pinch out",
+        GestureKind.TwoUp to "Two fingers up", GestureKind.TwoDown to "Two fingers down", GestureKind.TwoLeft to "Two fingers left", GestureKind.TwoRight to "Two fingers right",
+    )
+    RowSurface(key = "Animate each gesture") {
+        Column {
+            TwoLine("Animate each gesture", "Tap one to make it run quietly, with no label and no movement as you make it")
+            androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                all.forEach { (kind, label) ->
+                    val on = kind.name !in s.gestureQuiet
+                    androidx.compose.material3.FilterChip(
+                        on, { haptics?.tick(); up { it.copy(gestureQuiet = if (on) it.gestureQuiet + kind.name else it.gestureQuiet - kind.name) } },
+                        { Text(label) },
+                        leadingIcon = if (on) { { Icon(Icons.Outlined.Check, null, Modifier.size(18.dp)) } } else null,
+                    )
+                }
+            }
         }
     }
 }
@@ -1905,7 +1932,7 @@ private fun GestureRow(title: String, kind: GestureKind, binding: GestureBinding
     val needsLock = binding.action in serviceGestures && !SystemActions.isLockServiceOn(LocalContext.current)
     RowSurface(if (fixed == null) Modifier.clickable { haptics?.tick(); choosing = true } else Modifier, key = title) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            GestureDemo(kind, binding.action, Modifier.size(width = 52.dp, height = 84.dp))
+            GestureDemo(kind, binding.action, Modifier.size(width = 52.dp, height = 84.dp), apps.firstOrNull { it.key == binding.app }, s)
             Column(Modifier.weight(1f).padding(start = 18.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(
@@ -1920,7 +1947,7 @@ private fun GestureRow(title: String, kind: GestureKind, binding: GestureBinding
     if (choosing) ModalBottomSheet({ choosing = false }, sheetState = rememberFullSheetState()) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
             Row(Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                GestureDemo(kind, binding.action, Modifier.size(width = 44.dp, height = 72.dp))
+                GestureDemo(kind, binding.action, Modifier.size(width = 44.dp, height = 72.dp), apps.firstOrNull { it.key == binding.app }, s)
                 Text(title, Modifier.padding(start = 16.dp), style = MaterialTheme.typography.headlineSmall)
             }
             gestureChoices.forEach { g ->

@@ -85,6 +85,7 @@ import com.zpic.launcher.ui.LocalMotion
 import com.zpic.launcher.ui.PauseOverlay
 import com.zpic.launcher.ui.ZpicTheme
 import com.zpic.launcher.ui.rememberIconColors
+import com.zpic.launcher.ui.showsGesture
 import com.zpic.launcher.ui.settings.SettingsActivity
 import com.zpic.launcher.ui.rememberWallpaper
 import com.zpic.launcher.system.isLight
@@ -407,9 +408,18 @@ class MainActivity : ComponentActivity() {
                         scope.launch { kotlinx.coroutines.delay(160); if (!touching[0]) drawer.settleIfLoose() }
                     }
                 }
-                .pointerInput(settings.doubleTap, editor.editing, motion) {
+                .pointerInput(settings.doubleTap, editor.editing, motion, settings.gestureQuiet) {
                     if (!editor.editing) detectTapGestures(
-                        onDoubleTap = { at -> if (settings.doubleTap.action != Gesture.None) { haptics.tick(); latestGesture(settings.doubleTap) } },
+                        onDoubleTap = { at ->
+                            val b = settings.doubleTap
+                            if (b.action != Gesture.None) {
+                                haptics.tick()
+                                // Its hint pops up in the middle for a moment, a beat before it runs, so it's seen.
+                                val shows = motion.hints && settings.showsGesture(com.zpic.launcher.ui.GestureKind.DoubleTap)
+                                if (shows) { swipe.flash(b, com.zpic.launcher.ui.GestureKind.DoubleTap, true, scope, motion); scope.launch { kotlinx.coroutines.delay(280); latestGesture(b) } }
+                                else latestGesture(b)
+                            }
+                        },
                     )
                 }
                 // Holding empty space arranges home, but only once the hold is clear: a finger that rests and then
@@ -454,14 +464,25 @@ class MainActivity : ComponentActivity() {
                 // Two fingers: a pinch in or out, or a swipe up, down, left or right together. Watched before anything else sees the
                 // touch, and once a second finger is down the touch is theirs, so the one-finger swipes and the pages
                 // under it don't also act on it.
-                .pointerInput(settings.pinchIn, settings.pinchOut, settings.twoFingerUp, settings.twoFingerDown, settings.twoFingerLeft, settings.twoFingerRight, editor.editing) {
+                .pointerInput(settings.pinchIn, settings.pinchOut, settings.twoFingerUp, settings.twoFingerDown, settings.twoFingerLeft, settings.twoFingerRight, editor.editing, settings.gestureQuiet, motion) {
                     if (editor.editing) return@pointerInput
+                    val slop = 56.dp.toPx()
+                    fun bindingFor(k: com.zpic.launcher.ui.GestureKind?) = when (k) {
+                        com.zpic.launcher.ui.GestureKind.PinchIn -> settings.pinchIn
+                        com.zpic.launcher.ui.GestureKind.PinchOut -> settings.pinchOut
+                        com.zpic.launcher.ui.GestureKind.TwoLeft -> settings.twoFingerLeft
+                        com.zpic.launcher.ui.GestureKind.TwoRight -> settings.twoFingerRight
+                        com.zpic.launcher.ui.GestureKind.TwoUp -> settings.twoFingerUp
+                        com.zpic.launcher.ui.GestureKind.TwoDown -> settings.twoFingerDown
+                        else -> null
+                    }?.takeIf { it.action != Gesture.None }
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                         // Over the open app pages or the pause screen the touch is theirs: not even watched, so two fingers
                         // can still scroll there.
                         if (drawer.isShown || pending != null) return@awaitEachGesture
                         var two = false
+                        var tracked = false
                         var startDist = 0f; var startX = 0f; var startY = 0f; var lastDist = 0f; var lastX = 0f; var lastY = 0f
                         while (true) {
                             val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
@@ -472,26 +493,32 @@ class MainActivity : ComponentActivity() {
                                 if (!two) { two = true; startDist = d; startX = cx; startY = cy }
                                 lastDist = d; lastX = cx; lastY = cy
                                 e.changes.forEach { it.consume() }
+                                // As it's made: its hint (in the middle for a pinch, at the far edge for a swipe) and home
+                                // giving with the fingers, read early from a third of the distance that runs it.
+                                val k = com.zpic.launcher.ui.twoFingerKind(lastDist - startDist, lastX - startX, lastY - startY, slop * .3f)
+                                val nb = bindingFor(k)
+                                if (k != null && nb != null && !drawer.isShown && pending == null) {
+                                    val (dir, amount) = when (k) {
+                                        com.zpic.launcher.ui.GestureKind.PinchIn -> 3 to startDist - lastDist
+                                        com.zpic.launcher.ui.GestureKind.PinchOut -> 3 to lastDist - startDist
+                                        com.zpic.launcher.ui.GestureKind.TwoLeft, com.zpic.launcher.ui.GestureKind.TwoRight -> (if (lastX > startX) 1 else -1) to lastX - startX
+                                        else -> (if (lastY > startY) 2 else -2) to lastY - startY
+                                    }
+                                    swipe.track(nb, dir, amount, slop, haptics, k, settings.showsGesture(k))
+                                    tracked = true
+                                } else if (tracked) swipe.track(null, 0, 0f, slop, null)
                             } else if (two) e.changes.forEach { it.consume() }
                             if (down.isEmpty()) break
                         }
+                        if (tracked) swipe.release(scope, motion)
                         if (two) {
-                            val slop = 56.dp.toPx()
-                            val b = when (com.zpic.launcher.ui.twoFingerKind(lastDist - startDist, lastX - startX, lastY - startY, slop)) {
-                                com.zpic.launcher.ui.GestureKind.PinchIn -> settings.pinchIn
-                                com.zpic.launcher.ui.GestureKind.PinchOut -> settings.pinchOut
-                                com.zpic.launcher.ui.GestureKind.TwoLeft -> settings.twoFingerLeft
-                                com.zpic.launcher.ui.GestureKind.TwoRight -> settings.twoFingerRight
-                                com.zpic.launcher.ui.GestureKind.TwoUp -> settings.twoFingerUp
-                                com.zpic.launcher.ui.GestureKind.TwoDown -> settings.twoFingerDown
-                                else -> null
-                            }
+                            val b = bindingFor(com.zpic.launcher.ui.twoFingerKind(lastDist - startDist, lastX - startX, lastY - startY, slop))
                             // Home's alone: a pinch over the open app pages or the pause screen is theirs, not home's.
                             if (b != null && b.action != Gesture.None && !drawer.isShown && pending == null) { haptics.tick(); latestGesture(b) }
                         }
                     }
                 }
-                .pointerInput(settings.swipeDown, settings.swipeLeft, settings.swipeRight, editor.editing, settings.gestureReach, motion) {
+                .pointerInput(settings.swipeDown, settings.swipeLeft, settings.swipeRight, editor.editing, settings.gestureReach, motion, settings.gestureQuiet) {
                     if (editor.editing) return@pointerInput
                     var vertical: Boolean? = null
                     var engaged = false
@@ -520,7 +547,8 @@ class MainActivity : ComponentActivity() {
                         val b = pending()
                         val dir = when { b == null -> 0; locked != 0 -> locked; vertical == true -> 2; dx > 0f -> 1; else -> -1 }
                         val amount = if (dir == 2) dy else dx
-                        swipe.track(b, dir, amount, fire, haptics)
+                        val kind = when (dir) { 2 -> com.zpic.launcher.ui.GestureKind.SwipeDown; 1 -> com.zpic.launcher.ui.GestureKind.SwipeRight; else -> com.zpic.launcher.ui.GestureKind.SwipeLeft }
+                        swipe.track(b, dir, amount, fire, haptics, kind, settings.showsGesture(kind))
                         // Half way to firing, where its hint has fully shown: early enough to hold, late enough that a
                         // thumb arc starting nearly level and bending up into a swipe up isn't caught sideways.
                         if (locked == 0 && b != null && abs(amount) >= fire * .5f) locked = dir
@@ -564,7 +592,11 @@ class MainActivity : ComponentActivity() {
             // The search widget opens Zpic's own search: the app pages with the keyboard up.
             val openSearch = remember(drawer) { { drawer.open(); focusSearch = true } }
             // With the app pages over it, home's widgets rest: nothing on it can be seen.
-            androidx.compose.runtime.CompositionLocalProvider(com.zpic.launcher.ui.LocalOpenSearch provides openSearch, com.zpic.launcher.ui.LocalHomeCovered provides drawerUp) {
+            // Home moved as a whole (pulled by a gesture, shrinking under the app pages, settling back on return): joined
+            // shelves melt off the screen's edge for it, as they do for a page turn, rather than leaving a gap.
+            val follows = motion.gestures
+            val shifted = remember(follows) { { swipe.shiftsHome(follows) || drawer.value > .002f || leaving.value < .999f } }
+            androidx.compose.runtime.CompositionLocalProvider(com.zpic.launcher.ui.LocalOpenSearch provides openSearch, com.zpic.launcher.ui.LocalHomeCovered provides drawerUp, com.zpic.launcher.ui.LocalHomeShifted provides shifted) {
             HomePages(
                 apps, settings, dots, waiting, ink, iconColors, resume, home, mode?.page ?: -1, editor,
                 onLaunch = open,
@@ -577,7 +609,8 @@ class MainActivity : ComponentActivity() {
                 // to: it runs that swipe's gesture instead, with the same hint.
                 onEdgeSwipe = { dx, done ->
                     val b = (if (dx > 0f) settings.swipeRight else settings.swipeLeft).takeIf { it.action != Gesture.None && !editor.editing && !drawer.isShown }
-                    if (b != null && !done) swipe.track(b, if (dx > 0f) 1 else -1, dx, swipe.fire, haptics)
+                    val kind = if (dx > 0f) com.zpic.launcher.ui.GestureKind.SwipeRight else com.zpic.launcher.ui.GestureKind.SwipeLeft
+                    if (b != null && !done) swipe.track(b, if (dx > 0f) 1 else -1, dx, swipe.fire, haptics, kind, settings.showsGesture(kind))
                     if (done) { swipe.release(scope, motion); if (b != null && abs(dx) >= swipe.fire) latestGesture(b) }
                 },
                 onConfigure = { item -> runCatching { app.widgetHost.startAppWidgetConfigureActivityForResult(this@MainActivity, item.widgetId, 0, REQUEST_SETUP_AGAIN, null) } },
@@ -586,7 +619,8 @@ class MainActivity : ComponentActivity() {
                     // Clamped: the sheet's spring may pass 1, and home mustn't move on past where it rests.
                     val p = drawer.value.coerceIn(0f, 1f)
                     val shrink = when (effect) { com.zpic.launcher.data.DrawerEffect.Rise -> .08f; com.zpic.launcher.data.DrawerEffect.Fade -> .05f; com.zpic.launcher.data.DrawerEffect.Slide -> .03f; com.zpic.launcher.data.DrawerEffect.Grow -> .06f }
-                    val s = (1f - p * shrink) * leaving.value
+                    // A pinch draws home in a little, or spreads it, as the fingers move.
+                    val s = (1f - p * shrink) * leaving.value * swipe.pinchScale(motion.gestures)
                     scaleX = s; scaleY = s
                     alpha = 1f - (p * if (effect == com.zpic.launcher.data.DrawerEffect.Slide) 1.4f else 2.4f).coerceIn(0f, 1f)
                     translationY = if (effect == com.zpic.launcher.data.DrawerEffect.Rise) -p * 64.dp.toPx() else 0f
