@@ -108,7 +108,7 @@ class SwipeFeedback {
     /** The distance a gesture must travel to count, px. */
     var fire = 1f
     private val travel = mutableFloatStateOf(0f)
-    /** Where it shows and which way home gives: 1 right, -1 left, 2 down, -2 up, 3 in the middle (a pinch, a double-tap); 0 none. */
+    /** Where it shows and which way home gives: 1 right, -1 left, 2 down, -2 up, 3 in the middle (a pinch); 0 none. */
     var dir by mutableIntStateOf(0)
         private set
     var binding by mutableStateOf<GestureBinding?>(null)
@@ -153,22 +153,6 @@ class SwipeFeedback {
         }
     }
 
-    /**
-     * A gesture that's made in an instant (a double-tap): its hint pops up in the middle, already filled, for a moment,
-     * then goes, while the gesture runs.
-     */
-    fun flash(b: GestureBinding, kind: GestureKind, shows: Boolean, scope: CoroutineScope, motion: ZpicMotion) {
-        settling?.cancel()
-        settling = scope.launch {
-            this@SwipeFeedback.kind = kind; this@SwipeFeedback.shows = shows
-            binding = b; dir = 3; armed = true
-            animate(0f, fire, animationSpec = motion.effects()) { v, _ -> travel.floatValue = v }
-            kotlinx.coroutines.delay(420)
-            animate(travel.floatValue, 0f, animationSpec = motion.settle()) { v, _ -> travel.floatValue = v }
-            armed = false; binding = null; dir = 0; this@SwipeFeedback.kind = null
-        }
-    }
-
     /** How far along the gesture is, 0 to 1 at the point it fires (and a little past). Read in layer blocks. */
     val progress: Float get() = (abs(travel.floatValue) / fire.coerceAtLeast(1f)).coerceIn(0f, 1.4f)
 
@@ -198,7 +182,7 @@ fun Settings.showsGesture(kind: GestureKind) = kind.name !in gestureQuiet
 
 /**
  * While making a gesture on home, a pill says what letting go will do: sliding in from the edge a swipe pulls away
- * from, or growing in the middle for a pinch or double-tap. It fills with the theme's colour the moment the gesture
+ * from, or growing in the middle for a pinch. It fills with the theme's colour the moment the gesture
  * is far enough. An app shows its own icon.
  */
 @Composable

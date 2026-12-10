@@ -408,18 +408,9 @@ class MainActivity : ComponentActivity() {
                         scope.launch { kotlinx.coroutines.delay(160); if (!touching[0]) drawer.settleIfLoose() }
                     }
                 }
-                .pointerInput(settings.doubleTap, editor.editing, motion, settings.gestureQuiet) {
+                .pointerInput(settings.doubleTap, editor.editing, motion) {
                     if (!editor.editing) detectTapGestures(
-                        onDoubleTap = { at ->
-                            val b = settings.doubleTap
-                            if (b.action != Gesture.None) {
-                                haptics.tick()
-                                // Its hint pops up in the middle for a moment, a beat before it runs, so it's seen.
-                                val shows = motion.hints && settings.showsGesture(com.zpic.launcher.ui.GestureKind.DoubleTap)
-                                if (shows) { swipe.flash(b, com.zpic.launcher.ui.GestureKind.DoubleTap, true, scope, motion); scope.launch { kotlinx.coroutines.delay(280); latestGesture(b) } }
-                                else latestGesture(b)
-                            }
-                        },
+                        onDoubleTap = { at -> if (settings.doubleTap.action != Gesture.None) { haptics.tick(); latestGesture(settings.doubleTap) } },
                     )
                 }
                 // Holding empty space arranges home, but only once the hold is clear: a finger that rests and then

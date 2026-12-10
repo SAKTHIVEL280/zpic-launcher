@@ -31,7 +31,7 @@ Zpic feels like the phone's own launcher, until you want it to be more. Material
 
 - **Home, arranged your way.** A fine grid up to 16 × 20, several pages, folders, widget stacks, a notification shelf, an advanced dock and undo. Hold anything to move it, pull a corner to resize, pinch in to arrange.
 - **Widgets that belong.** Glance, music, calendar, timer, notes, voice notes, world clock, screen time, games and more, drawn by Zpic to fit any size and take your theme's colours. Android's own widgets get their own page in the picker.
-- **Gestures for everything.** Swipes, double-tap, pinches and two-finger swipes, each bound to what you like, each shown being made, and each with a live hint as you make it (an app by its own icon), on or off one by one.
+- **Gestures for everything.** Swipes, double-tap, pinches and two-finger swipes, each bound to what you like, each shown being made, and every swipe and pinch with a live hint as you make it (an app by its own icon), on or off one by one.
 - **Customization that stays out of the way.** Every option is one search away, sections are a tap apart, and the fine-tuning waits under More options.
 
 ## Get started
