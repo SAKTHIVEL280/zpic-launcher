@@ -1,0 +1,5 @@
+Zpic 2.0
+- Dynamic island round your camera in every app: music, live calls, timers and directions, new notifications, charging. Follows your theme; tap elsewhere to close.
+- Notification shelf can join the screen edge, and take its own shape.
+- Every swipe and pinch shows what it'll do as you make it, each on or off, and can't turn into another midway.
+- Many fixes from a full review: widgets, focus modes, backup, search, arranging home.
