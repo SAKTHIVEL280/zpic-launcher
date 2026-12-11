@@ -117,8 +117,9 @@ import com.zpic.launcher.data.Settings
 import com.zpic.launcher.data.evalMath
 import com.zpic.launcher.data.formatNumber
 import com.zpic.launcher.data.label
+import com.zpic.launcher.data.appChoices
+import com.zpic.launcher.data.matching
 import com.zpic.launcher.system.SystemActions
-import com.zpic.launcher.data.rank
 import com.zpic.launcher.data.sectionOf
 import com.zpic.launcher.icons.IconColors
 import kotlinx.coroutines.launch
@@ -159,18 +160,11 @@ fun AppDrawer(
     val isSearching = query.isNotBlank()
     var openFolder by remember { mutableStateOf<DrawerFolder?>(null) }
 
+    // Listed and searched as every app list is (appChoices), so the pickers find what the app pages find.
     val visible = remember(apps, visibility, settings.renamed, isSearching) {
-        apps.shownOn(visibility, if (isSearching) Surface.Search else Surface.AppList) { it.key }
-            .map { it to it.label(settings) }
-            .sortedWith(compareBy<Pair<AppEntry, String>> { sectionOf(it.second).let { c -> if (c == '#') '\u0000' else c } }.thenBy { it.second.lowercase() })
+        appChoices(apps, settings, visibility, if (isSearching) Surface.Search else Surface.AppList)
     }
-    val results = remember(visible, query, settings.launchCounts) {
-        visible.mapNotNull { (a, l) ->
-            // A renamed app is still found by the name it came with.
-            maxOf(rank(query, l), if (l != a.systemLabel) rank(query, a.systemLabel) else 0).takeIf { it > 0 }?.let { Triple(a, l, it) }
-        }.sortedWith(compareByDescending<Triple<AppEntry, String, Int>> { it.third }.thenByDescending { settings.launchCounts[it.first.key] ?: 0 })
-            .map { it.first to it.second }
-    }
+    val results = remember(visible, query, settings.launchCounts) { matching(visible, query, settings.launchCounts) }
     val rows = remember(visible, results, isSearching) {
         val source = if (isSearching) results else visible
         buildList {
@@ -230,9 +224,9 @@ fun AppDrawer(
     LaunchedEffect(query) { listState.scrollToItem(0); gridState.scrollToItem(0) }
     // Keyed on which app is the only match, not on the list: launching updates the launch counts, which
     // rebuilds the list, and keying on that relaunched the same app over and over until the drawer closed.
-    val onlyMatch = if (isSearching && results.size == 1) results[0].first.key else null
+    val onlyMatch = if (isSearching && results.size == 1) results[0].app.key else null
     LaunchedEffect(onlyMatch) {
-        if (onlyMatch != null && settings.autoLaunch) results.firstOrNull { it.first.key == onlyMatch }?.let { onLaunch(it.first, null) }
+        if (onlyMatch != null && settings.autoLaunch) results.firstOrNull { it.app.key == onlyMatch }?.let { onLaunch(it.app, null) }
     }
 
     val nested = remember(controller) {
@@ -316,7 +310,7 @@ fun AppDrawer(
             Box(Modifier.graphicsLayer { alpha = dim }.then(if (arrangingGroup) Modifier.pointerInput(Unit) { detectTapGestures { } } else Modifier)) {
             SearchBar(
                 query, { query = it }, focus, searchTop,
-                onSubmit = { results.firstOrNull()?.let { onLaunch(it.first, null) } ?: if (query.isNotBlank()) onSearchWeb(query) else Unit },
+                onSubmit = { results.firstOrNull()?.let { onLaunch(it.app, null) } ?: if (query.isNotBlank()) onSearchWeb(query) else Unit },
                 onSettings = onSettings,
             )
             if (arrangingGroup) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } })

@@ -72,7 +72,6 @@ import com.zpic.launcher.ZpicApp
 import com.zpic.launcher.data.AppEntry
 import com.zpic.launcher.data.AppVisibility
 import com.zpic.launcher.data.Surface
-import com.zpic.launcher.data.shownOn
 import com.zpic.launcher.data.HomeArrangement
 import com.zpic.launcher.data.HomeCell
 import com.zpic.launcher.data.HomeKind
@@ -80,20 +79,14 @@ import com.zpic.launcher.data.Settings
 import com.zpic.launcher.data.appSpanX
 import com.zpic.launcher.data.appSpanY
 import com.zpic.launcher.data.label
-import com.zpic.launcher.data.rank
 
 @Composable
 internal fun AppChecklist(apps: List<AppEntry>, s: Settings, picked: MutableList<String>, modifier: Modifier = Modifier) {
     var query by remember { mutableStateOf("") }
     val colors = rememberIconColors(MaterialTheme.colorScheme.onSurface, s)
     val visibility = remember(s.modes, s.manualMode, s.hidden) { AppVisibility.now(s) }
-    val shown = remember(apps, query, visibility, s.renamed) {
-        val all = apps.shownOn(visibility, Surface.Pickers) { it.key }
-        // Best matches first while searching (a renamed app found by its own name too, as on the app page); A to Z otherwise.
-        if (query.isBlank()) all.sortedBy { it.label(s).lowercase() }
-        else all.map { a -> a to a.label(s).let { l -> maxOf(rank(query, l), if (l != a.systemLabel) rank(query, a.systemLabel) else 0) } }
-            .filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
-    }
+    // Listed and found as on the app pages: A to Z, or best match first while searching.
+    val shown = remember(apps, query, visibility, s.renamed, s.launchCounts) { com.zpic.launcher.data.appChoices(apps, s, visibility, Surface.Pickers, query).map { it.app } }
     // Back to the top as the search changes, so the best match is the first thing seen.
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     androidx.compose.runtime.LaunchedEffect(query) { listState.scrollToItem(0) }

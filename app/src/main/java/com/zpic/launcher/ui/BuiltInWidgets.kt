@@ -447,7 +447,7 @@ fun MusicWidget(cell: HomeCell, ink: Color, s: Settings, preview: Boolean = fals
         MusicStyle.Bar -> BarPlayer(cell, ui, actions, colors)
         MusicStyle.Minimal -> MinimalPlayer(cell, ui, actions, colors)
     }
-    if (picking && !preview) MusicAppPicker(fixed, { picking = false }) { pkg ->
+    if (picking && !preview) MusicAppPicker(fixed, s, { picking = false }) { pkg ->
         picking = false
         app.settings.update { it.copy(musicApp = pkg) }
         start(pkg)
@@ -705,16 +705,18 @@ private fun MinimalPlayer(cell: HomeCell, ui: MusicUi, actions: MusicActions, co
     }
 }
 
+/** Picks the app music plays with: the installed apps that play music, less those kept out of lists (hidden, a focus mode). */
 @Composable
-private fun MusicAppPicker(current: String?, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+internal fun MusicAppPicker(current: String?, s: Settings, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val context = LocalContext.current
+    val kept = remember(s.hidden, s.modes, s.manualMode) { com.zpic.launcher.data.hiddenPackages(s, com.zpic.launcher.data.AppVisibility.now(s)) }
     // Two searches of every installed app and a name for each: read in the background, so the tap that opens this
     // doesn't stall. Null while it loads.
-    val apps by produceState<List<PickItem>?>(null) {
-        value = withContext(Dispatchers.IO) { MusicControl.musicApps(context).map { PickItem(it, MusicControl.label(context, it), packageIcon = it) } }
+    val apps by produceState<List<PickItem>?>(null, kept) {
+        value = withContext(Dispatchers.IO) { MusicControl.musicApps(context).filter { it !in kept }.map { PickItem(it, MusicControl.label(context, it), packageIcon = it) } }
     }
     SearchPickerSheet(
-        "Play music with", apps, onDismiss, selected = setOfNotNull(current), empty = "No music apps found. Install one, then try again.",
+        "Play music with", apps, onDismiss, selected = setOfNotNull(current), empty = "No music apps found. Install one, then try again.", placeholder = "Search apps",
     ) { onPick(it.key) }
 }
 

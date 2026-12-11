@@ -1,5 +1,7 @@
 package com.zpic.launcher.ui.settings
 
+import com.zpic.launcher.ui.title
+
 /**
  * One setting as search knows it: [title] is what results show, [row] how its row on [page] is titled, so
  * opening a result can find and highlight that row. [words] are other names people use for it. [shownWhen] says what makes the row
@@ -9,7 +11,21 @@ internal data class SettingEntry(
     val title: String, val page: String, val words: String = "", val shownWhen: String? = null,
     /** The row's own title on its page, when the result reads better under another name. */
     val row: String = title,
+    /**
+     * The names of the row's choices, found as words too. Read from the same list the row shows, never retyped, so
+     * a choice added to the row (Grow, for the app pages) is found by search without anyone remembering to add it.
+     */
+    val choices: List<String> = emptyList(),
 )
+
+/** What every gesture row can be set to, by the names its choices show. */
+private val gestureWords get() = com.zpic.launcher.data.Gesture.entries.map { it.title() }
+
+/** The page indicator's choices, as its row names them. */
+internal fun pageDotsName(d: com.zpic.launcher.data.PageDots) = when (d) { com.zpic.launcher.data.PageDots.Dots -> "Dots"; com.zpic.launcher.data.PageDots.Line -> "Line"; com.zpic.launcher.data.PageDots.Hidden -> "Hidden" }
+
+/** The pinned list's looks, as its row names them. */
+internal fun favStyleName(f: com.zpic.launcher.data.FavStyle) = when (f) { com.zpic.launcher.data.FavStyle.Text -> "Names"; com.zpic.launcher.data.FavStyle.IconText -> "Both"; com.zpic.launcher.data.FavStyle.Icons -> "Icons" }
 
 internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Search Zpic's settings", "App pages", "search settings options find customize launcher", shownWhen = "More options under Search is open"),
@@ -41,27 +57,28 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Symbol colour", "Icons", "icon colour color glyph symbol", shownWhen = "Style isn't full colour"),
     SettingEntry("Background colour", "App pages", "drawer background colour color"),
     SettingEntry("Category chips", "App pages", "category selector filter groups chips tabs smart groups drawer", shownWhen = "App page is Smart groups"),
+    SettingEntry("Within", "App pages", "back to the app pages seconds quick time return", shownWhen = "Back to the app pages is If quick"),
     SettingEntry("Back to the app pages", "App pages", "return come back reopen drawer app pages home seconds mistake accidental"),
     SettingEntry("Typeface", "Look and feel", "font text type light medium casual handwritten cursive small caps typewriter serif mono condensed"),
     SettingEntry("Match widgets", "Icons", "icon background widget colour color same match tonal set", shownWhen = "Style isn't full colour or glyph only"),
     SettingEntry("Motion", "Look and feel", "animations reduce motion expressive calm"),
     SettingEntry("Speed", "Look and feel", "animations faster slower animation speed", shownWhen = "Motion isn't Reduced"),
     SettingEntry("Bounce", "Look and feel", "spring animations wobble overshoot", shownWhen = "Motion is Expressive"),
-    SettingEntry("Blur behind", "Look and feel", "blur frosted glass background drawer folder backdrop"),
+    SettingEntry("Blur behind", "Look and feel", "blur frosted glass background drawer folder backdrop", shownWhen = "Motion isn't Reduced"),
     SettingEntry("Layout", "Notifications", "shelf row column horizontal vertical layout", shownWhen = "the shelf is on home"),
     SettingEntry("Living widgets", "Look and feel", "widget animations ambient moving", shownWhen = "Motion isn't Reduced"),
     SettingEntry("Settle in on return", "Look and feel", "entrance animation home return", shownWhen = "Motion isn't Reduced"),
     SettingEntry("Home moves with apps", "Look and feel", "app open close zoom animation return", shownWhen = "Motion isn't Reduced"),
-    SettingEntry("Home pages", "Look and feel", "page transition effect depth carousel stack fade swipe", shownWhen = "Motion isn't Reduced"),
-    SettingEntry("App pages open by", "Look and feel", "drawer animation open rise fade slide grow app drawer effect", shownWhen = "Motion isn't Reduced"),
+    SettingEntry("Home pages", "Look and feel", "page transition effect swipe", shownWhen = "Motion isn't Reduced", choices = com.zpic.launcher.data.PageEffect.entries.map { it.title }),
+    SettingEntry("App pages open by", "Look and feel", "drawer animation open app drawer effect", shownWhen = "Motion isn't Reduced", choices = com.zpic.launcher.data.DrawerEffect.entries.map { it.title }),
     SettingEntry("Press feedback", "Look and feel", "press scale sink touch tap animation"),
-    SettingEntry("Press depth", "Look and feel", "press scale sink how far", shownWhen = "Press feedback is on"),
-    SettingEntry("Pinch in", "Gestures", "pinch zoom two fingers together arrange edit"),
-    SettingEntry("Pinch out", "Gestures", "pinch zoom two fingers apart spread"),
-    SettingEntry("Two-finger swipe up", "Gestures", "two fingers swipe up"),
-    SettingEntry("Two-finger swipe down", "Gestures", "two fingers swipe down quick settings"),
-    SettingEntry("Two-finger swipe left", "Gestures", "two fingers swipe left sideways"),
-    SettingEntry("Two-finger swipe right", "Gestures", "two fingers swipe right sideways"),
+    SettingEntry("Press depth", "Look and feel", "press scale sink how far", shownWhen = "Press feedback is on and Motion isn't Reduced"),
+    SettingEntry("Pinch in", "Gestures", "pinch zoom two fingers together arrange edit", choices = gestureWords),
+    SettingEntry("Pinch out", "Gestures", "pinch zoom two fingers apart spread", choices = gestureWords),
+    SettingEntry("Two-finger swipe up", "Gestures", "two fingers swipe up", choices = gestureWords),
+    SettingEntry("Two-finger swipe down", "Gestures", "two fingers swipe down", choices = gestureWords),
+    SettingEntry("Two-finger swipe left", "Gestures", "two fingers swipe left sideways", choices = gestureWords),
+    SettingEntry("Two-finger swipe right", "Gestures", "two fingers swipe right sideways", choices = gestureWords),
     SettingEntry("Show what a gesture will do", "Gestures", "hint label swipe pinch preview gesture feedback"),
     SettingEntry("Animate each gesture", "Gestures", "gesture animation hint each per gesture quiet pinch two finger swipe feedback off", shownWhen = "Show what a gesture will do or Home follows your finger is on"),
     SettingEntry("Home follows your finger", "Gestures", "swipe follow drag rubber band"),
@@ -71,7 +88,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     // Clock
     SettingEntry("Clock style", "Clock", "stacked inline slim bold dot matrix dots two-tone condensed cards analog words small segment lcd digital rings dial editorial serif column vertical time pixel nothing ios one ui"),
     SettingEntry("Design", "Clock", "clock variant look"),
-    SettingEntry("Digits change by", "Clock", "clock animation roll flip fade pixels"),
+    SettingEntry("Digits change by", "Clock", "clock animation", choices = com.zpic.launcher.data.ClockMotion.entries.map { it.title }),
     SettingEntry("Entrance", "Clock", "clock animation intro"),
     SettingEntry("Entrance speed", "Clock", "clock animation intro fast slow duration quick", shownWhen = "Entrance is on"),
     SettingEntry("Seconds", "Clock", "clock second hand"),
@@ -82,8 +99,8 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Colour", "Clock", "clock color tint custom own"),
     SettingEntry("Typeface", "Clock", "clock font serif mono condensed"),
     SettingEntry("Hour format", "Clock", "12 24 hour time"),
-    SettingEntry("Leading zero", "Clock", "07 hour", shownWhen = "Hour format is 12-hour"),
-    SettingEntry("AM / PM", "Clock", "am pm", shownWhen = "Hour format is 12-hour"),
+    SettingEntry("Leading zero", "Clock", "07 hour", shownWhen = "the time shows in 12-hour"),
+    SettingEntry("AM / PM", "Clock", "am pm", shownWhen = "the time shows in 12-hour"),
     SettingEntry("Date", "Clock", "show date day"),
     SettingEntry("Date format", "Clock", "date style", shownWhen = "Date is on"),
     SettingEntry("Date above the clock", "Clock", "date position", shownWhen = "Date is on"),
@@ -99,7 +116,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Lock layout", "Home screen", "lock home stop moving"),
     SettingEntry("Icon size", "Home screen", "home dock icons bigger smaller"),
     SettingEntry("Hide status bar", "Home screen", "status bar fullscreen"),
-    SettingEntry("Page indicator", "Home screen", "dots line pages"),
+    SettingEntry("Page indicator", "Home screen", "pages", choices = com.zpic.launcher.data.PageDots.entries.map(::pageDotsName)),
     SettingEntry("Show dock", "Home screen", "dock bottom apps"),
     SettingEntry("Dock apps", "Home screen", "dock choose edit"),
     SettingEntry("Search button", "Home screen", "dock search button find", shownWhen = "the dock is on"),
@@ -109,7 +126,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Background", "Home screen", "dock style pill card", shownWhen = "the dock is on"),
     SettingEntry("Today's intention", "Home screen", "intention goal focus text note"),
     SettingEntry("Align", "Home screen", "pinned apps alignment left right"),
-    SettingEntry("Show as", "Home screen", "pinned apps text icons favourites favorites"),
+    SettingEntry("Show as", "Home screen", "pinned apps text favourites favorites", choices = com.zpic.launcher.data.FavStyle.entries.map(::favStyleName)),
     SettingEntry("Icon side", "Home screen", "pinned apps icon logo left right side position both", shownWhen = "Show as is Both"),
     SettingEntry("Pinned order", "Home screen", "pinned apps favourites favorites order reorder", shownWhen = "you have pinned apps"),
     SettingEntry("Reset home screen", "Home screen", "start over default layout", row = "Start over"),
@@ -133,7 +150,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     // Icons
     SettingEntry("Style", "Icons", "icon style tonal monogram themed glyph two-tone"),
     SettingEntry("Glyph colour", "Icons", "icon color white", shownWhen = "Style is Glyph only"),
-    SettingEntry("Shape", "Icons", "icon shape round squircle"),
+    SettingEntry("Shape", "Icons", "icon shape round", choices = com.zpic.launcher.data.IconShape.entries.map { it.title }),
     SettingEntry("Icon pack", "Icons", "icon packs nova theme"),
     // Wallpaper
     SettingEntry("Set wallpapers on", "Wallpaper", "photos apply wallpaper home lock both"),
@@ -160,13 +177,15 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Over full-screen apps", "Dynamic island", "island full screen video game hide", shownWhen = "the island is on"),
     SettingEntry("Vibrate for news", "Dynamic island", "island haptic vibration vibrate", shownWhen = "the island is on"),
     SettingEntry("Timers and stopwatches", "Dynamic island", "island live timer stopwatch clock", shownWhen = "the island and Live activity are on"),
+    SettingEntry("Calls", "Dynamic island", "island live call phone timer duration", shownWhen = "the island and Live activity are on"),
+    SettingEntry("Directions", "Dynamic island", "island live navigation maps route turn", shownWhen = "the island and Live activity are on"),
     SettingEntry("Downloads and progress", "Dynamic island", "island live download progress upload", shownWhen = "the island and Live activity are on"),
     SettingEntry("Unlock speed", "Wallpaper", "moving wallpaper animation unlock speed fast slow quick reveal duration"),
     // Gestures
     SettingEntry("Swipe up", "Gestures", "gesture apps drawer"),
-    SettingEntry("Swipe down", "Gestures", "gesture notifications search quick settings recents screenshot"),
-    SettingEntry("Swipe left", "Gestures", "gesture"),
-    SettingEntry("Swipe right", "Gestures", "gesture"),
+    SettingEntry("Swipe down", "Gestures", "gesture", choices = gestureWords),
+    SettingEntry("Swipe left", "Gestures", "gesture", choices = gestureWords),
+    SettingEntry("Swipe right", "Gestures", "gesture", choices = gestureWords),
     SettingEntry("Double-tap", "Gestures", "double tap lock screen gesture"),
     // Notifications
     SettingEntry("Show on home screen", "Notifications", "notification shelf"),
@@ -186,7 +205,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Check for updates", "Updates", "version about new update upgrade install download latest", row = "Version"),
     SettingEntry("Check automatically", "Updates", "updates daily auto automatic"),
     SettingEntry("Beta versions", "Updates", "updates test early prerelease channel"),
-    SettingEntry("Tint detailed icons", "Icons", "game picture photo art icon colour original tint", shownWhen = "a themed icon style is chosen"),
+    SettingEntry("Tint detailed icons", "Icons", "game picture photo art icon colour original tint", shownWhen = "the icon style isn't Full colour or Monogram"),
     SettingEntry("Report a bug", "Help and feedback", "bug problem broken crash issue feedback help support contact"),
     SettingEntry("Request a feature", "Help and feedback", "feature idea suggestion request wish feedback"),
     SettingEntry("Save or restore your setup", "Backup", "backup import export file", row = "Includes all customization, pinned and hidden apps"),
@@ -210,7 +229,7 @@ internal fun searchSettings(query: String, index: List<SettingEntry> = settingsI
     val phrase = typed.joinToString(" ")
     return index.mapNotNull { e ->
         val title = searchWords(e.title)
-        val all = title + searchWords(e.page) + searchWords(e.words)
+        val all = title + searchWords(e.page) + searchWords(e.words) + e.choices.flatMap(::searchWords)
         if (!typed.all { t -> all.any { it.startsWith(t) } }) return@mapNotNull null
         val titleText = title.joinToString(" ")
         val score = when {

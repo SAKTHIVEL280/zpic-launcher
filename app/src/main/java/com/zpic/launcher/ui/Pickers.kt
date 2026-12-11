@@ -66,11 +66,12 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.zpic.launcher.data.AppEntry
 import com.zpic.launcher.data.AppVisibility
+import com.zpic.launcher.data.appChoices
+import com.zpic.launcher.data.matching
 import com.zpic.launcher.data.Settings
 import com.zpic.launcher.data.Surface
 import com.zpic.launcher.data.label
 import com.zpic.launcher.data.rank
-import com.zpic.launcher.data.shownOn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -169,6 +170,8 @@ private fun PickRowItem(item: PickItem, s: Settings?, on: Boolean, modifier: Mod
 fun SearchPickerSheet(
     title: String, items: List<PickItem>?, onDismiss: () -> Unit, selected: Set<String> = emptySet(), s: Settings? = null,
     empty: String = "Nothing to choose from.", noneLabel: String? = null, onNone: (() -> Unit)? = null, placeholder: String = "Search",
+    /** The items matching a search, best first. */
+    match: (List<PickItem>, String) -> List<PickItem> = ::filtered,
     onPick: (PickItem) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -181,7 +184,7 @@ fun SearchPickerSheet(
             val list = items
             if (list == null) Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { CircularProgressIndicator() }
             else {
-                val shown = remember(list, query) { filtered(list, query) }
+                val shown = remember(list, query) { if (query.isBlank()) list else match(list, query) }
                 // A list keeps its place by the row that was at the top: without this the best match, moved above that
                 // row, sat out of sight and the search looked as if it hadn't found it.
                 val state = rememberLazyListState()
@@ -205,28 +208,19 @@ fun SearchPickerSheet(
     }
 }
 
-/** The apps a picker should offer: what pickers may show, A to Z. */
-@Composable
-internal fun rememberPickerApps(apps: List<AppEntry>, s: Settings): List<PickItem> {
-    val visibility = remember(s.modes, s.manualMode, s.hidden) { AppVisibility.now(s) }
-    return remember(apps, visibility, s.renamed) {
-        // Found as on the app page: by its name, or the name it came with if it was renamed. Not by package name, where
-        // nearly every app starts "com." and "co" matched them all.
-        apps.shownOn(visibility, Surface.Pickers) { it.key }.sortedBy { it.label(s).lowercase() }.map { a ->
-            val l = a.label(s)
-            PickItem(a.key, l, app = a, also = if (l != a.systemLabel) a.systemLabel else "")
-        }
-    }
-}
-
-/** Picks one app, with search. */
+/** Picks one app, with search: listed and found as on the app pages (appChoices). */
 @Composable
 fun AppPickerSheet(
     title: String, apps: List<AppEntry>, s: Settings, onDismiss: () -> Unit, selected: String? = null,
     noneLabel: String? = null, onNone: (() -> Unit)? = null, exclude: String? = null, onPick: (AppEntry) -> Unit,
 ) {
-    val items = rememberPickerApps(apps, s).let { all -> if (exclude == null) all else all.filter { it.key != exclude } }
-    SearchPickerSheet(title, items, onDismiss, setOfNotNull(selected), s, "No apps to choose from.", noneLabel, onNone, "Search apps") { it.app?.let(onPick) }
+    val visibility = remember(s.modes, s.manualMode, s.hidden) { AppVisibility.now(s) }
+    val choices = remember(apps, visibility, s.renamed, exclude) { appChoices(apps, s, visibility, Surface.Pickers).filter { it.app.key != exclude } }
+    val items = remember(choices) { choices.map { PickItem(it.app.key, it.label, app = it.app) } }
+    val match = remember(choices, s.launchCounts) {
+        { list: List<PickItem>, q: String -> val byKey = list.associateBy { it.key }; matching(choices, q, s.launchCounts).mapNotNull { byKey[it.app.key] } }
+    }
+    SearchPickerSheet(title, items, onDismiss, setOfNotNull(selected), s, "No apps to choose from.", noneLabel, onNone, "Search apps", match) { it.app?.let(onPick) }
 }
 
 /** Picks any number of apps, with search; the picked ones are kept in the order they were picked. */

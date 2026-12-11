@@ -32,5 +32,7 @@ suspend fun PointerInputScope.detectDragGesturesUnless(
     val start = change ?: return@awaitEachGesture
     onDragStart(start.position)
     onDrag(start, overSlop)
-    if (drag(start.id) { onDrag(it, it.positionChange()); it.consume() }) onDragEnd() else onDragCancel()
+    // Cancelled too when the watch restarts mid-drag (a gesture setting changed): its hint used to stay on screen.
+    val ended = try { drag(start.id) { onDrag(it, it.positionChange()); it.consume() } } catch (e: kotlinx.coroutines.CancellationException) { onDragCancel(); throw e }
+    if (ended) onDragEnd() else onDragCancel()
 }

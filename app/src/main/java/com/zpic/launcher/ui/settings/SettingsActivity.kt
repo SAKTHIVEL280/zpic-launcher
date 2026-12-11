@@ -209,6 +209,7 @@ import com.zpic.launcher.ui.AppPickerSheet
 import com.zpic.launcher.ui.AppMultiPickerSheet
 import com.zpic.launcher.ui.GestureDemo
 import com.zpic.launcher.ui.GestureKind
+import com.zpic.launcher.ui.binding
 import com.zpic.launcher.ui.title
 import androidx.compose.ui.graphics.drawOutline
 import com.zpic.launcher.ui.takesTypeface
@@ -1317,7 +1318,7 @@ private fun HomePage(s: Settings, up: Up) {
         More(listOf("Lock layout", "Hide status bar", "Page indicator")) {
         Toggle("Lock layout", "Stops items being moved by accident", s.lockLayout) { v -> up { it.copy(lockLayout = v) } }
         Toggle("Hide status bar", "Swipe down from the edge to see it", s.hideStatusBar) { v -> up { it.copy(hideStatusBar = v) } }
-        Choice("Page indicator", com.zpic.launcher.data.PageDots.entries, s.pageDots, { when (it) { com.zpic.launcher.data.PageDots.Dots -> "Dots"; com.zpic.launcher.data.PageDots.Line -> "Line"; com.zpic.launcher.data.PageDots.Hidden -> "Hidden" } },
+        Choice("Page indicator", com.zpic.launcher.data.PageDots.entries, s.pageDots, ::pageDotsName,
             hint = "Shows with more than one page", onPick = { v -> up { it.copy(pageDots = v) } })
         }
     }
@@ -1353,7 +1354,7 @@ private fun HomePage(s: Settings, up: Up) {
     }
     Group("Pinned apps") {
         Choice("Align", HomeAlign.entries, s.align, onPick = { v -> up { it.copy(align = v) } })
-        Choice("Show as", FavStyle.entries, s.favStyle, { when (it) { FavStyle.Text -> "Names"; FavStyle.IconText -> "Both"; FavStyle.Icons -> "Icons" } }, hint = "Both puts each app's icon beside its name", onPick = { v -> up { it.copy(favStyle = v) } })
+        Choice("Show as", FavStyle.entries, s.favStyle, ::favStyleName, hint = "Both puts each app's icon beside its name", onPick = { v -> up { it.copy(favStyle = v) } })
         if (s.favStyle == FavStyle.IconText) Choice("Icon side", com.zpic.launcher.data.IconSide.entries, s.favIconSide, { it.title },
             hint = if (s.favIconSide == com.zpic.launcher.data.IconSide.Auto) "On the side the list is aligned to, so the icons line up along its edge" else null,
             onPick = { v -> up { it.copy(favIconSide = v) } })
@@ -1888,7 +1889,7 @@ private fun GesturesPage(s: Settings, up: Up) {
         if (s.gestureHints || s.motionGestures) GestureEachRow(s, up)
         Range("Swipe distance", s.gestureReach, .5f..2f, format = { when { it < .8f -> "Short"; it > 1.3f -> "Long"; else -> "Normal" } }) { v -> up { it.copy(gestureReach = v) } }
     }
-    val uses = listOf(s.swipeDown, s.swipeLeft, s.swipeRight, s.doubleTap, s.pinchIn, s.pinchOut, s.twoFingerUp, s.twoFingerDown, s.twoFingerLeft, s.twoFingerRight).any { it.action in serviceGestures }
+    val uses = GestureKind.entries.any { s.binding(it)?.action in serviceGestures }
     if (uses && !SystemActions.isLockServiceOn(context)) Group("Permission") {
         Note("Needs one permission", "Turn on Zpic screen lock in Accessibility. It only locks, shows recent apps or takes a screenshot when you ask, and reads nothing.") {
             FilledTonalButton({ SystemActions.start(context, Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Accessibility") }

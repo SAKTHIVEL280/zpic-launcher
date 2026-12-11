@@ -234,7 +234,7 @@ fun WidgetStyleSheet(cell: HomeCell, box: DpSize, s: Settings, ink: Color, onDis
     // Backing out of a picker puts back the colour it opened with: its live preview only changed the draft.
     if (pickingTint) ColorPickerSheet("Text colour", draft.tint, { pickingTint = false; draft = draft.copy(tint = cell.tint) }, autoLabel = "Automatic", live = { c -> draft = draft.copy(tint = c) }) { c -> pickingTint = false; save(draft.copy(tint = c)) }
     if (pickingBg) ColorPickerSheet("Background colour", draft.bg, { pickingBg = false; draft = draft.copy(bg = cell.bg) }, autoLabel = null, withAlpha = true, live = { c -> draft = draft.copy(bg = c) }) { c -> pickingBg = false; save(draft.copy(bg = c)) }
-    if (pickingMusic) MusicPicker(s.musicApp, { pickingMusic = false }) { pkg -> pickingMusic = false; app.settings.update { it.copy(musicApp = pkg) } }
+    if (pickingMusic) MusicAppPicker(s.musicApp, s, { pickingMusic = false }) { pkg -> pickingMusic = false; app.settings.update { it.copy(musicApp = pkg) } }
     if (pickingZone) ZonePickerSheet({ pickingZone = false }) { id -> pickingZone = false; save(draft.withOpt("zones", (draft.zones().filter { it != id } + id).take(4).joinToString(","))) }
     if (editingNote) NoteEditorSheet(draft, { editingNote = false }) { save(it); editingNote = false }
     if (editingCountdown) CountdownEditor(draft, { editingCountdown = false }) { save(it); editingCountdown = false }
@@ -355,15 +355,6 @@ private fun KindOptions(cell: HomeCell, s: Settings, save: (HomeCell) -> Unit, o
         }
         else -> Unit
     }
-}
-
-@Composable
-private fun MusicPicker(current: String?, onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    val context = LocalContext.current
-    val apps by androidx.compose.runtime.produceState<List<PickItem>?>(null) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { MusicControl.musicApps(context).map { PickItem(it, MusicControl.label(context, it), packageIcon = it) } }
-    }
-    SearchPickerSheet("Play music with", apps, onDismiss, setOfNotNull(current), empty = "No music apps found.", placeholder = "Search apps") { onPick(it.key) }
 }
 
 /** Every city time zone, searchable by city, region or offset. */

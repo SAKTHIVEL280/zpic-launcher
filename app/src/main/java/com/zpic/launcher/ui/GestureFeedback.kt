@@ -179,9 +179,6 @@ class SwipeFeedback {
     fun shiftsHome(follows: Boolean): Boolean = follows && shows && binding != null && (dir == 1 || dir == -1 || (dir == 3 && pinch))
 }
 
-/** Whether [kind] shows as it's made (its hint, and home following), by the settings. */
-fun Settings.showsGesture(kind: GestureKind) = kind.name !in gestureQuiet
-
 /**
  * While making a gesture on home, a pill says what letting go will do: sliding in from the edge a swipe pulls away
  * from, or growing in the middle for a pinch. It fills with the theme's colour the moment the gesture
@@ -222,60 +219,6 @@ fun GestureHint(swipe: SwipeFeedback, apps: List<AppEntry>, s: Settings) {
         }
     }
 }
-
-/**
- * What two fingers did, from how much the gap between them changed ([dd]) and how far their middle travelled ([dx],
- * [dy]), px: whichever they did most, once it passes [slop]. Null for none.
- */
-fun twoFingerKind(dd: Float, dx: Float, dy: Float, slop: Float): GestureKind? {
-    val pinch = abs(dd) >= maxOf(abs(dx), abs(dy))
-    val sideways = abs(dx) > abs(dy)
-    return when {
-        pinch && dd < -slop -> GestureKind.PinchIn
-        pinch && dd > slop -> GestureKind.PinchOut
-        pinch -> null
-        sideways && dx < -slop -> GestureKind.TwoLeft
-        sideways && dx > slop -> GestureKind.TwoRight
-        !sideways && dy < -slop -> GestureKind.TwoUp
-        !sideways && dy > slop -> GestureKind.TwoDown
-        else -> null
-    }
-}
-
-/** How far two fingers have gone along [kind]'s own way, px: negative when they're back past where they started. */
-fun twoFingerTravel(kind: GestureKind, dd: Float, dx: Float, dy: Float): Float = when (kind) {
-    GestureKind.PinchIn -> -dd; GestureKind.PinchOut -> dd
-    GestureKind.TwoLeft -> -dx; GestureKind.TwoRight -> dx
-    GestureKind.TwoUp -> -dy; GestureKind.TwoDown -> dy
-    else -> 0f
-}
-
-/**
- * Which two-finger gesture a touch is making, read as the fingers move and held once its hint shows (a third of the
- * way to [slop]): from then on turning the fingers can't make it another. A two-finger swipe left that bent downward
- * used to run two-finger down, decided only from where the fingers ended. [bound]: whether a gesture does anything.
- */
-class TwoFingerPath(private val slop: Float, private val bound: (GestureKind) -> Boolean) {
-    var held: GestureKind? = null
-        private set
-
-    /** The gesture being made now and how far along its way, px; null for none, or held but drawn back. */
-    fun now(dd: Float, dx: Float, dy: Float): Pair<GestureKind, Float>? {
-        val k = held ?: twoFingerKind(dd, dx, dy, slop * .3f)?.takeIf(bound) ?: return null
-        held = k
-        val along = twoFingerTravel(k, dd, dx, dy)
-        return if (along > 0f) k to along else null
-    }
-
-    /** What letting go runs: the held gesture if the fingers went far enough its way, else nothing. */
-    fun result(dd: Float, dx: Float, dy: Float): GestureKind? {
-        val k = held ?: return twoFingerKind(dd, dx, dy, slop)?.takeIf(bound)
-        return k.takeIf { twoFingerTravel(k, dd, dx, dy) >= slop }
-    }
-}
-
-/** The gestures home has, for their little demonstrations. */
-enum class GestureKind { SwipeUp, SwipeDown, SwipeLeft, SwipeRight, DoubleTap, PinchIn, PinchOut, TwoUp, TwoDown, TwoLeft, TwoRight }
 
 /**
  * A small phone that shows the gesture being made, over and over: a fingertip travels across its screen and leaves a

@@ -78,13 +78,13 @@ class FixesDec10Test {
 /** Two-finger gestures hold to the one whose hint showed (2026-12-10). */
 class TwoFingerPathTest {
     private val slop = 100f
-    private fun path(vararg bound: GestureKind) = com.zpic.launcher.ui.TwoFingerPath(slop) { it in bound }
+    private fun path(vararg bound: GestureKind) = com.zpic.launcher.ui.TwoFingerPath(slop) { if (it in bound) com.zpic.launcher.data.GestureBinding(com.zpic.launcher.data.Gesture.Search) else null }
 
     @Test fun aSwipeLeftBentDownwardStaysASwipeLeft() {
         val p = path(GestureKind.TwoLeft, GestureKind.TwoDown)
-        assertEquals(GestureKind.TwoLeft, p.now(0f, -40f, 0f)?.first)
+        assertEquals(GestureKind.TwoLeft, p.now(0f, -40f, 0f)?.kind)
         // The fingers turn and go a long way down: still the swipe left, and letting go there runs nothing.
-        assertEquals(GestureKind.TwoLeft, p.now(0f, -40f, 300f)?.first)
+        assertEquals(GestureKind.TwoLeft, p.now(0f, -40f, 300f)?.kind)
         assertEquals(null, p.result(0f, -40f, 300f))
         // Far enough left after all: it runs.
         assertEquals(GestureKind.TwoLeft, p.result(0f, -130f, 300f))
@@ -99,7 +99,7 @@ class TwoFingerPathTest {
 
     @Test fun aPinchStaysAPinch() {
         val p = path(GestureKind.PinchIn, GestureKind.TwoUp)
-        assertEquals(GestureKind.PinchIn, p.now(-40f, 0f, 0f)?.first)
+        assertEquals(GestureKind.PinchIn, p.now(-40f, 0f, 0f)?.kind)
         assertEquals(null, p.result(-40f, 0f, -400f))
         assertEquals(GestureKind.PinchIn, p.result(-120f, 0f, -400f))
     }
