@@ -1,0 +1,6 @@
+Zpic 2.0.2
+- Smoother app pages: the list's edge fade no longer redraws the whole list on every scroll frame.
+- Lighter scrolling and animations: apps keep their tap position without being re-measured each frame.
+- Pickers search and sort apps as the app pages do; the music picker leaves out hidden apps.
+- Settings search finds a setting by its choices (Grow, Carousel, Cookie, Screenshot).
+- Swipes follow one set of rules everywhere; a quiet swipe gives one tap as it runs.
