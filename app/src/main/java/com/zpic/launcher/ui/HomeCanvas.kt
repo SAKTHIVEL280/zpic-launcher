@@ -1102,8 +1102,9 @@ private fun PageCanvas(
                     }
                 }
                 if (editor.editing) {
-                    // Launcher items show their bounds while arranging, so empty or quiet ones can still be found.
-                    // Widgets already show their own edges, so they get nothing on top beyond the selected frame.
+                    // Launcher items show their bounds only while something is being arranged, with the grid: left
+                    // idle, the page looks just as home does. Widgets already show their own edges, so they get
+                    // nothing on top beyond the selected frame.
                     val frame = RoundedCornerShape(16.dp)
                     val widget = cell.kind == HomeKind.Widget
                     Box(
@@ -1113,7 +1114,14 @@ private fun PageCanvas(
                                     selected -> Modifier.border(2.dp, scheme.primary, frame).then(if (widget) Modifier else Modifier.background(scheme.primary.copy(alpha = .14f)))
                                     widget -> Modifier
                                     // In the page's text colour, so the outline shows on a light wallpaper as well as a dark one.
-                                    else -> Modifier.background(ink.copy(alpha = .07f)).border(1.dp, ink.copy(alpha = .32f), frame)
+                                    else -> Modifier.drawBehind {
+                                        val k = slotsState.value
+                                        if (k > 0f) {
+                                            val r = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()); val w = 1.dp.toPx()
+                                            drawRoundRect(ink.copy(alpha = .07f * k), cornerRadius = r)
+                                            drawRoundRect(ink.copy(alpha = .32f * k), Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(this.size.width - w, this.size.height - w), r, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+                                        }
+                                    }
                                 },
                             )
                             .pointerInput(base.id) { detectTapGestures { haptics?.tick(); editor.selected = if (editor.selected == base.id) null else base.id } }
