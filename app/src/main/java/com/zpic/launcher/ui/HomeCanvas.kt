@@ -327,9 +327,12 @@ class HomeEditor {
     /** An item just added or picked up somewhere: home scrolls to its page once it's laid out there. */
     var reveal by mutableStateOf<String?>(null)
 
+    /** The grid-size control is open: the grid shows, so a change can be seen. */
+    var gridPanel by mutableStateOf(false)
+
     fun open(id: String? = null) { editing = true; selected = id; reveal = id }
     // holdZoom too: left set by a carry that never ended, the next arrange wouldn't zoom out, leaving the page under its bars.
-    fun close() { editing = false; selected = null; dragged = null; resizing = null; holdZoom = false }
+    fun close() { editing = false; selected = null; dragged = null; resizing = null; holdZoom = false; gridPanel = false }
 }
 
 /** One widget, or a stack of them you swipe through. */
@@ -965,11 +968,14 @@ private fun PageCanvas(
         val chPx = constraints.maxHeight.toFloat() / s.homeRows
         val cw = with(density) { cwPx.toDp() }; val ch = with(density) { chPx.toDp() }
         val live = editor.dragged
-        // The grid, shown whenever you're arranging, so what you see is what things snap to. Each app space (the
-        // columns and rows in Settings, one app each) is a faint slot; while something moves or resizes, dots mark the
-        // half steps a widget can also take. In the page's text colour, so it reads on any wallpaper.
+        // The grid, shown only while you're doing something: an item picked, moved or resized, or the grid's size open.
+        // Left idle, arranging shows the home screen as it is, with nothing drawn over the wallpaper. Each app space
+        // (the columns and rows in Settings, one app each) is a faint slot, fainter still while an item is only picked;
+        // while something moves or resizes, dots mark the half steps a widget can also take. In the page's text
+        // colour, so it reads on any wallpaper.
         val guiding = editor.editing && (live != null || editor.resizing != null)
-        val slotsState = animateFloatAsState(if (editor.editing) 1f else 0f, motion.effects(), label = "slots")
+        val picked = editor.editing && (editor.selected != null || editor.gridPanel)
+        val slotsState = animateFloatAsState(if (guiding) 1f else if (picked) .6f else 0f, motion.effects(), label = "slots")
         val stepsState = animateFloatAsState(if (guiding) 1f else 0f, motion.effects(), label = "steps")
         val ax = appSpanX(s.homeColumns); val ay = appSpanY(s.homeRows)
         Canvas(Modifier.fillMaxSize()) {
@@ -980,8 +986,8 @@ private fun PageCanvas(
             for (c in 0 until s.homeColumns / ax) for (row in 0 until s.homeRows / ay) {
                 val tl = Offset(c * sw + inset, row * sh + inset)
                 val size = androidx.compose.ui.geometry.Size(sw - inset * 2, sh - inset * 2)
-                drawRoundRect(ink.copy(alpha = .07f * slots), tl, size, androidx.compose.ui.geometry.CornerRadius(r))
-                drawRoundRect(ink.copy(alpha = .22f * slots), tl, size, androidx.compose.ui.geometry.CornerRadius(r), style = androidx.compose.ui.graphics.drawscope.Stroke(line))
+                drawRoundRect(ink.copy(alpha = .05f * slots), tl, size, androidx.compose.ui.geometry.CornerRadius(r))
+                drawRoundRect(ink.copy(alpha = .18f * slots), tl, size, androidx.compose.ui.geometry.CornerRadius(r), style = androidx.compose.ui.graphics.drawscope.Stroke(line))
             }
             val steps = stepsState.value
             if (steps > 0f) for (c in 1 until s.homeColumns) for (row in 1 until s.homeRows) {
@@ -1408,6 +1414,7 @@ fun HomePages(
     // The grid's size, changed right on the page you're arranging, with the dots following as you go.
     var gridOpen by remember { mutableStateOf(false) }
     LaunchedEffect(editor.editing) { if (!editor.editing) gridOpen = false }
+    LaunchedEffect(gridOpen) { editor.gridPanel = gridOpen }
     var quick by remember { mutableStateOf<HomeKind?>(null) }
     var colouring by remember { mutableStateOf<HomeCell?>(null) }
     var clockColouring by remember { mutableStateOf(false) }
