@@ -70,6 +70,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -156,7 +157,7 @@ fun RecentsRow(recent: List<RecentApp>, s: Settings, colors: IconColors, onLaunc
                 val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
                 Column(
                     Modifier.width(72.dp).animateItem().clip(RoundedCornerShape(20.dp))
-                        .onGloballyPositioned { coords[0] = it }
+                        .onPlaced { coords[0] = it }
                         .combinedClickable(source, null, onLongClick = { onMenu(r.app) }) { onLaunch(r.app, coords[0]?.toRect()) }
                         .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -250,7 +251,7 @@ fun CustomPages(
                             val fling = remember { VelocityTracker() }
                             Column(
                                 Modifier.offset { at }.size(cw, ch).graphicsLayer { alpha = if (lifted) 0f else 1f }
-                                    .onGloballyPositioned { coords[0] = it }
+                                    .onPlaced { coords[0] = it }
                                     .pointerInput(a.key) {
                                         detectDragGesturesAfterLongPress(
                                             onDragStart = { o ->

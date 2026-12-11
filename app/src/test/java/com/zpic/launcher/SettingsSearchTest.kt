@@ -57,5 +57,7 @@ class SettingsSearchTest {
         assertTrue(searchSettings("carousel").any { it.title == "Home pages" })
         assertTrue(searchSettings("cookie").any { it.title == "Shape" })
         assertTrue(searchSettings("screenshot").any { it.title == "Swipe left" })
+        assertTrue(searchSettings("recents").any { it.title == "Swipe down" })
+        assertTrue(searchSettings("squircle").any { it.title == "Shape" })
     }
 }

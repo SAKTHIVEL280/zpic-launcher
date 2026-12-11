@@ -89,7 +89,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -283,7 +283,22 @@ fun AppDrawer(
         start = if (railOn && !railEnd) 44.dp else 8.dp,
         end = if (railOn && railEnd) 44.dp else 8.dp,
     )
-    val fade = Modifier
+    // The list fades out under the search bar and the status bar. On a sheet that's (nearly) solid, the sheet's own
+    // colour is laid over the two edges: masking the list instead drew the whole list into a buffer of its own and
+    // masked it on every frame of a scroll, two extra full-screen passes. Only a see-through sheet (the Blur style, or
+    // a low opacity), where a coloured edge would show, still masks.
+    val sheetAlpha = settings.drawerOpacity * if (settings.surfaceStyle == com.zpic.launcher.data.SurfaceStyle.Blur) .86f else 1f
+    val fade = if (sheetAlpha >= .9f) {
+        val sheet = colors.surface.copy(alpha = sheetAlpha)
+        Modifier.drawWithContent {
+            drawContent()
+            val edge = 48.dp.toPx()
+            val top = if (searchTop) 0f else statusPad.calculateTopPadding().toPx()
+            if (top > 0f) drawRect(sheet, size = androidx.compose.ui.geometry.Size(size.width, top))
+            drawRect(Brush.verticalGradient(0f to sheet, 1f to sheet.copy(alpha = 0f), startY = top, endY = top + edge), androidx.compose.ui.geometry.Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, edge))
+            drawRect(Brush.verticalGradient(0f to sheet.copy(alpha = 0f), 1f to sheet, startY = size.height - edge, endY = size.height), androidx.compose.ui.geometry.Offset(0f, size.height - edge), androidx.compose.ui.geometry.Size(size.width, edge))
+        }
+    } else Modifier
         .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
         .drawWithContent {
             drawContent()
@@ -383,7 +398,7 @@ private fun TextRow(
     val stagger = motion.stagger
     Row(
         Modifier.fillMaxWidth()
-            .onGloballyPositioned { coords[0] = it }
+            .onPlaced { coords[0] = it }
             .graphicsLayer {
                 val p = progress()
                 // Rows catch up in sequence as the sheet rises, so the list lands instead of appearing.
@@ -449,7 +464,7 @@ internal fun GridCell(
     val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     Column(
         Modifier.fillMaxWidth()
-            .onGloballyPositioned { coords[0] = it }
+            .onPlaced { coords[0] = it }
             .graphicsLayer { this.alpha = alpha }
             .combinedClickable(source, null, onLongClick = { onMenu(app) }) { onLaunch(app, coords[0]?.toRect()) }
             .padding(vertical = 10.dp),

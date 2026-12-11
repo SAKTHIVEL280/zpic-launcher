@@ -165,6 +165,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -542,7 +543,7 @@ private fun NotificationShelf(waiting: List<Pair<AppEntry, WaitingApp>>, s: Sett
             Box(Modifier.size(icon)) {
                 AppIcon(
                     app, s, icon.value.toInt().coerceAtLeast(8), colors, named = true,
-                    modifier = Modifier.align(Alignment.Center).onGloballyPositioned { coords[0] = it }.clickable(remember { MutableInteractionSource() }, null, enabled = !editing) {
+                    modifier = Modifier.align(Alignment.Center).onPlaced { coords[0] = it }.clickable(remember { MutableInteractionSource() }, null, enabled = !editing) {
                         if (s.shelfTap == ShelfTap.Peek) peek(app) else onLaunch(app, coords[0]?.toRect())
                     },
                 )
@@ -2140,7 +2141,7 @@ private fun Dock(
         val dockIcon: @Composable (AppEntry, Int) -> Unit = { a, size ->
             val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
             Box(
-                Modifier.onGloballyPositioned { coords[0] = it }
+                Modifier.onPlaced { coords[0] = it }
                     .then(if (editing) Modifier else Modifier.combinedClickable(remember { MutableInteractionSource() }, null, onLongClick = { menu(a) }) { launch(a, coords[0]?.toRect()) }),
             ) { AppIcon(a, s, size, colors, named = true) }
         }

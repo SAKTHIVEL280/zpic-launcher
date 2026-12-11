@@ -44,7 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -136,7 +136,7 @@ private fun PinnedRow(
     val pressed by source.collectIsPressedAsState()
     val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     Row(
-        Modifier.then(if (textSp > 0f) Modifier.fillMaxWidth() else Modifier).onGloballyPositioned { coords[0] = it }
+        Modifier.then(if (textSp > 0f) Modifier.fillMaxWidth() else Modifier).onPlaced { coords[0] = it }
             .clickable(source, null, enabled = !LocalHomeEditing.current) { onLaunch(app, coords[0]?.toRect()) },
         horizontalArrangement = horizontal, verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -157,7 +157,7 @@ fun SingleApp(app: AppEntry, settings: Settings, dot: Boolean, ink: Color, color
     val pressed by source.collectIsPressedAsState()
     val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     Column(
-        Modifier.fillMaxSize().onGloballyPositioned { coords[0] = it }
+        Modifier.fillMaxSize().onPlaced { coords[0] = it }
             .combinedClickable(source, null, enabled = !LocalHomeEditing.current, onDoubleClick = second?.let { s -> { onLaunch(s, coords[0]?.toRect()) } }) { onLaunch(app, coords[0]?.toRect()) },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,

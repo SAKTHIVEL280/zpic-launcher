@@ -183,7 +183,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Unlock speed", "Wallpaper", "moving wallpaper animation unlock speed fast slow quick reveal duration"),
     // Gestures
     SettingEntry("Swipe up", "Gestures", "gesture apps drawer"),
-    SettingEntry("Swipe down", "Gestures", "gesture", choices = gestureWords),
+    SettingEntry("Swipe down", "Gestures", "gesture recents", choices = gestureWords),
     SettingEntry("Swipe left", "Gestures", "gesture", choices = gestureWords),
     SettingEntry("Swipe right", "Gestures", "gesture", choices = gestureWords),
     SettingEntry("Double-tap", "Gestures", "double tap lock screen gesture"),
