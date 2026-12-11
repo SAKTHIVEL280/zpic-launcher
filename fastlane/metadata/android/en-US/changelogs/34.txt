@@ -1,0 +1,6 @@
+Zpic 2.0.1
+- App pickers (gestures, double-tap, hidden apps, music) search like the app page, best match first.
+- Arranging home shows the grid and outlines only while you pick, move or resize something.
+- App pages opening with Grow have round bottom corners.
+- Smoother with notification bursts; voice notes keep a take when a call interrupts.
+- Torch off switch on the island's music card; tidier Help and feedback.
