@@ -62,7 +62,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -624,7 +623,7 @@ private fun Index(s: Settings, up: Up, query: String, onQuery: (String) -> Unit,
         }
     }
     Group {
-        Toggle("Show every option", "Fine-tuning folded under More options in each page shows straight away", s.showAllOptions) { v -> up { it.copy(showAllOptions = v) } }
+        Toggle("Show every option", "Show all settings on every page, without tapping More options", s.showAllOptions) { v -> up { it.copy(showAllOptions = v) } }
     }
 }
 
@@ -2365,14 +2364,14 @@ private fun FeedbackPage() {
     Group("Free, and private") {
         Note(
             "Zpic sends nothing",
-            "Posting needs a free GitHub account. You see every word before you post it; Zpic fills in only its version and your phone model (${device.summary}).",
+            "Posting needs a free GitHub account. You see every word before you post it; Zpic fills in only its version and your phone model: ${device.summary}.",
         ) {
             androidx.compose.material3.FilledTonalButton({
                 haptics?.tick()
                 context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Zpic details", device.text))
                 // Android 13 and later say so themselves.
                 if (android.os.Build.VERSION.SDK_INT < 33) SystemActions.toast(context, "Copied")
-            }, contentPadding = PaddingValues(0.dp)) { Text("Copy these details") }
+            }) { Text("Copy these details") }
         }
     }
 }
