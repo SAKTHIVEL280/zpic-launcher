@@ -750,7 +750,10 @@ class MainActivity : ComponentActivity() {
                     } + (p - 1f).coerceAtLeast(0f) * .04f
                     transformOrigin = TransformOrigin(.5f, if (effect == com.zpic.launcher.data.DrawerEffect.Grow) .5f else 1f)
                     val corner = (1f - p).coerceIn(0f, 1f) * 36.dp.toPx()
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(corner, corner, 0f, 0f)
+                    // Rising from below, the bottom edge is off screen; grown or faded in from a smaller size it shows,
+                    // and square there under round top corners it looked broken.
+                    val bottom = if (effect == com.zpic.launcher.data.DrawerEffect.Grow || effect == com.zpic.launcher.data.DrawerEffect.Fade) corner else 0f
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(corner, corner, bottom, bottom)
                     clip = true
                 }
                     .drawBehind { drawRect(sheetColor) },

@@ -87,15 +87,19 @@ internal fun AppChecklist(apps: List<AppEntry>, s: Settings, picked: MutableList
     var query by remember { mutableStateOf("") }
     val colors = rememberIconColors(MaterialTheme.colorScheme.onSurface, s)
     val visibility = remember(s.modes, s.manualMode, s.hidden) { AppVisibility.now(s) }
-    val shown = remember(apps, query, visibility) {
+    val shown = remember(apps, query, visibility, s.renamed) {
         val all = apps.shownOn(visibility, Surface.Pickers) { it.key }
-        // Best matches first while searching; A to Z otherwise.
+        // Best matches first while searching (a renamed app found by its own name too, as on the app page); A to Z otherwise.
         if (query.isBlank()) all.sortedBy { it.label(s).lowercase() }
-        else all.map { it to rank(query, it.label(s)) }.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
+        else all.map { a -> a to a.label(s).let { l -> maxOf(rank(query, l), if (l != a.systemLabel) rank(query, a.systemLabel) else 0) } }
+            .filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
     }
+    // Back to the top as the search changes, so the best match is the first thing seen.
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    androidx.compose.runtime.LaunchedEffect(query) { listState.scrollToItem(0) }
     Column(modifier) {
         PickerSearchField(query, { query = it }, "Search apps", Modifier.padding(horizontal = 20.dp))
-        LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp), listState) {
             items(shown, key = { it.key }) { a ->
                 val on = a.key in picked
                 Row(

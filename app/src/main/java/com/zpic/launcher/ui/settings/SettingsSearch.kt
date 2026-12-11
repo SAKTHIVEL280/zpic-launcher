@@ -53,7 +53,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Settle in on return", "Look and feel", "entrance animation home return", shownWhen = "Motion isn't Reduced"),
     SettingEntry("Home moves with apps", "Look and feel", "app open close zoom animation return", shownWhen = "Motion isn't Reduced"),
     SettingEntry("Home pages", "Look and feel", "page transition effect depth carousel stack fade swipe", shownWhen = "Motion isn't Reduced"),
-    SettingEntry("App pages open by", "Look and feel", "drawer animation open rise fade slide", shownWhen = "Motion isn't Reduced"),
+    SettingEntry("App pages open by", "Look and feel", "drawer animation open rise fade slide grow app drawer effect", shownWhen = "Motion isn't Reduced"),
     SettingEntry("Press feedback", "Look and feel", "press scale sink touch tap animation"),
     SettingEntry("Press depth", "Look and feel", "press scale sink how far", shownWhen = "Press feedback is on"),
     SettingEntry("Pinch in", "Gestures", "pinch zoom two fingers together arrange edit"),

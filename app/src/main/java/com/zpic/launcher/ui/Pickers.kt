@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -39,6 +40,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -180,7 +182,11 @@ fun SearchPickerSheet(
             if (list == null) Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { CircularProgressIndicator() }
             else {
                 val shown = remember(list, query) { filtered(list, query) }
-                LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(top = 10.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // A list keeps its place by the row that was at the top: without this the best match, moved above that
+                // row, sat out of sight and the search looked as if it hadn't found it.
+                val state = rememberLazyListState()
+                LaunchedEffect(query) { state.scrollToItem(0) }
+                LazyColumn(Modifier.fillMaxWidth().weight(1f), state, contentPadding = PaddingValues(top = 10.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (noneLabel != null && onNone != null && query.isBlank()) item(key = "\u0000none") {
                         PickRowItem(PickItem("", noneLabel, icon = Icons.Outlined.Block), s, selected.isEmpty(), Modifier.clickable { haptics?.tick(); onNone() })
                     }
@@ -204,7 +210,12 @@ fun SearchPickerSheet(
 internal fun rememberPickerApps(apps: List<AppEntry>, s: Settings): List<PickItem> {
     val visibility = remember(s.modes, s.manualMode, s.hidden) { AppVisibility.now(s) }
     return remember(apps, visibility, s.renamed) {
-        apps.shownOn(visibility, Surface.Pickers) { it.key }.sortedBy { it.label(s).lowercase() }.map { PickItem(it.key, it.label(s), app = it, also = it.packageName) }
+        // Found as on the app page: by its name, or the name it came with if it was renamed. Not by package name, where
+        // nearly every app starts "com." and "co" matched them all.
+        apps.shownOn(visibility, Surface.Pickers) { it.key }.sortedBy { it.label(s).lowercase() }.map { a ->
+            val l = a.label(s)
+            PickItem(a.key, l, app = a, also = if (l != a.systemLabel) a.systemLabel else "")
+        }
     }
 }
 
