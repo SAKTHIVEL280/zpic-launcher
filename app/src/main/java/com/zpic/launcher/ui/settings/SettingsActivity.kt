@@ -187,6 +187,7 @@ import com.zpic.launcher.data.MotionLevel
 import com.zpic.launcher.data.Palette
 import com.zpic.launcher.data.RailSide
 import com.zpic.launcher.data.Settings
+import com.zpic.launcher.data.floats
 import com.zpic.launcher.data.setHidden
 import com.zpic.launcher.data.ThemeMode
 import com.zpic.launcher.data.label
@@ -578,7 +579,7 @@ private fun Index(s: Settings, up: Up, query: String, onQuery: (String) -> Unit,
     val haptics = LocalHaptics.current
     SettingsSearchField(query, onQuery)
     if (query.isNotBlank()) {
-        SearchResults(query) { page, row -> haptics?.tick(); go(page, row) }
+        SearchResults(query, s) { page, row -> haptics?.tick(); go(page, row) }
         return
     }
     if (!SystemActions.isDefaultHome(context)) {
@@ -657,7 +658,7 @@ private fun SettingsSearchField(query: String, onQuery: (String) -> Unit) {
 
 /** Pages and single settings that match, each opening where it lives. */
 @Composable
-private fun SearchResults(query: String, open: (page: String, row: String?) -> Unit) {
+private fun SearchResults(query: String, s: Settings, open: (page: String, row: String?) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val settings = remember(query) { searchSettings(query) }
     val typed = remember(query) { searchWords(query) }
@@ -684,7 +685,7 @@ private fun SearchResults(query: String, open: (page: String, row: String?) -> U
         settings.forEach { e ->
             RowSurface(Modifier.clickable { open(e.page, e.row) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TwoLine(e.title, if (e.shownWhen != null) "${e.page} · shows when ${e.shownWhen}" else e.page, Modifier.weight(1f))
+                    TwoLine(e.title, resultLine(e, s), Modifier.weight(1f))
                     Icon(Icons.Outlined.ChevronRight, null, tint = colors.onSurfaceVariant)
                 }
             }
@@ -960,7 +961,7 @@ private fun Look(s: Settings, up: Up) {
                 if (seed != null) Box(Modifier.size(width = 72.dp, height = 28.dp).clip(CircleShape).background(Color(seed)))
             }
         }
-        if (s.palette == Palette.Custom) {
+        if (Shown.OwnColour(s)) {
             // Any colour at all, picked by eye; the two sliders below fine-tune it.
             val mine = ColorUtils.HSLToColor(floatArrayOf(s.customHue, s.customChroma, .5f))
             ColorRow("My colour", mine, autoText = null) { c ->
@@ -969,7 +970,7 @@ private fun Look(s: Settings, up: Up) {
             Range("Hue", s.customHue, 0f..360f, format = { "${it.toInt()}" }) { v -> up { it.copy(customHue = v) } }
             Range("Colourfulness", s.customChroma, .05f..1f, format = { "${(it * 100).toInt()}%" }) { v -> up { it.copy(customChroma = v) } }
         }
-        if (!s.pureBlack) Choice("Theme", ThemeMode.entries, s.themeMode, onPick = { v -> up { it.copy(themeMode = v) } })
+        if (Shown.NotPureBlack(s)) Choice("Theme", ThemeMode.entries, s.themeMode, onPick = { v -> up { it.copy(themeMode = v) } })
         Toggle("Pure black", "True black everywhere, for OLED screens. Turns dark theme on.", s.pureBlack) { v -> up { it.copy(pureBlack = v) } }
     }
     // Every colour on home can be your own; each starts automatic, chosen to suit the wallpaper and theme.
@@ -995,11 +996,10 @@ private fun Look(s: Settings, up: Up) {
         ColorRow("Date and info lines", shown.dateColor, autoText = "Same as the text on the wallpaper") { c -> set(ColourSlot.Date, c) }
         ColorRow("Icon background", shown.iconBgColor, autoText = "From your theme", hint = "Tonal, surface, two-tone and monogram icons. Full colour icons keep their own") { c -> set(ColourSlot.IconBg, c) }
         ColorRow("Icon symbol", shown.iconFgColor, autoText = "From your theme", hint = "Every icon style except full colour") { c -> set(ColourSlot.IconFg, c) }
-        if (s.showDock && s.dockStyle != DockStyle.Plain) ColorRow("Dock background", shown.dockColor, autoText = "From your theme", withAlpha = true) { c -> set(ColourSlot.Dock, c) }
+        if (Shown.DockBackground(s)) ColorRow("Dock background", shown.dockColor, autoText = "From your theme", withAlpha = true) { c -> set(ColourSlot.Dock, c) }
         ColorRow("App pages background", shown.drawerColor, autoText = "From your theme", hint = "Text on it adjusts to stay readable") { c -> set(ColourSlot.Drawer, c) }
         }
-        val anyColour = s.colours().isNotEmpty() || s.darkColours != null || com.zpic.launcher.data.gridOf(s).any { it.tint != null || it.bg != null }
-        if (anyColour) {
+        if (Shown.ColourPicked(s)) {
             var resetting by remember { mutableStateOf(false) }
             Note("Start fresh", "Every colour above, in both themes, and every item's own colour on home, back to automatic.") {
                 FilledTonalButton({ resetting = true }) { Text("Reset all colours") }
@@ -1059,15 +1059,15 @@ private fun Look(s: Settings, up: Up) {
  */
 @Composable
 private fun MotionGroups(s: Settings, up: Up) {
-    val reduced = s.motion == MotionLevel.Reduced
+    val reduced = !Shown.Moving(s)
     Group("Motion") {
         Choice("Motion", MotionLevel.entries, s.motion, { when (it) { MotionLevel.Expressive -> "Expressive"; MotionLevel.Standard -> "Calm"; MotionLevel.Reduced -> "Reduced" } },
             hint = when (s.motion) { MotionLevel.Expressive -> "Springy, with the bounce below"; MotionLevel.Standard -> "Smooth, with no bounce"; MotionLevel.Reduced -> "Quick fades instead of movement" },
             onPick = { v -> up { it.copy(motion = v) } })
         if (!reduced) {
             MotionPreview(s)
-            Range("Speed", s.animSpeed, .5f..2f, format = { "${(it * 100).toInt()}%" }) { v -> up { it.copy(animSpeed = v) } }
-            if (s.motion == MotionLevel.Expressive) Range("Bounce", s.animBounce, 0f..1f, format = { if (it < .01f) "None" else "${(it * 100).toInt()}%" }) { v -> up { it.copy(animBounce = v) } }
+            Range("Speed", s.animSpeed, com.zpic.launcher.data.SettingBounds.animSpeed, format = { "${(it * 100).toInt()}%" }) { v -> up { it.copy(animSpeed = v) } }
+            if (Shown.Bouncy(s)) Range("Bounce", s.animBounce, com.zpic.launcher.data.SettingBounds.animBounce, format = { if (it < .01f) "None" else "${(it * 100).toInt()}%" }) { v -> up { it.copy(animBounce = v) } }
         }
     }
     if (!reduced) Group("Effects") {
@@ -1083,9 +1083,9 @@ private fun MotionGroups(s: Settings, up: Up) {
     }
     Group("Touch") {
         Toggle("Press feedback", "Icons and widgets sink under your finger", s.motionPress) { v -> up { it.copy(motionPress = v) } }
-        if (s.motionPress && !reduced) Range("Press depth", 1f - s.pressDepth, 0f..2f / 10f, format = { if (it < .005f) "None" else "${(it * 500).roundToInt()}%" }) { v -> up { it.copy(pressDepth = 1f - v) } }
+        if (Shown.PressDepth(s)) Range("Press depth", 1f - s.pressDepth, 0f..(1f - com.zpic.launcher.data.SettingBounds.pressDepth.start), format = { if (it < .005f) "None" else "${(it * 500).roundToInt()}%" }) { v -> up { it.copy(pressDepth = 1f - v) } }
         Toggle("Haptics", null, s.haptics) { v -> up { it.copy(haptics = v) } }
-        if (s.haptics) Range("Haptic strength", s.hapticStrength, .2f..1f, format = { "${(it * 100).toInt()}%" }) { v -> up { it.copy(hapticStrength = v) } }
+        if (Shown.Haptics(s)) Range("Haptic strength", s.hapticStrength, .2f..1f, format = { "${(it * 100).toInt()}%" }) { v -> up { it.copy(hapticStrength = v) } }
     }
 }
 
@@ -1218,9 +1218,9 @@ private fun ClockPage(s: Settings, up: Up) {
     Group("Animation") {
         Choice("Digits change by", ClockMotion.entries, s.clockMotion, { it.title }, hint = "Pixels suits the Dot matrix designs", onPick = { v -> up { it.copy(clockMotion = v) } })
         Toggle("Entrance", "The clock assembles itself each time you come home", s.clockIntro) { v -> up { it.copy(clockIntro = v) }; if (v) replay++ }
-        if (s.clockIntro) Range("Entrance speed", s.clockIntroSpeed, .5f..2f, format = { "${(it * 100).roundToInt()}%" }) { v -> up { it.copy(clockIntroSpeed = v) }; replay++ }
+        if (Shown.Entrance(s)) Range("Entrance speed", s.clockIntroSpeed, .5f..2f, format = { "${(it * 100).roundToInt()}%" }) { v -> up { it.copy(clockIntroSpeed = v) }; replay++ }
         Toggle("Seconds", if (s.clock == ClockStyle.Analog) "A sweeping second hand" else "Small seconds beside the minutes", s.clockSeconds) { v -> up { it.copy(clockSeconds = v) } }
-        if (s.clock != ClockStyle.Analog && s.clock != ClockStyle.Words) Toggle("Pulsing separator", "The colon breathes once a second", s.clockBlink) { v -> up { it.copy(clockBlink = v) } }
+        if (Shown.DigitalClock(s)) Toggle("Pulsing separator", "The colon breathes once a second", s.clockBlink) { v -> up { it.copy(clockBlink = v) } }
     }
     Group("Look") {
         Choice("Size", com.zpic.launcher.data.ClockFit.entries, s.clockFit, { it.title }, hint = when (s.clockFit) {
@@ -1268,7 +1268,7 @@ private fun ClockPage(s: Settings, up: Up) {
             Toggle("AM / PM", null, s.showAmPm) { v -> up { it.copy(showAmPm = v) } }
         }
         Toggle("Date", null, s.showDate) { v -> up { it.copy(showDate = v) } }
-        if (s.showDate) {
+        if (Shown.Date(s)) {
             // Today's date in the chosen format, so the choice isn't a guess. Short button names, so none is cut off.
             val today = remember { java.util.Date() }
             // The locale as Compose sees it, so the example follows a language change.
@@ -1312,9 +1312,9 @@ private fun HomePage(s: Settings, up: Up) {
         Range("Columns", (s.homeColumns / 2).toFloat(), (com.zpic.launcher.data.MIN_STEP_COLS / 2f)..(com.zpic.launcher.data.MAX_STEP_COLS / 2f), com.zpic.launcher.data.MAX_STEP_COLS / 2 - com.zpic.launcher.data.MIN_STEP_COLS / 2 - 1, { "${it.roundToInt()}" }) { v -> home.setGrid(cols = v.roundToInt() * 2) }
         Range("Rows", (s.homeRows / 2).toFloat(), (com.zpic.launcher.data.MIN_STEP_ROWS / 2f)..(com.zpic.launcher.data.MAX_STEP_ROWS / 2f), com.zpic.launcher.data.MAX_STEP_ROWS / 2 - com.zpic.launcher.data.MIN_STEP_ROWS / 2 - 1, { "${it.roundToInt()}" }) { v -> home.setGrid(rows = v.roundToInt() * 2) }
         // Also here: it sizes home and dock icons too, and on App pages it only shows when they have icons.
-        Range("Icon size", s.iconSize.toFloat(), 40f..72f, 15, { "${it.roundToInt()} dp" }) { v -> up { it.copy(iconSize = v.roundToInt()) } }
+        Range("Icon size", s.iconSize.toFloat(), com.zpic.launcher.data.SettingBounds.iconSize.floats, 15, { "${it.roundToInt()} dp" }) { v -> up { it.copy(iconSize = v.roundToInt()) } }
         Toggle("App labels", null, s.homeLabels) { v -> up { it.copy(homeLabels = v) } }
-        if (s.homeLabels) Range("Label size", s.homeLabelSize.toFloat(), 9f..18f, 8, { "${it.roundToInt()} sp" }) { v -> up { it.copy(homeLabelSize = v.roundToInt()) } }
+        if (Shown.HomeLabels(s)) Range("Label size", s.homeLabelSize.toFloat(), com.zpic.launcher.data.SettingBounds.homeLabelSize.floats, 8, { "${it.roundToInt()} sp" }) { v -> up { it.copy(homeLabelSize = v.roundToInt()) } }
         More(listOf("Lock layout", "Hide status bar", "Page indicator")) {
         Toggle("Lock layout", "Stops items being moved by accident", s.lockLayout) { v -> up { it.copy(lockLayout = v) } }
         Toggle("Hide status bar", "Swipe down from the edge to see it", s.hideStatusBar) { v -> up { it.copy(hideStatusBar = v) } }
@@ -1331,16 +1331,16 @@ private fun HomePage(s: Settings, up: Up) {
         Note("Dock apps", "Up to $DOCK_MAX. Icons shrink a little to fit; past about seven the dock scrolls sideways. You can also add or remove an app from its long-press menu.") {
             FilledTonalButton({ picking = true }) { Text(if (s.dock.isEmpty()) "Choose apps" else "Edit apps") }
         }
-        if (s.showDock && s.dock.isNotEmpty()) Toggle("Search button", "A search button at the end of the dock", s.dockSearch) { v -> up { it.copy(dockSearch = v) } }
-        if (s.showDock && s.dock.isNotEmpty()) Toggle("Music in the dock", "What's playing, with play and skip, above the dock while there's music. Needs notification access", s.dockMusic) { v -> up { it.copy(dockMusic = v) } }
-        if (s.showDock && s.dock.isNotEmpty()) com.zpic.launcher.ui.DockPanel.entries.forEach { p ->
+        if (Shown.Dock(s)) Toggle("Search button", "A search button at the end of the dock", s.dockSearch) { v -> up { it.copy(dockSearch = v) } }
+        if (Shown.Dock(s)) Toggle("Music in the dock", "What's playing, with play and skip, above the dock while there's music. Needs notification access", s.dockMusic) { v -> up { it.copy(dockMusic = v) } }
+        if (Shown.Dock(s)) com.zpic.launcher.ui.DockPanel.entries.forEach { p ->
             Toggle("${p.title} panel", when (p) {
                 com.zpic.launcher.ui.DockPanel.Calendar -> "A button at the end of the dock that opens your next events"
                 com.zpic.launcher.ui.DockPanel.Battery -> "A button at the end of the dock that opens the battery's level and charging"
             }, p.name in s.dockPanels) { v -> up { it.copy(dockPanels = if (v) (it.dockPanels + p.name).distinct() else it.dockPanels - p.name) } }
         }
-        if (s.showDock && s.dock.isNotEmpty()) Choice("Background", DockStyle.entries, s.dockStyle, { when (it) { DockStyle.Plain -> "None"; DockStyle.Pill -> "Pill"; DockStyle.Bar -> "Card" } }, onPick = { v -> up { it.copy(dockStyle = v) } })
-        if (s.showDock && s.dock.isNotEmpty() && s.dockStyle != DockStyle.Plain) ColorRow("Dock colour", s.dockColor, autoText = "From your theme", withAlpha = true) { c -> up { it.copy(dockColor = c) } }
+        if (Shown.Dock(s)) Choice("Background", DockStyle.entries, s.dockStyle, { when (it) { DockStyle.Plain -> "None"; DockStyle.Pill -> "Pill"; DockStyle.Bar -> "Card" } }, onPick = { v -> up { it.copy(dockStyle = v) } })
+        if (Shown.DockBackground(s)) ColorRow("Dock colour", s.dockColor, autoText = "From your theme", withAlpha = true) { c -> up { it.copy(dockColor = c) } }
         if (picking) DockSheet(allApps, s, { picking = false }) { keys -> up { it.copy(dock = keys, showDock = keys.isNotEmpty()) }; picking = false }
     }
     Group("Intention") {
@@ -1355,7 +1355,7 @@ private fun HomePage(s: Settings, up: Up) {
     Group("Pinned apps") {
         Choice("Align", HomeAlign.entries, s.align, onPick = { v -> up { it.copy(align = v) } })
         Choice("Show as", FavStyle.entries, s.favStyle, ::favStyleName, hint = "Both puts each app's icon beside its name", onPick = { v -> up { it.copy(favStyle = v) } })
-        if (s.favStyle == FavStyle.IconText) Choice("Icon side", com.zpic.launcher.data.IconSide.entries, s.favIconSide, { it.title },
+        if (Shown.PinnedBoth(s)) Choice("Icon side", com.zpic.launcher.data.IconSide.entries, s.favIconSide, { it.title },
             hint = if (s.favIconSide == com.zpic.launcher.data.IconSide.Auto) "On the side the list is aligned to, so the icons line up along its edge" else null,
             onPick = { v -> up { it.copy(favIconSide = v) } })
         Note("Size follows the area", "Hold the pinned apps on your home screen and pull a corner. To pin an app, hold it anywhere and choose Add to pinned list.")
@@ -1379,7 +1379,7 @@ private fun PinnedOrder(s: Settings, up: Up) {
     val app = LocalContext.current.applicationContext as ZpicApp
     val apps by app.apps.apps.collectAsState()
     val pinned = s.favorites.mapNotNull { k -> apps.firstOrNull { it.key == k } }
-    if (pinned.isEmpty()) return
+    if (!Shown.Pinned(s) || pinned.isEmpty()) return
     Group("Pinned order") {
         pinned.forEachIndexed { i, a ->
             Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceBright).padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)) {
@@ -1458,27 +1458,27 @@ private fun AppsPage(s: Settings, up: Up) {
                 DrawerMode.Groups -> "Smart groups"
             }
         }, onPick = { v -> up { it.copy(drawerMode = v) } })
-        if (s.drawerMode == DrawerMode.Text || s.drawerMode == DrawerMode.Icons) {
+        if (Shown.Rail(s)) {
             Choice("A to Z rail", RailSide.entries, s.rail, { when (it) { RailSide.End -> "Right"; RailSide.Start -> "Left"; RailSide.Off -> "Off" } }, onPick = { v -> up { it.copy(rail = v) } })
         }
-        if (s.drawerMode == DrawerMode.Groups) Note("Grouped by what apps are for", "Always in the same order. Long-press an app to move it to another group.")
-        if (s.drawerMode == DrawerMode.Groups) Toggle("Category chips", "A row of chips above the groups: tap one to see only that group", s.groupChips) { v -> up { it.copy(groupChips = v) } }
-        if (s.drawerMode == DrawerMode.Custom) Note("Hold and drag an app to any cell", "Hold at the edge to change page.") {
+        if (Shown.Groups(s)) Note("Grouped by what apps are for", "Always in the same order. Long-press an app to move it to another group.")
+        if (Shown.Groups(s)) Toggle("Category chips", "A row of chips above the groups: tap one to see only that group", s.groupChips) { v -> up { it.copy(groupChips = v) } }
+        if (Shown.CustomPages(s)) Note("Hold and drag an app to any cell", "Hold at the edge to change page.") {
             FilledTonalButton({ up { it.copy(customSlots = emptyMap()) } }) { Text("Sort A to Z") }
         }
     }
     Group("Size") {
-        if (s.drawerMode == DrawerMode.Text) {
-            Range("Text size", s.drawerTextSize.toFloat(), 16f..34f, 17, { "${it.roundToInt()}" }) { v -> up { it.copy(drawerTextSize = v.roundToInt()) } }
+        if (Shown.NamesOnly(s)) {
+            Range("Text size", s.drawerTextSize.toFloat(), com.zpic.launcher.data.SettingBounds.drawerTextSize.floats, 17, { "${it.roundToInt()}" }) { v -> up { it.copy(drawerTextSize = v.roundToInt()) } }
         } else {
             // Custom page places move with the grid, so every app keeps its row and column.
-            Range("Columns", s.columns.toFloat(), 3f..6f, 2, { "${it.roundToInt()}" }) { v -> up { it.copy(columns = v.roundToInt(), customSlots = com.zpic.launcher.data.reslot(it.customSlots, it.columns, it.customRows, v.roundToInt(), it.customRows)) } }
-            if (s.drawerMode == DrawerMode.Custom) Range("Rows", s.customRows.toFloat(), 4f..8f, 3, { "${it.roundToInt()}" }) { v -> up { it.copy(customRows = v.roundToInt(), customSlots = com.zpic.launcher.data.reslot(it.customSlots, it.columns, it.customRows, it.columns, v.roundToInt())) } }
-            Range("Icon size", s.iconSize.toFloat(), 40f..72f, 15, { "${it.roundToInt()} dp" }) { v -> up { it.copy(iconSize = v.roundToInt()) } }
+            Range("Columns", s.columns.toFloat(), com.zpic.launcher.data.SettingBounds.columns.floats, 2, { "${it.roundToInt()}" }) { v -> up { it.copy(columns = v.roundToInt(), customSlots = com.zpic.launcher.data.reslot(it.customSlots, it.columns, it.customRows, v.roundToInt(), it.customRows)) } }
+            if (Shown.CustomPages(s)) Range("Rows", s.customRows.toFloat(), com.zpic.launcher.data.SettingBounds.customRows.floats, 3, { "${it.roundToInt()}" }) { v -> up { it.copy(customRows = v.roundToInt(), customSlots = com.zpic.launcher.data.reslot(it.customSlots, it.columns, it.customRows, it.columns, v.roundToInt())) } }
+            Range("Icon size", s.iconSize.toFloat(), com.zpic.launcher.data.SettingBounds.iconSize.floats, 15, { "${it.roundToInt()} dp" }) { v -> up { it.copy(iconSize = v.roundToInt()) } }
             Toggle("Labels", null, s.showLabels) { v -> up { it.copy(showLabels = v) } }
         }
         ColorRow("Background colour", s.drawerColor, autoText = "From your theme", hint = "Text on it adjusts to stay readable") { c -> up { it.copy(drawerColor = c) } }
-        Range("Background opacity", s.drawerOpacity, .5f..1f, format = { "${(it * 100).toInt()}%" }) { v -> up { it.copy(drawerOpacity = v) } }
+        Range("Background opacity", s.drawerOpacity, com.zpic.launcher.data.SettingBounds.drawerOpacity, format = { "${(it * 100).toInt()}%" }) { v -> up { it.copy(drawerOpacity = v) } }
     }
     // Its own group: it's about what happens after opening an app, not how the pages look.
     Group("After opening an app") {
@@ -1499,13 +1499,13 @@ private fun AppsPage(s: Settings, up: Up) {
             },
             onPick = { v -> up { it.copy(pagesReturnMode = v) } },
         )
-        if (s.pagesReturnMode == com.zpic.launcher.data.PagesReturnMode.Timed) {
-            Range("Within", s.backToPagesSeconds.toFloat(), 3f..60f, format = { "${it.roundToInt()} seconds" }) { v -> up { it.copy(backToPagesSeconds = v.roundToInt()) } }
+        if (Shown.BackIfQuick(s)) {
+            Range("Within", s.backToPagesSeconds.toFloat(), com.zpic.launcher.data.SettingBounds.backToPagesSeconds.floats, format = { "${it.roundToInt()} seconds" }) { v -> up { it.copy(backToPagesSeconds = v.roundToInt()) } }
         }
     }
     Group("Recent") {
         Toggle("Show recent apps", "On their own card, with how long ago", s.suggestions) { v -> up { it.copy(suggestions = v) } }
-        if (s.suggestions) {
+        if (Shown.Recents(s)) {
             Toggle("Include apps opened elsewhere", "Also counts apps you opened outside Zpic", s.recentsFromSystem) { v -> up { it.copy(recentsFromSystem = v) } }
             if (s.recentsFromSystem && !hasUsageAccess(context)) Note("Needs usage access") {
                 FilledTonalButton({ SystemActions.start(context, Intent(AndroidSettings.ACTION_USAGE_ACCESS_SETTINGS)) }) { Text("Allow usage access") }
@@ -1547,16 +1547,16 @@ private fun IconsPage(s: Settings, up: Up) {
                 IconStyle.Monogram -> "Monogram"
             }
         }, hint = null, onPick = { v -> up { it.copy(iconStyle = v) } })
-        if (s.iconStyle == IconStyle.Ghost) Choice("Glyph colour", GlyphInk.entries, s.glyphInk, { if (it == GlyphInk.Theme) "Match theme" else "White" }, onPick = { v -> up { it.copy(glyphInk = v) } })
+        if (Shown.GlyphOnly(s)) Choice("Glyph colour", GlyphInk.entries, s.glyphInk, { if (it == GlyphInk.Theme) "Match theme" else "White" }, onPick = { v -> up { it.copy(glyphInk = v) } })
         Choice("Shape", IconShape.entries, s.iconShape, onPick = { v -> up { it.copy(iconShape = v) } })
-        if (s.iconStyle != IconStyle.System && s.iconStyle != IconStyle.Ghost) Toggle("Match widgets", "Icon backgrounds take your widgets' card colour, and symbols their accent. Your own icon colours win", s.iconMatchWidgets) { v -> up { it.copy(iconMatchWidgets = v) } }
+        if (Shown.MatchWidgets(s)) Toggle("Match widgets", "Icon backgrounds take your widgets' card colour, and symbols their accent. Your own icon colours win", s.iconMatchWidgets) { v -> up { it.copy(iconMatchWidgets = v) } }
         // Only themed styles recolour icons, so only they have pictures to tint.
-        if (s.iconStyle != IconStyle.System && s.iconStyle != IconStyle.Monogram) Toggle(
+        if (Shown.TintDetailed(s)) Toggle(
             "Tint detailed icons",
             "Icons that are pictures, like game art, take your theme's colours. Off, they keep their own.",
             s.tintPictureIcons,
         ) { v -> up { it.copy(tintPictureIcons = v) } }
-        if (s.iconStyle != IconStyle.System) {
+        if (Shown.IconBackground(s)) {
             ColorRow("Background colour", s.iconBgColor, autoText = "From your theme") { c -> up { it.copy(iconBgColor = c) } }
             ColorRow("Symbol colour", s.iconFgColor, autoText = "From your theme") { c -> up { it.copy(iconFgColor = c) } }
         }
@@ -1845,7 +1845,7 @@ private fun WallpaperPage(s: Settings, up: Up) {
         }) { v -> up { it.copy(wallUnlockMs = (v * 1000).roundToInt()) } }
     }
     Group("Adjust") {
-        Range("Dim wallpaper", s.wallpaperDim, 0f..0.7f, format = { "${(it * 100).toInt()}%" }) { v -> up { it.copy(wallpaperDim = v) } }
+        Range("Dim wallpaper", s.wallpaperDim, com.zpic.launcher.data.SettingBounds.wallpaperDim, format = { "${(it * 100).toInt()}%" }) { v -> up { it.copy(wallpaperDim = v) } }
     }
 }
 
@@ -1886,8 +1886,8 @@ private fun GesturesPage(s: Settings, up: Up) {
     Group("Feel") {
         Toggle("Show what a gesture will do", "While you swipe or pinch, a small label says what letting go does: above where your finger starts for a swipe left or right, at the edge for up or down, in the middle for a pinch", s.gestureHints) { v -> up { it.copy(gestureHints = v) } }
         Toggle("Home follows your finger", "Home gives a little as you swipe, draws in or spreads as you pinch, then springs back", s.motionGestures) { v -> up { it.copy(motionGestures = v) } }
-        if (s.gestureHints || s.motionGestures) GestureEachRow(s, up)
-        Range("Swipe distance", s.gestureReach, .5f..2f, format = { when { it < .8f -> "Short"; it > 1.3f -> "Long"; else -> "Normal" } }) { v -> up { it.copy(gestureReach = v) } }
+        if (Shown.GestureMotion(s)) GestureEachRow(s, up)
+        Range("Swipe distance", s.gestureReach, com.zpic.launcher.data.SettingBounds.gestureReach, format = { when { it < .8f -> "Short"; it > 1.3f -> "Long"; else -> "Normal" } }) { v -> up { it.copy(gestureReach = v) } }
     }
     val uses = GestureKind.entries.any { s.binding(it)?.action in serviceGestures }
     if (uses && !SystemActions.isLockServiceOn(context)) Group("Permission") {
@@ -1993,10 +1993,10 @@ private fun FocusPage(s: Settings, up: Up) {
         Note("A short breath before distracting apps", "You can always continue.") {
             FilledTonalButton({ chooser = "pause" }) { Text("Choose apps (${s.distracting.size})") }
         }
-        Range("Length", s.pauseSeconds.toFloat(), 3f..20f, 16, { "${it.roundToInt()} s" }) { v -> up { it.copy(pauseSeconds = v.roundToInt()) } }
+        Range("Length", s.pauseSeconds.toFloat(), com.zpic.launcher.data.SettingBounds.pauseSeconds.floats, 16, { "${it.roundToInt()} s" }) { v -> up { it.copy(pauseSeconds = v.roundToInt()) } }
     }
     Group("Daily opens") {
-        Range("Pause after this many opens a day", s.openNudge.toFloat(), 0f..30f, 29, { if (it.roundToInt() < 1) "Off" else "${it.roundToInt()}" }) { v -> up { it.copy(openNudge = v.roundToInt()) } }
+        Range("Pause after this many opens a day", s.openNudge.toFloat(), com.zpic.launcher.data.SettingBounds.openNudge.floats, 29, { if (it.roundToInt() < 1) "Off" else "${it.roundToInt()}" }) { v -> up { it.copy(openNudge = v.roundToInt()) } }
     }
     Group("Focus modes") {
         val onNow = com.zpic.launcher.data.AppVisibility.now(s).mode?.id
@@ -2099,7 +2099,7 @@ private fun IslandPage(s: Settings, up: Up) {
     val service = SystemActions.isLockServiceOn(context)
     Group("Dynamic island") {
         Toggle("Show the dynamic island", "Around your camera, in every app: what's playing, new notifications, charging and more. Tucked away when there's nothing to show", s.island) { v -> up { it.copy(island = v) } }
-        if (s.island) Toggle("Follow Zpic's theme", "Takes your theme's colours, light or dark, like the rest of Zpic. Off, it's black with your phone's colours. Round the camera it always stays dark", s.islandTheme) { v -> up { it.copy(islandTheme = v) } }
+        if (Shown.Island(s)) Toggle("Follow Zpic's theme", "Takes your theme's colours, light or dark, like the rest of Zpic. Off, it's black with your phone's colours. Round the camera it always stays dark", s.islandTheme) { v -> up { it.copy(islandTheme = v) } }
         if (s.island && !service) Note("Needs one permission", "Turn on Zpic screen lock in Accessibility: it draws the island over other apps. It reads nothing on your screen.") {
             FilledTonalButton({ SystemActions.start(context, Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Accessibility") }
         }
@@ -2117,22 +2117,22 @@ private fun IslandPage(s: Settings, up: Up) {
             }
         }
     }
-    if (s.island) Group("Size and place") {
+    if (Shown.Island(s)) Group("Size and place") {
         Range("Size", s.islandSize.coerceIn(.7f, 1.4f), .7f..1.4f, steps = 13, format = { v -> "${(v * 100).roundToInt()}%" }) { v -> up { it.copy(islandSize = (v * 20).roundToInt() / 20f) } }
         Range("Move left or right", s.islandNudgeX.coerceIn(-24, 24).toFloat(), -24f..24f, steps = 47, format = { v -> nudge(v.roundToInt(), "right", "left") }) { v -> up { it.copy(islandNudgeX = v.roundToInt()) } }
         Range("Move up or down", s.islandNudgeY.coerceIn(-16, 16).toFloat(), -16f..16f, steps = 31, format = { v -> nudge(v.roundToInt(), "down", "up") }) { v -> up { it.copy(islandNudgeY = v.roundToInt()) } }
         Range("Open card width", s.islandCardWidth.coerceIn(240, 480).toFloat(), 240f..480f, steps = 11, format = { v -> "${v.roundToInt()} dp" }) { v -> up { it.copy(islandCardWidth = (v / 20f).roundToInt() * 20) } }
     }
-    if (s.island) Group("Behaviour") {
+    if (Shown.Island(s)) Group("Behaviour") {
         Range("News stays for", s.islandAlertMs.coerceIn(1500, 10_000) / 1000f, 1.5f..10f, steps = 16, format = { v -> "%.1f s".format(v) }) { v -> up { it.copy(islandAlertMs = (v * 2).roundToInt() * 500) } }
         Range("Open card closes after", s.islandCloseMs.coerceIn(2000, 30_000) / 1000f, 2f..30f, steps = 27, format = { v -> "${v.roundToInt()} s" }) { v -> up { it.copy(islandCloseMs = v.roundToInt() * 1000) } }
         Toggle("Tap opens the app", "Tapping the island goes straight to the app playing or running, instead of opening its card first", s.islandTapOpensApp) { v -> up { it.copy(islandTapOpensApp = v) } }
         Toggle("Over full-screen apps", "Stays on screen over videos and games that hide the status bar, instead of stepping aside", s.islandFullScreen) { v -> up { it.copy(islandFullScreen = v) } }
         Toggle("Vibrate for news", "A light tap as something new shows", s.islandHaptic) { v -> up { it.copy(islandHaptic = v) } }
     }
-    if (s.island) Group("What it shows") {
+    if (Shown.Island(s)) Group("What it shows") {
         Toggle("Live activity", "A call and its time, a timer or stopwatch counting, directions, a download's progress, live from the app. Tap to open it", s.islandLive) { v -> up { it.copy(islandLive = v) } }
-        if (s.islandLive) {
+        if (Shown.LiveActivity(s)) {
             Toggle("Calls", null, s.islandCalls) { v -> up { it.copy(islandCalls = v) } }
             Toggle("Timers and stopwatches", "The phone's clock app and Zpic's own timer widget", s.islandTimers) { v -> up { it.copy(islandTimers = v) } }
             Toggle("Directions", null, s.islandDirections) { v -> up { it.copy(islandDirections = v) } }
@@ -2161,7 +2161,7 @@ private fun NotificationsPage(s: Settings, up: Up) {
     val apps by app.apps.apps.collectAsState()
     var chooser by remember { mutableStateOf<String?>(null) }
     Group("Notification shelf") {
-        val shelf = gridOf(s).any { it.kind == HomeKind.Shelf }
+        val shelf = Shown.Shelf(s)
         Toggle("Show on home screen", "Apps with notifications waiting sit in a small shelf you can move and resize", shelf) { v ->
             app.home.setShelf(v)
         }

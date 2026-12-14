@@ -36,7 +36,7 @@ The words the code and its reviews use for Zpic's concepts. Architecture terms (
 
 **More options**: fine-tuning folded under one row in a settings group (`More`), named by what's inside. Show every option keeps every fold open, and opening a folded row from search opens its fold.
 
-**Settings search**: the index of every settings row (`settingsIndex`, `SettingsSearch.kt`). A row's choices are search words read from the list the row itself shows (`choices`), never retyped. `SettingsSearchTest` reads the settings pages' source and fails if a row has no entry or an entry has no row.
+**Settings search**: the index of every settings row (`settingsIndex`, `SettingsSearch.kt`). A row's choices are search words read from the list the row itself shows (`choices`), never retyped. `SettingsSearchTest` reads the settings pages' source and fails if a row has no entry or an entry has no row. What makes a row show is a **shown-when rule** (`Shown`, `SettingRules.kt`), written once as both the check the page makes and the words search says it in; the row and its entry name the same rule, and a result says what shows its row only while that row is hidden. Each adjustable setting's range is written once too (`SettingBounds`): its slider's ends and what `sane()` holds a loaded value to.
 
 **Motion**: springs that move and stop, with at most one overshoot set by the bounce slider. Nothing in Zpic moves like liquid: no water, rippling or waving motion, melting, drops or wobble. The one exception, asked for, is the joined shelf meeting the screen's edge (see Joined shelf), and even that slides and spreads, never wobbles. A still shape with a scalloped edge (the battery ring, the shape icons) is a shape, not motion, and is fine.
 

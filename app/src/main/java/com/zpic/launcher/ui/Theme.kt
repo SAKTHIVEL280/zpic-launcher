@@ -70,7 +70,7 @@ class ZpicMotion(
     val drawerEffect: DrawerEffect = DrawerEffect.Rise,
 ) {
     val reduced get() = level == MotionLevel.Reduced
-    private val speed = speed.coerceIn(.5f, 2f)
+    private val speed = speed.coerceIn(com.zpic.launcher.data.SettingBounds.animSpeed)
     /**
      * A spring's duration goes with one over the square root of its stiffness, so speed is squared: at 200% things
      * really take half as long, where before they took 70%.

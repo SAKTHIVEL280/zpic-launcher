@@ -387,13 +387,39 @@ class SettingsRepo(private val context: Context, private val scope: CoroutineSco
 private val ZPIC_MARKS = listOf("gridScaled", "onboarded", "sharedLayout")
 
 /** The settings with every size and count inside the range Zpic's screens can draw, whatever a file said. */
+/**
+ * The range each adjustable setting may take, written once: its slider's ends, and what [sane] holds a loaded value
+ * to. A slider and the clamp used to be typed apart (the icon size three times).
+ */
+object SettingBounds {
+    val iconSize = 40..72
+    val homeLabelSize = 9..18
+    val drawerTextSize = 16..34
+    val columns = 3..6
+    val customRows = 4..8
+    val drawerOpacity = .5f..1f
+    val animSpeed = .5f..2f
+    val animBounce = 0f..1f
+    val gestureReach = .5f..2f
+    /** How far a press sinks, as the scale it sinks to: its slider shows the depth, 1 minus this. */
+    val pressDepth = .8f..1f
+    val wallpaperDim = 0f..0.7f
+    val backToPagesSeconds = 3..60
+    val pauseSeconds = 3..20
+    val openNudge = 0..30
+}
+
+/** An Int range as a slider's. */
+val IntRange.floats: ClosedFloatingPointRange<Float> get() = first.toFloat()..last.toFloat()
+
 fun Settings.sane(): Settings = copy(
     homeColumns = homeColumns.coerceIn(4, 16), homeRows = homeRows.coerceIn(6, 20),
     homePages = homePages.coerceIn(1, 64), homeMain = homeMain.coerceAtLeast(0),
-    columns = columns.coerceIn(3, 6), customRows = customRows.coerceIn(4, 8), iconSize = iconSize.coerceIn(40, 72),
-    drawerTextSize = drawerTextSize.coerceIn(16, 34), drawerOpacity = drawerOpacity.coerceIn(.5f, 1f),
-    animSpeed = animSpeed.coerceIn(.5f, 2f), animBounce = animBounce.coerceIn(0f, 1f), gestureReach = gestureReach.coerceIn(.5f, 2f), pressDepth = pressDepth.coerceIn(.8f, 1f),
-    wallpaperDim = wallpaperDim.coerceIn(0f, .7f), homeLabelSize = homeLabelSize.coerceIn(9, 18), backToPagesSeconds = backToPagesSeconds.coerceIn(3, 60), pauseSeconds = pauseSeconds.coerceIn(3, 20), openNudge = openNudge.coerceIn(0, 30),
+    columns = columns.coerceIn(SettingBounds.columns), customRows = customRows.coerceIn(SettingBounds.customRows), iconSize = iconSize.coerceIn(SettingBounds.iconSize),
+    drawerTextSize = drawerTextSize.coerceIn(SettingBounds.drawerTextSize), drawerOpacity = drawerOpacity.coerceIn(SettingBounds.drawerOpacity),
+    animSpeed = animSpeed.coerceIn(SettingBounds.animSpeed), animBounce = animBounce.coerceIn(SettingBounds.animBounce), gestureReach = gestureReach.coerceIn(SettingBounds.gestureReach),
+    pressDepth = pressDepth.coerceIn(SettingBounds.pressDepth), wallpaperDim = wallpaperDim.coerceIn(SettingBounds.wallpaperDim), homeLabelSize = homeLabelSize.coerceIn(SettingBounds.homeLabelSize),
+    backToPagesSeconds = backToPagesSeconds.coerceIn(SettingBounds.backToPagesSeconds), pauseSeconds = pauseSeconds.coerceIn(SettingBounds.pauseSeconds), openNudge = openNudge.coerceIn(SettingBounds.openNudge),
 )
 
 /**
