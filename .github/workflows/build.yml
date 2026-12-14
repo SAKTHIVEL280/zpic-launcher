@@ -13,8 +13,51 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew :app:testDebugUnitTest :app:assembleDebug
+      - name: Build and unit test
+        run: |
+          set -o pipefail
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug --continue 2>&1 | tee build.log
+      # Compile errors and failed tests as annotations on the run, readable without opening the log.
+      - name: Report what failed
+        if: failure()
+        run: .github/report-failures.sh build.log
       - uses: actions/upload-artifact@v4
         with:
           name: zpic-debug
           path: app/build/outputs/apk/debug/*.apk
+
+  # The app on an Android emulator: the instrumented tests in app/src/androidTest drive the real home screen and settings.
+  device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Allow the emulator hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build the app and its tests
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Run them on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash -c 'set -o pipefail; ./gradlew :app:connectedDebugAndroidTest --continue 2>&1 | tee device.log'
+      - name: Report what failed
+        if: failure()
+        run: .github/report-failures.sh device.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: device-test-report
+          path: app/build/reports/androidTests/
