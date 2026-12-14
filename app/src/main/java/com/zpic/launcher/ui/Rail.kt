@@ -198,8 +198,10 @@ private fun RailBubble(visible: Boolean, letter: Char?, index: Int, y: Float?, a
         ) {
             Box(
                 Modifier.fillMaxSize()
-                    // Still: the scalloped bubble used to spin with each letter.
-                    .graphicsLayer { clip = true; this.shape = shape }
+                    // The scalloped bubble turns a little with each letter, so moving through the alphabet feels like
+                    // winding a dial. A turn, not a morph: the shape itself never changes. Read here alone, so it redraws
+                    // the layer without recomposing.
+                    .graphicsLayer { rotationZ = spin.value; clip = true; this.shape = shape }
                     .background(colors.primaryContainer)
             )
             AnimatedContent(
