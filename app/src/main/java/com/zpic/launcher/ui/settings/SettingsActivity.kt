@@ -1470,7 +1470,8 @@ private fun AppsPage(s: Settings, up: Up) {
     Group("Size") {
         if (Shown.NamesOnly(s)) {
             Range("Text size", s.drawerTextSize.toFloat(), com.zpic.launcher.data.SettingBounds.drawerTextSize.floats, 17, { "${it.roundToInt()}" }) { v -> up { it.copy(drawerTextSize = v.roundToInt()) } }
-        } else {
+        }
+        if (Shown.PagesShowIcons(s)) {
             // Custom page places move with the grid, so every app keeps its row and column.
             Range("Columns", s.columns.toFloat(), com.zpic.launcher.data.SettingBounds.columns.floats, 2, { "${it.roundToInt()}" }) { v -> up { it.copy(columns = v.roundToInt(), customSlots = com.zpic.launcher.data.reslot(it.customSlots, it.columns, it.customRows, v.roundToInt(), it.customRows)) } }
             if (Shown.CustomPages(s)) Range("Rows", s.customRows.toFloat(), com.zpic.launcher.data.SettingBounds.customRows.floats, 3, { "${it.roundToInt()}" }) { v -> up { it.copy(customRows = v.roundToInt(), customSlots = com.zpic.launcher.data.reslot(it.customSlots, it.columns, it.customRows, it.columns, v.roundToInt())) } }
