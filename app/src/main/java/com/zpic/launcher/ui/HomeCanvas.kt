@@ -1365,8 +1365,8 @@ fun HomePages(
     modifier: Modifier = Modifier,
     /** A sideways drag past the first or last page: how far past (right positive), and whether it has just ended. */
     onEdgeSwipe: ((Float, Boolean) -> Unit)? = null,
-    /** Where the finger is on the pages, window px, as it moves: the edge swipe's hint shows above it. */
-    onEdgeFinger: ((Offset) -> Unit)? = null,
+    /** Where a finger came down on the pages, window px: an edge swipe's hint shows above it. */
+    onEdgeStart: ((Offset) -> Unit)? = null,
     /** Counts Home presses made on home, each of which goes back to the main page. */
     toMain: Int = 0,
 ) {
@@ -1386,7 +1386,7 @@ fun HomePages(
     BackHandler(editor.editing) { editor.close() }
     // The drag the pages can't use: past the first page or the last. Reported for the side swipes' gestures.
     val edgeSwipe by androidx.compose.runtime.rememberUpdatedState(onEdgeSwipe)
-    val edgeFinger by androidx.compose.runtime.rememberUpdatedState(onEdgeFinger)
+    val edgeStart by androidx.compose.runtime.rememberUpdatedState(onEdgeStart)
     // The pages' own space, to put the finger in the window's.
     val pagesSpace = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val edge = remember {
@@ -1635,14 +1635,11 @@ fun HomePages(
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                                 edge.net = 0f
+                                val space = pagesSpace[0]
+                                if (space != null && space.isAttached) edgeStart?.invoke(space.localToRoot(down.position))
                                 do {
                                     val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                                    e.changes.firstOrNull { it.id == down.id }?.let {
-                                        // Where first, so the hint the move below may raise already knows it.
-                                        val space = pagesSpace[0]
-                                        if (space != null && space.isAttached) edgeFinger?.invoke(space.localToRoot(it.position))
-                                        edge.moved(it.position.x - down.position.x)
-                                    }
+                                    e.changes.firstOrNull { it.id == down.id }?.let { edge.moved(it.position.x - down.position.x) }
                                 } while (e.changes.any { it.pressed })
                             }
                         }

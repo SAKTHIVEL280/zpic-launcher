@@ -30,7 +30,8 @@ suspend fun PointerInputScope.detectDragGesturesUnless(
         change = awaitTouchSlopOrCancellation(down.id) { c, over -> c.consume(); overSlop = over }
     } while (change != null && !change.isConsumed)
     val start = change ?: return@awaitEachGesture
-    onDragStart(start.position)
+    // Where the finger came down, not where it passed the slop: a swipe's hint shows above the spot it started from.
+    onDragStart(down.position)
     onDrag(start, overSlop)
     // Cancelled too when the watch restarts mid-drag (a gesture setting changed): its hint used to stay on screen.
     val ended = try { drag(start.id) { onDrag(it, it.positionChange()); it.consume() } } catch (e: kotlinx.coroutines.CancellationException) { onDragCancel(); throw e }

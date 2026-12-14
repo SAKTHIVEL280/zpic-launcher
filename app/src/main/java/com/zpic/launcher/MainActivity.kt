@@ -550,11 +550,13 @@ class MainActivity : ComponentActivity() {
                             if (down.size >= 2 && pa != null && pb != null && !pairLost) {
                                 val a = pa.position; val b = pb.position
                                 val d = (a - b).getDistance(); val cx = (a.x + b.x) / 2f; val cy = (a.y + b.y) / 2f
-                                if (!two) { two = true; twoDown[0] = true; startDist = d; startX = cx; startY = cy }
+                                if (!two) {
+                                    two = true; twoDown[0] = true; startDist = d; startX = cx; startY = cy
+                                    // Where it starts: between the two fingers, level with the higher, so its hint shows above both.
+                                    swipe.startsAt(inWindow(Offset(cx, minOf(a.y, b.y))))
+                                }
                                 lastDist = d; lastX = cx; lastY = cy
                                 e.changes.forEach { it.consume() }
-                                // Between the two fingers, level with the higher: its hint shows above both.
-                                swipe.touch(inWindow(Offset(cx, minOf(a.y, b.y))))
                                 // As it's made: its hint (in the middle for a pinch, at the far edge for a swipe) and home
                                 // giving with the fingers, read early from a third of the distance that runs it.
                                 val now = path.now(lastDist - startDist, lastX - startX, lastY - startY)
@@ -588,7 +590,7 @@ class MainActivity : ComponentActivity() {
                     // they took slow, slightly angled scrolls away from the list. The pages handle their own drags.
                     detectDragGesturesUnless(
                         skip = { drawer.isShown || pending != null },
-                        onDragStart = { at -> path = com.zpic.launcher.ui.SwipePath(fire) { usable(settings.binding(it)) }; tracker = VelocityTracker(); swipe.start(at) },
+                        onDragStart = { at -> path = com.zpic.launcher.ui.SwipePath(fire) { usable(settings.binding(it)) }; tracker = VelocityTracker(); swipe.start(at); swipe.startsAt(inWindow(at)) },
                         onDragEnd = {
                             swipe.release(scope, motion)
                             when (val r = path.release(tracker.calculateVelocity().y, drawer.value > 0f)) {
@@ -603,7 +605,6 @@ class MainActivity : ComponentActivity() {
                             change.consume()
                             tracker.addPointerInputChange(change)
                             path.move(delta.x, delta.y, drawer.value > 0f)?.let { drawer.drag(it) }
-                            swipe.touch(inWindow(change.position))
                             swipe.follow(path.now(), fire, haptics, settings)
                         },
                     )
@@ -627,7 +628,7 @@ class MainActivity : ComponentActivity() {
                 onSettingsPage = { openSettings(it) },
                 // With more than one page, a swipe right on the first page or left on the last has no page to turn
                 // to: it runs that swipe's gesture instead, with the same hint.
-                onEdgeFinger = swipe::touch,
+                onEdgeStart = swipe::startsAt,
                 onEdgeSwipe = { dx, done ->
                     // The same rules as a swipe on the page itself (SwipePath), fed the page's pull.
                     val path = edge[0] ?: com.zpic.launcher.ui.SwipePath(oneFire) { usable(settings.binding(it))?.takeIf { _ -> !editor.editing && !drawer.isShown } }.also { edge[0] = it }

@@ -1884,7 +1884,7 @@ private fun GesturesPage(s: Settings, up: Up) {
         GestureRow("Two-finger swipe right", GestureKind.TwoRight, s.twoFingerRight, s) { v -> up { it.copy(twoFingerRight = v) } }
     }
     Group("Feel") {
-        Toggle("Show what a gesture will do", "While you swipe or pinch, a small label says what letting go does: above your finger for a swipe left or right, at the edge for up or down, in the middle for a pinch", s.gestureHints) { v -> up { it.copy(gestureHints = v) } }
+        Toggle("Show what a gesture will do", "While you swipe or pinch, a small label says what letting go does: above where your finger starts for a swipe left or right, at the edge for up or down, in the middle for a pinch", s.gestureHints) { v -> up { it.copy(gestureHints = v) } }
         Toggle("Home follows your finger", "Home gives a little as you swipe, draws in or spreads as you pinch, then springs back", s.motionGestures) { v -> up { it.copy(motionGestures = v) } }
         if (s.gestureHints || s.motionGestures) GestureEachRow(s, up)
         Range("Swipe distance", s.gestureReach, .5f..2f, format = { when { it < .8f -> "Short"; it > 1.3f -> "Long"; else -> "Normal" } }) { v -> up { it.copy(gestureReach = v) } }

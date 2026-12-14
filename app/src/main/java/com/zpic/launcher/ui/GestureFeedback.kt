@@ -54,7 +54,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -185,22 +184,23 @@ class SwipeFeedback {
         travel.floatValue = 0f
     }
 
-    // Where the finger is, in the window's px (for two fingers, between them and level with the higher): a side swipe's
-    // hint sits just above it, where it can be seen, rather than at the screen's edge. Read in layer blocks alone.
-    private val fingerX = mutableFloatStateOf(0f)
-    private val fingerY = mutableFloatStateOf(0f)
-    /** Whether a touch has said where the finger is since the last gesture ended. */
-    var fingerKnown by mutableStateOf(false)
+    // Where the gesture started, in the window's px (for two fingers, between them and level with the higher): a side
+    // swipe's hint sits just above that spot, where it can be seen, rather than half way down the screen's edge. Every
+    // touch that can make a side swipe sets it as it starts, so it's never one from an earlier gesture.
+    private val startX = mutableFloatStateOf(0f)
+    private val startY = mutableFloatStateOf(0f)
+    /** Whether a touch has said where gestures start. */
+    var startKnown by mutableStateOf(false)
         private set
 
-    /** The finger is at [at], window px. */
-    fun touch(at: Offset) {
-        fingerX.floatValue = at.x; fingerY.floatValue = at.y
-        if (!fingerKnown) fingerKnown = true
+    /** The gesture being made started at [at], window px. */
+    fun startsAt(at: Offset) {
+        startX.floatValue = at.x; startY.floatValue = at.y
+        if (!startKnown) startKnown = true
     }
 
-    /** Where the finger is, window px. Read in layer blocks. */
-    val finger: Offset get() = Offset(fingerX.floatValue, fingerY.floatValue)
+    /** Where the gesture started, window px. Read in layer blocks. */
+    val startPoint: Offset get() = Offset(startX.floatValue, startY.floatValue)
 
     fun track(b: GestureBinding?, direction: Int, amount: Float, fire: Float, haptics: Haptics?, kind: GestureKind? = null, shows: Boolean = true) {
         settling?.cancel()
@@ -225,7 +225,7 @@ class SwipeFeedback {
         settling = scope.launch {
             if (!fired) armed = false
             animate(from, 0f, animationSpec = motion.settle()) { v, _ -> travel.floatValue = v; wake() }
-            armed = false; binding = null; dir = 0; kind = null; fingerKnown = false
+            armed = false; binding = null; dir = 0; kind = null
         }
     }
 
@@ -255,8 +255,8 @@ class SwipeFeedback {
 
 /**
  * While making a gesture on home, a pill says what letting go will do. A swipe left or right (one finger or two) shows it
- * just above the finger and following it, where it can be read without lifting the finger; a swipe up or down slides it
- * in from the edge it pulls away from, and a pinch grows it in the middle. It fills with the theme's colour the moment
+ * just above where the finger started, where it can be read; a swipe up or down slides it in from the edge it pulls
+ * away from, and a pinch grows it in the middle. It fills with the theme's colour the moment
  * the gesture is far enough. An app shows its own icon.
  */
 @Composable
@@ -283,9 +283,10 @@ fun GestureHint(swipe: SwipeFeedback, apps: List<AppEntry>, s: Settings) {
             Text(name, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
         }
     }
-    // Over the finger for a sideways swipe, once a touch has said where the finger is.
-    if ((dir == 1 || dir == -1) && swipe.fingerKnown) {
-        // Where this layer sits in the window and how big it is, to turn the finger's window position into its own.
+    // A sideways swipe: just above where the finger started, still while the finger moves on, with the same slide in
+    // and growth as at the edge.
+    if ((dir == 1 || dir == -1) && swipe.startKnown) {
+        // Where this layer sits in the window and how big it is, to turn the start's window position into its own.
         var area by remember { mutableStateOf(Rect.Zero) }
         val topInset = WindowInsets.statusBars.getTop(LocalDensity.current)
         Box(Modifier.fillMaxSize().onGloballyPositioned { area = Rect(it.positionInRoot(), it.size.toSize()) }) {
@@ -296,18 +297,16 @@ fun GestureHint(swipe: SwipeFeedback, apps: List<AppEntry>, s: Settings) {
                 alpha = if (area.width > 0f) shown else 0f
                 val k = .82f + .18f * p.coerceAtMost(1f) + (if (p > 1f) (p - 1f) * .15f else 0f)
                 scaleX = k; scaleY = k
-                val at = swipe.finger - area.topLeft
+                val from = swipe.startPoint
+                val at = from - area.topLeft
                 val margin = 16.dp.toPx()
                 // Clear of the fingertip and the finger's pad behind it.
                 val gap = 44.dp.toPx()
                 val w = size.width; val h = size.height
-                translationX = (at.x - w / 2f).coerceIn(margin, (area.width - w - margin).coerceAtLeast(margin))
-                // Above the finger; below it only when the finger is too near the top for it to fit.
-                val above = swipe.finger.y - gap - h >= topInset + margin
-                // It rises out of the finger as it shows, and grows from the side that faces it.
-                val rise = (1f - shown) * 12.dp.toPx()
-                translationY = if (above) at.y - gap - h + rise else at.y + gap - rise
-                transformOrigin = TransformOrigin(.5f, if (above) 1f else 0f)
+                val slide = (1f - shown) * 24.dp.toPx()
+                translationX = (at.x - w / 2f).coerceIn(margin, (area.width - w - margin).coerceAtLeast(margin)) + if (dir == 1) -slide else slide
+                // Below the finger only when it started too near the top for the hint to fit above.
+                translationY = if (from.y - gap - h >= topInset + margin) at.y - gap - h else at.y + gap
             })
         }
         return
