@@ -48,8 +48,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -176,6 +185,23 @@ class SwipeFeedback {
         travel.floatValue = 0f
     }
 
+    // Where the finger is, in the window's px (for two fingers, between them and level with the higher): a side swipe's
+    // hint sits just above it, where it can be seen, rather than at the screen's edge. Read in layer blocks alone.
+    private val fingerX = mutableFloatStateOf(0f)
+    private val fingerY = mutableFloatStateOf(0f)
+    /** Whether a touch has said where the finger is since the last gesture ended. */
+    var fingerKnown by mutableStateOf(false)
+        private set
+
+    /** The finger is at [at], window px. */
+    fun touch(at: Offset) {
+        fingerX.floatValue = at.x; fingerY.floatValue = at.y
+        if (!fingerKnown) fingerKnown = true
+    }
+
+    /** Where the finger is, window px. Read in layer blocks. */
+    val finger: Offset get() = Offset(fingerX.floatValue, fingerY.floatValue)
+
     fun track(b: GestureBinding?, direction: Int, amount: Float, fire: Float, haptics: Haptics?, kind: GestureKind? = null, shows: Boolean = true) {
         settling?.cancel()
         this.fire = fire
@@ -199,7 +225,7 @@ class SwipeFeedback {
         settling = scope.launch {
             if (!fired) armed = false
             animate(from, 0f, animationSpec = motion.settle()) { v, _ -> travel.floatValue = v; wake() }
-            armed = false; binding = null; dir = 0; kind = null
+            armed = false; binding = null; dir = 0; kind = null; fingerKnown = false
         }
     }
 
@@ -228,9 +254,10 @@ class SwipeFeedback {
 }
 
 /**
- * While making a gesture on home, a pill says what letting go will do: sliding in from the edge a swipe pulls away
- * from, or growing in the middle for a pinch. It fills with the theme's colour the moment the gesture
- * is far enough. An app shows its own icon.
+ * While making a gesture on home, a pill says what letting go will do. A swipe left or right (one finger or two) shows it
+ * just above the finger and following it, where it can be read without lifting the finger; a swipe up or down slides it
+ * in from the edge it pulls away from, and a pinch grows it in the middle. It fills with the theme's colour the moment
+ * the gesture is far enough. An app shows its own icon.
  */
 @Composable
 fun GestureHint(swipe: SwipeFeedback, apps: List<AppEntry>, s: Settings) {
@@ -243,19 +270,9 @@ fun GestureHint(swipe: SwipeFeedback, apps: List<AppEntry>, s: Settings) {
     val fg by animateColorAsState(if (armed) scheme.onPrimary else scheme.onSurface, LocalMotion.current.effects(), label = "hintInk")
     val app = if (b.action == Gesture.App) apps.firstOrNull { it.key == b.app } else null
     val name = b.action.title(app?.label(s))
-    val align = when (dir) { 1 -> Alignment.CenterStart; -1 -> Alignment.CenterEnd; 2 -> Alignment.TopCenter; -2 -> Alignment.BottomCenter; else -> Alignment.Center }
-    Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp).padding(bottom = if (dir == -2) 48.dp else 0.dp), align) {
+    val pill: @Composable (Modifier) -> Unit = { m ->
         Row(
-            Modifier.graphicsLayer {
-                val p = swipe.progress
-                val shown = FastOutSlowInEasing.transform((p / .5f).coerceIn(0f, 1f))
-                alpha = shown
-                // In the middle it grows from smaller, as if coming toward you; at an edge it slides in from it.
-                val k = (if (dir == 3) .7f + .3f * shown else .82f + .18f * p.coerceAtMost(1f)) + (if (p > 1f) (p - 1f) * .15f else 0f)
-                scaleX = k; scaleY = k
-                val slide = (1f - shown) * 24.dp.toPx()
-                when (dir) { 1 -> translationX = -slide; -1 -> translationX = slide; 2 -> translationY = -slide; -2 -> translationY = slide }
-            }.clip(CircleShape).background(bg).padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+            m.clip(CircleShape).background(bg).padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (app != null) AppIcon(app, s, 32, rememberIconColors(scheme.onSurface, s))
@@ -265,6 +282,48 @@ fun GestureHint(swipe: SwipeFeedback, apps: List<AppEntry>, s: Settings) {
             Spacer(Modifier.width(10.dp))
             Text(name, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
         }
+    }
+    // Over the finger for a sideways swipe, once a touch has said where the finger is.
+    if ((dir == 1 || dir == -1) && swipe.fingerKnown) {
+        // Where this layer sits in the window and how big it is, to turn the finger's window position into its own.
+        var area by remember { mutableStateOf(Rect.Zero) }
+        val topInset = WindowInsets.statusBars.getTop(LocalDensity.current)
+        Box(Modifier.fillMaxSize().onGloballyPositioned { area = Rect(it.positionInRoot(), it.size.toSize()) }) {
+            pill(Modifier.graphicsLayer {
+                val p = swipe.progress
+                val shown = FastOutSlowInEasing.transform((p / .5f).coerceIn(0f, 1f))
+                // Not before its first layout says where it is.
+                alpha = if (area.width > 0f) shown else 0f
+                val k = .82f + .18f * p.coerceAtMost(1f) + (if (p > 1f) (p - 1f) * .15f else 0f)
+                scaleX = k; scaleY = k
+                val at = swipe.finger - area.topLeft
+                val margin = 16.dp.toPx()
+                // Clear of the fingertip and the finger's pad behind it.
+                val gap = 44.dp.toPx()
+                val w = size.width; val h = size.height
+                translationX = (at.x - w / 2f).coerceIn(margin, (area.width - w - margin).coerceAtLeast(margin))
+                // Above the finger; below it only when the finger is too near the top for it to fit.
+                val above = swipe.finger.y - gap - h >= topInset + margin
+                // It rises out of the finger as it shows, and grows from the side that faces it.
+                val rise = (1f - shown) * 12.dp.toPx()
+                translationY = if (above) at.y - gap - h + rise else at.y + gap - rise
+                transformOrigin = TransformOrigin(.5f, if (above) 1f else 0f)
+            })
+        }
+        return
+    }
+    val align = when (dir) { 1 -> Alignment.CenterStart; -1 -> Alignment.CenterEnd; 2 -> Alignment.TopCenter; -2 -> Alignment.BottomCenter; else -> Alignment.Center }
+    Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp).padding(bottom = if (dir == -2) 48.dp else 0.dp), align) {
+        pill(Modifier.graphicsLayer {
+            val p = swipe.progress
+            val shown = FastOutSlowInEasing.transform((p / .5f).coerceIn(0f, 1f))
+            alpha = shown
+            // In the middle it grows from smaller, as if coming toward you; at an edge it slides in from it.
+            val k = (if (dir == 3) .7f + .3f * shown else .82f + .18f * p.coerceAtMost(1f)) + (if (p > 1f) (p - 1f) * .15f else 0f)
+            scaleX = k; scaleY = k
+            val slide = (1f - shown) * 24.dp.toPx()
+            when (dir) { 1 -> translationX = -slide; -1 -> translationX = slide; 2 -> translationY = -slide; -2 -> translationY = slide }
+        })
     }
 }
 

@@ -1,0 +1,4 @@
+2.0.3 beta 1
+- Swipe left or right, with one finger or two: the label saying what letting go does now shows just above your finger and follows it, instead of at the screen's edge.
+- Home follows a swipe fluidly: locking a swipe in, changing direction and letting go flow instead of stepping.
+- Joined shelves melt off the edge and back smoothly, with no stall between steps.

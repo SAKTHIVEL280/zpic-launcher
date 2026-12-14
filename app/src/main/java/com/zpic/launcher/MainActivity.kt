@@ -52,6 +52,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -317,6 +318,9 @@ class MainActivity : ComponentActivity() {
         val swipe = remember { com.zpic.launcher.ui.SwipeFeedback() }
         swipe.scope = androidx.compose.runtime.rememberCoroutineScope()
         swipe.follows = motion.gestures
+        // Home's own space, to tell the hint where the finger is in the window's.
+        val homeSpace = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+        fun inWindow(p: Offset) = homeSpace[0]?.takeIf { it.isAttached }?.localToRoot(p) ?: p
         val density = androidx.compose.ui.platform.LocalDensity.current
         val effect = settings.drawerEffect
         DisposableEffect(Unit) {
@@ -451,6 +455,7 @@ class MainActivity : ComponentActivity() {
             Modifier.fillMaxSize()
                 // The finger travels as far as the sheet does, so it stays under it.
                 .onSizeChanged { heightPx = it.height; drawer.travel = it.height * if (effect == com.zpic.launcher.data.DrawerEffect.Slide) .8f else .42f }
+                .onPlaced { homeSpace[0] = it }
                 .background(Color.Black.copy(alpha = settings.wallpaperDim))
                 // After every touch, wherever it went: a sheet a finger left part-way, with no spring taking it on, goes
                 // to whichever end it's nearer. Quick swipes up and down could leave it a sliver open otherwise, unseen
@@ -548,6 +553,8 @@ class MainActivity : ComponentActivity() {
                                 if (!two) { two = true; twoDown[0] = true; startDist = d; startX = cx; startY = cy }
                                 lastDist = d; lastX = cx; lastY = cy
                                 e.changes.forEach { it.consume() }
+                                // Between the two fingers, level with the higher: its hint shows above both.
+                                swipe.touch(inWindow(Offset(cx, minOf(a.y, b.y))))
                                 // As it's made: its hint (in the middle for a pinch, at the far edge for a swipe) and home
                                 // giving with the fingers, read early from a third of the distance that runs it.
                                 val now = path.now(lastDist - startDist, lastX - startX, lastY - startY)
@@ -596,6 +603,7 @@ class MainActivity : ComponentActivity() {
                             change.consume()
                             tracker.addPointerInputChange(change)
                             path.move(delta.x, delta.y, drawer.value > 0f)?.let { drawer.drag(it) }
+                            swipe.touch(inWindow(change.position))
                             swipe.follow(path.now(), fire, haptics, settings)
                         },
                     )
@@ -619,6 +627,7 @@ class MainActivity : ComponentActivity() {
                 onSettingsPage = { openSettings(it) },
                 // With more than one page, a swipe right on the first page or left on the last has no page to turn
                 // to: it runs that swipe's gesture instead, with the same hint.
+                onEdgeFinger = swipe::touch,
                 onEdgeSwipe = { dx, done ->
                     // The same rules as a swipe on the page itself (SwipePath), fed the page's pull.
                     val path = edge[0] ?: com.zpic.launcher.ui.SwipePath(oneFire) { usable(settings.binding(it))?.takeIf { _ -> !editor.editing && !drawer.isShown } }.also { edge[0] = it }
