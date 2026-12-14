@@ -124,6 +124,53 @@ class SwipeFeedback {
         private set
     private var settling: Job? = null
 
+    /** Where the follower below runs; set by the screen that owns this. Without it the pull is simply the finger's. */
+    var scope: CoroutineScope? = null
+    /** Whether home follows the finger at all (the motion setting); the follower chases zero when it doesn't. */
+    var follows = true
+
+    // What's drawn chases what the finger asks for through a critically damped spring that keeps its velocity, so home
+    // flows after the finger and glides to rest, instead of stepping when a swipe locks in or jumping on a direction change.
+    private val shownX = mutableFloatStateOf(0f)
+    private val shownY = mutableFloatStateOf(0f)
+    private val shownScale = mutableFloatStateOf(1f)
+    private val vel = FloatArray(3)
+    private var follower: Job? = null
+
+    private fun wake() {
+        if (follower?.isActive == true) return
+        val sc = scope ?: return
+        follower = sc.launch {
+            var last = androidx.compose.runtime.withFrameNanos { it }
+            while (true) {
+                val now = androidx.compose.runtime.withFrameNanos { it }
+                val dt = ((now - last) / 1_000_000_000f).coerceIn(0f, .032f); last = now
+                val rested = step(0, shownX, pullX(follows), dt) and step(1, shownY, pullY(follows), dt) and
+                    step(2, shownScale, pinchScale(follows), dt)
+                if (rested) break
+            }
+        }
+    }
+
+    /** One step of the spring for [i]; true once it has come to rest on [target]. */
+    private fun step(i: Int, state: androidx.compose.runtime.MutableFloatState, target: Float, dt: Float): Boolean {
+        var x = state.floatValue; var v = vel[i]
+        val k = 900f; val c = 60f
+        repeat(2) {
+            v += (k * (target - x) - c * v) * (dt / 2f)
+            x += v * (dt / 2f)
+        }
+        val rest = abs(x - target) < .02f && abs(v) < .5f
+        if (rest) { x = target; v = 0f }
+        vel[i] = v; state.floatValue = x
+        return rest
+    }
+
+    /** Home's sideways pull as drawn, px: [pullX] smoothed. Read in layer blocks. */
+    fun shownPullX(): Float = if (scope == null) pullX(follows) else shownX.floatValue
+    fun shownPullY(): Float = if (scope == null) pullY(follows) else shownY.floatValue
+    fun shownPinchScale(): Float = if (scope == null) pinchScale(follows) else shownScale.floatValue
+
     fun start(at: Offset = Offset.Zero) {
         settling?.cancel()
         travel.floatValue = 0f
@@ -142,6 +189,7 @@ class SwipeFeedback {
         val now = b != null && abs(amount) >= if (armed) fire * .85f else fire
         // A tick the moment it would fire, so the finger knows without looking; none for a gesture set to run quietly.
         if (now != armed) { armed = now; if (now && shows) haptics?.tick() }
+        wake()
     }
 
     /** Springs back to rest. */
@@ -150,7 +198,7 @@ class SwipeFeedback {
         settling?.cancel()
         settling = scope.launch {
             if (!fired) armed = false
-            animate(from, 0f, animationSpec = motion.settle()) { v, _ -> travel.floatValue = v }
+            animate(from, 0f, animationSpec = motion.settle()) { v, _ -> travel.floatValue = v; wake() }
             armed = false; binding = null; dir = 0; kind = null
         }
     }

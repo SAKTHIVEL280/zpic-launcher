@@ -315,6 +315,8 @@ class MainActivity : ComponentActivity() {
         }
         // What a swipe on home will do, shown while it's being made (see GestureHint).
         val swipe = remember { com.zpic.launcher.ui.SwipeFeedback() }
+        swipe.scope = androidx.compose.runtime.rememberCoroutineScope()
+        swipe.follows = motion.gestures
         val density = androidx.compose.ui.platform.LocalDensity.current
         val effect = settings.drawerEffect
         DisposableEffect(Unit) {
@@ -639,13 +641,13 @@ class MainActivity : ComponentActivity() {
                     val p = drawer.value.coerceIn(0f, 1f)
                     val shrink = when (effect) { com.zpic.launcher.data.DrawerEffect.Rise -> .08f; com.zpic.launcher.data.DrawerEffect.Fade -> .05f; com.zpic.launcher.data.DrawerEffect.Slide -> .03f; com.zpic.launcher.data.DrawerEffect.Grow -> .06f }
                     // A pinch draws home in a little, or spreads it, as the fingers move.
-                    val s = (1f - p * shrink) * leaving.value * swipe.pinchScale(motion.gestures)
+                    val s = (1f - p * shrink) * leaving.value * swipe.shownPinchScale()
                     scaleX = s; scaleY = s
                     alpha = 1f - (p * if (effect == com.zpic.launcher.data.DrawerEffect.Slide) 1.4f else 2.4f).coerceIn(0f, 1f)
                     translationY = if (effect == com.zpic.launcher.data.DrawerEffect.Rise) -p * 64.dp.toPx() else 0f
                     // The pull of a swipe on home, eased so it gives a little and then resists.
-                    translationX = swipe.pullX(motion.gestures)
-                    if (effect != com.zpic.launcher.data.DrawerEffect.Rise || p == 0f) translationY += swipe.pullY(motion.gestures)
+                    translationX = swipe.shownPullX()
+                    if (effect != com.zpic.launcher.data.DrawerEffect.Rise || p == 0f) translationY += swipe.shownPullY()
                     // Home blurs as the app pages come over it, a heavy frosted backdrop while it's moving. Only while
                     // home can still be seen: once it has faded out, the blur would cost a pass for nothing.
                     // Off unless chosen: a full-screen blur every frame of a pull was the heaviest thing on slower phones.

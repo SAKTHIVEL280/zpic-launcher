@@ -451,11 +451,11 @@ private fun Modifier.pagesToTheGlass() = layout { m, c ->
     layout(c.maxWidth, p.height) { p.place(-e, 0) }
 }
 
-/** How far a joined shelf has slid toward the screen's side at melt [t]: all the way by the time it's halfway joined. */
-internal fun shelfSlide(reach: Float, t: Float): Float {
-    val k = (t / .55f).coerceIn(0f, 1f)
-    return reach * (1f - (1f - k) * (1f - k))
-}
+/** Quintic ease with no speed at either end, so a phase starts and stops without a kink. */
+private fun smoother(x: Float): Float { val k = x.coerceIn(0f, 1f); return k * k * k * (k * (k * 6f - 15f) + 10f) }
+
+/** How far a joined shelf has slid toward the screen's side at melt [t]: all the way by the time it's .6 joined. */
+internal fun shelfSlide(reach: Float, t: Float): Float = reach * smoother(t / .6f)
 
 /**
  * A shelf ([w] by [h] px where the grid puts it) joined to the screen's side [reach] px away, at melt [t] (0 to 1).
@@ -474,7 +474,8 @@ internal fun joinedShelf(w: Float, h: Float, horizontal: Boolean, left: Boolean,
     // Its corners as round as its shape's: a pill's half its thickness, a squircle's or square's less.
     val r = thick * round.coerceIn(.08f, .5f)
     val body = androidx.compose.ui.graphics.Path().apply { addRoundRect(RoundRect(x0, 0f, x1, h, CornerRadius(r))) }
-    val u = ((t - .55f) / .45f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+    // Starts before the slide has finished, so one motion runs into the next rather than stopping between them.
+    val u = smoother((t - .4f) / .6f)
     if (u <= .001f || (!left && !right)) return body
     // The part on the glass: from the edge in to the middle of the round end, spreading from the middle as it joins.
     val half = (if (horizontal) r else h / 2f) * u
@@ -1577,9 +1578,18 @@ fun HomePages(
     // starts to move they melt back in quickly, and once it settles they melt out again (see joinedShelf).
     val shifted = LocalHomeShifted.current
     val settled by remember(shifted) { androidx.compose.runtime.derivedStateOf { !pager.isScrollInProgress && kotlin.math.abs(pager.currentPageOffsetFraction) < .002f && !shifted() } }
+    // Joins wait a beat after things settle (a swipe's end or a page's last pixel flickers the state), and melt back at
+    // once. Both are springs, which carry their speed when interrupted, so turning round mid-way never jerks.
+    val wantsJoin = settled && !editor.editing
+    var join by remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(wantsJoin) {
+        if (wantsJoin) kotlinx.coroutines.delay(90)
+        join = wantsJoin
+    }
     val meltState = animateFloatAsState(
-        if (settled && !editor.editing) 1f else 0f,
-        if (settled) androidx.compose.animation.core.tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing) else androidx.compose.animation.core.tween(160, easing = androidx.compose.animation.core.LinearOutSlowInEasing),
+        if (join) 1f else 0f,
+        if (join) androidx.compose.animation.core.spring(androidx.compose.animation.core.Spring.DampingRatioNoBouncy, 170f)
+        else androidx.compose.animation.core.spring(androidx.compose.animation.core.Spring.DampingRatioNoBouncy, 900f),
         label = "melt",
     )
     val shelfMelt = remember { { meltState.value } }
