@@ -559,12 +559,21 @@ private fun FolderTile(cell: HomeCell, apps: List<AppEntry>, s: Settings, ink: C
     }
 }
 
+/**
+ * What every item on home is drawn from, the same for all of them: the apps, the settings, notification dots and the apps
+ * waiting on the shelf, icon colours, the resume tick, and what opening an app, its menu or a folder does. One value
+ * handed from HomePages through each page to each item, instead of nine parameters at every level.
+ */
+@androidx.compose.runtime.Immutable
+internal data class HomeItemEnv(
+    val apps: List<AppEntry>, val s: Settings, val dots: Set<String>, val waiting: List<Pair<AppEntry, WaitingApp>>,
+    val colors: IconColors, val resumeTick: Int, val onLaunch: Launch, val onMenu: (AppEntry) -> Unit, val onFolder: (HomeCell) -> Unit,
+)
+
 @Composable
-private fun CellContent(
-    cell: HomeCell, box: DpSize, apps: List<AppEntry>, s: Settings, dots: Set<String>, waiting: List<Pair<AppEntry, WaitingApp>>, ink: Color,
-    colors: IconColors, resumeTick: Int, icon: Int, onLaunch: Launch, onMenu: (AppEntry) -> Unit, onFolder: (HomeCell) -> Unit,
-    onNatural: ((Int, Int) -> Unit)? = null,
-) {
+private fun CellContent(cell: HomeCell, box: DpSize, env: HomeItemEnv, ink: Color, icon: Int, onNatural: ((Int, Int) -> Unit)? = null) {
+    val apps = env.apps; val s = env.s; val dots = env.dots; val waiting = env.waiting; val colors = env.colors
+    val resumeTick = env.resumeTick; val onLaunch = env.onLaunch; val onFolder = env.onFolder
     val editing = LocalHomeEditing.current
     when (cell.kind) {
         HomeKind.Clock -> {
@@ -849,10 +858,10 @@ private fun ContextPill(actions: List<Triple<ImageVector, String, () -> Unit>>) 
 
 @Composable
 private fun PageCanvas(
-    page: Int, items: List<HomeCell>, editor: ArrangeSession, apps: List<AppEntry>, s: Settings, dots: Set<String>, waiting: List<Pair<AppEntry, WaitingApp>>,
-    ink: Color, colors: IconColors, resumeTick: Int, onLaunch: Launch, onMenu: (AppEntry) -> Unit, onFolder: (HomeCell) -> Unit,
+    page: Int, items: List<HomeCell>, editor: ArrangeSession, env: HomeItemEnv, ink: Color,
     pillFor: (HomeCell) -> List<Triple<ImageVector, String, () -> Unit>>,
 ) {
+    val s = env.s
     val motion = LocalMotion.current
     val haptics = LocalHaptics.current
     val density = LocalDensity.current
@@ -978,8 +987,8 @@ private fun PageCanvas(
                 Box(Modifier.padding(horizontal = pad.width, vertical = pad.height)) {
                     // The grid is placed left to right in every language; what's in each item reads in the phone's own direction.
                     CompositionLocalProvider(LocalLayoutDirection provides LocalContentDirection.current, LocalShelfReach provides (HOME_SIDE_MARGIN + pad.width)) {
-                        if (cell.kind.isBuiltInWidget) CappedText { CellContent(cell, DpSize(size.width - pad.width * 2, size.height - pad.height * 2), apps, s, dots, waiting, itemInk, colors, resumeTick, homeIconSize(s, cell.spanX, cell.spanY, cw, ch), onLaunch, onMenu, onFolder) { w, h -> editor.natural[cell.id] = w to h } }
-                        else CellContent(cell, DpSize(size.width - pad.width * 2, size.height - pad.height * 2), apps, s, dots, waiting, itemInk, colors, resumeTick, homeIconSize(s, cell.spanX, cell.spanY, cw, ch), onLaunch, onMenu, onFolder) { w, h -> editor.natural[cell.id] = w to h }
+                        if (cell.kind.isBuiltInWidget) CappedText { CellContent(cell, DpSize(size.width - pad.width * 2, size.height - pad.height * 2), env, itemInk, homeIconSize(s, cell.spanX, cell.spanY, cw, ch)) { w, h -> editor.natural[cell.id] = w to h } }
+                        else CellContent(cell, DpSize(size.width - pad.width * 2, size.height - pad.height * 2), env, itemInk, homeIconSize(s, cell.spanX, cell.spanY, cw, ch)) { w, h -> editor.natural[cell.id] = w to h }
                     }
                 }
                 if (editor.editing) {
@@ -1233,7 +1242,9 @@ fun RenameDialog(title: String, onDismiss: () -> Unit, onSave: (String) -> Unit)
 fun HomePages(
     apps: List<AppEntry>, s: Settings, dots: Set<String>, waiting: List<WaitingApp>, ink: Color, iconColors: IconColors, resumeTick: Int,
     home: Int, modePage: Int, editor: ArrangeSession, onLaunch: Launch, onMenu: (AppEntry) -> Unit,
-    onAddWidget: (Int) -> Unit, onWallpaper: () -> Unit, onCustomize: () -> Unit, onSettingsPage: (String) -> Unit, onConfigure: (HomeCell) -> Unit,
+    onAddWidget: (Int) -> Unit, onConfigure: (HomeCell) -> Unit,
+    /** Opens Zpic's settings at a page (a SettingsActivity route), or at its start for null. */
+    onSettings: (String?) -> Unit,
     modifier: Modifier = Modifier,
     /** A sideways drag past the first or last page: how far past (right positive), and whether it has just ended. */
     onEdgeSwipe: ((Float, Boolean) -> Unit)? = null,
@@ -1346,6 +1357,11 @@ fun HomePages(
     val shown = remember(waiting, apps, s.shelfExcluded) {
         waiting.mapNotNull { w -> apps.firstOrNull { it.dotKey == w.dotKey && it.key !in s.shelfExcluded }?.let { it to w } }
     }
+    // What every item is drawn from; the lifted copy opens no folder.
+    val env = remember(apps, s, dots, shown, iconColors, resumeTick, onLaunch, onMenu) {
+        HomeItemEnv(apps, s, dots, shown, iconColors, resumeTick, onLaunch, onMenu) { folder = it.id }
+    }
+    val liftedEnv = remember(env) { env.copy(onFolder = {}) }
     // Arrange mode fits the page exactly between its top bar and bottom toolbar, measured on this screen,
     // so nothing at the bottom of the page ends up hidden (and stuck) under the toolbar on any phone shape.
     // Animated values are read only in layer and draw blocks below, so animating them never re-runs the pages.
@@ -1514,7 +1530,7 @@ fun HomePages(
                                 ),
                         ) {
                             PageCanvas(
-                                page, items, editor, apps, s, dots, shown, ink, iconColors, resumeTick, onLaunch, onMenu, { folder = it.id },
+                                page, items, editor, env, ink,
                                 pillFor = pillFor,
                             )
                         }
@@ -1538,7 +1554,7 @@ fun HomePages(
                                     Icon(Icons.Outlined.Widgets, null, tint = scheme.onSurfaceVariant)
                                 }
                             } else CompositionLocalProvider(LocalLayoutDirection provides LocalContentDirection.current) {
-                                CellContent(d, size, apps, s, dots, shown, ink, iconColors, resumeTick, homeIconSize(s, d.spanX, d.spanY, with(density) { cw.toDp() }, with(density) { ch.toDp() }), onLaunch, onMenu, onFolder = {})
+                                CellContent(d, size, liftedEnv, ink, homeIconSize(s, d.spanX, d.spanY, with(density) { cw.toDp() }, with(density) { ch.toDp() }))
                             }
                         }
                     }
@@ -1638,11 +1654,11 @@ fun HomePages(
                         color = Color.White.copy(alpha = .85f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                     Row(Modifier.fillMaxWidth()) {
-                        EditAction(Icons.Outlined.Wallpaper, "Wallpaper", Modifier.weight(1f), onWallpaper)
+                        EditAction(Icons.Outlined.Wallpaper, "Wallpaper", Modifier.weight(1f)) { editor.close(); onSettings(com.zpic.launcher.ui.settings.SettingsActivity.ROUTE_WALLPAPER) }
                         EditAction(Icons.Outlined.Widgets, "Widgets", Modifier.weight(1f)) { onAddWidget(pager.currentPage) }
                         EditAction(Icons.Outlined.AddCircleOutline, "Add", Modifier.weight(1f)) { addSheet = true }
                         EditAction(Icons.Outlined.ViewWeek, "Dock", Modifier.weight(1f)) { dockSheet = true }
-                        EditAction(Icons.Outlined.Settings, "Settings", Modifier.weight(1f), onCustomize)
+                        EditAction(Icons.Outlined.Settings, "Settings", Modifier.weight(1f)) { editor.close(); onSettings(null) }
                     }
                 }
             }
@@ -1721,7 +1737,7 @@ fun HomePages(
         quick?.let { k ->
             QuickSheet(k, apps, s, onMore = {
                 quick = null; editor.close()
-                onSettingsPage(when (k) { HomeKind.Clock -> "Clock"; HomeKind.Shelf -> "Notifications"; else -> "Home screen" })
+                onSettings(when (k) { HomeKind.Clock -> "Clock"; HomeKind.Shelf -> "Notifications"; else -> "Home screen" })
             }) { quick = null }
         }
         if (addSheet) AddToHomeSheet(apps, s, items, pager.currentPage, { addSheet = false }, { dockSheet = true; addSheet = false }) { added ->

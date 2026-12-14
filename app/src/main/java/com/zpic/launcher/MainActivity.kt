@@ -581,9 +581,7 @@ class MainActivity : ComponentActivity() {
                 onLaunch = open,
                 onMenu = { haptics.longPress(); menu = it },
                 onAddWidget = { widgetPage = it },
-                onWallpaper = { editor.close(); openSettings(SettingsActivity.ROUTE_WALLPAPER) },
-                onCustomize = { editor.close(); openSettings() },
-                onSettingsPage = { openSettings(it) },
+                onSettings = { openSettings(it) },
                 // With more than one page, a swipe right on the first page or left on the last has no page to turn
                 // to: it runs that swipe's gesture instead, with the same hint.
                 onEdgeStart = touch::edgeStart,
