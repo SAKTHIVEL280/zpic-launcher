@@ -383,22 +383,6 @@ private fun OneWidget(id: Int, box: DpSize) {
 /** The readable ink for a rectangle of the page (in page pixels), from the measured wallpaper; null if unknown. */
 internal val LocalInkAt = staticCompositionLocalOf<(Rect) -> com.zpic.launcher.system.RegionInk?> { { null } }
 
-/** How far an item's edge is from the screen's side, so the shelf can reach it: the page's margin and the item's own. */
-internal val LocalShelfReach = staticCompositionLocalOf { 20.dp }
-
-/**
- * How far home's shelves are joined to the screen's side, 0 to 1: 1 while the page is at rest, falling to 0 as soon as
- * it moves (and while arranging), so a join melts back into its shelf before the page slides. Read when drawing only.
- */
-internal val LocalShelfMelt = staticCompositionLocalOf<() -> Float> { { 0f } }
-
-/**
- * Whether something is moving home as a whole right now (a swipe pulling it, the app pages coming over it, its settle on
- * return): read in a derived state, so joined shelves melt back into plain pills the same way a page turn makes them,
- * rather than being pulled away from the screen's edge with a gap.
- */
-internal val LocalHomeShifted = staticCompositionLocalOf<() -> Boolean> { { false } }
-
 /** The space between home's grid and the sides of the screen. */
 internal val HOME_SIDE_MARGIN = 16.dp
 
@@ -411,54 +395,6 @@ private fun Modifier.pagesToTheGlass() = layout { m, c ->
     val wide = c.maxWidth + e * 2
     val p = m.measure(c.copy(minWidth = wide, maxWidth = wide))
     layout(c.maxWidth, p.height) { p.place(-e, 0) }
-}
-
-/** Quintic ease with no speed at either end, so a phase starts and stops without a kink. */
-private fun smoother(x: Float): Float { val k = x.coerceIn(0f, 1f); return k * k * k * (k * (k * 6f - 15f) + 10f) }
-
-/** How far a joined shelf has slid toward the screen's side at melt [t]: all the way by the time it's .6 joined. */
-internal fun shelfSlide(reach: Float, t: Float): Float = reach * smoother(t / .6f)
-
-/**
- * A shelf ([w] by [h] px where the grid puts it) joined to the screen's side [reach] px away, at melt [t] (0 to 1).
- * First the pill slides out until it touches the glass; then its end (or, upright, its side) spreads flat on the glass,
- * the corners there curving outward along the edge like a tab grown out of it. At 0 it's the plain pill; the free end
- * always stays round. Joined both ways (a shelf the full width), it stretches to both sides instead of sliding. [round]:
- * how round its corners are, as a share of its thickness (a half for a pill).
- */
-internal fun joinedShelf(w: Float, h: Float, horizontal: Boolean, left: Boolean, right: Boolean, reach: Float, t: Float, round: Float = .5f): androidx.compose.ui.graphics.Path {
-    val both = left && right
-    val slide = shelfSlide(reach, t)
-    val dx = if (both) 0f else if (left) -slide else slide
-    val x0 = dx - if (both) slide else 0f
-    val x1 = w + dx + if (both) slide else 0f
-    val thick = if (horizontal) h else w
-    // Its corners as round as its shape's: a pill's half its thickness, a squircle's or square's less.
-    val r = thick * round.coerceIn(.08f, .5f)
-    val body = androidx.compose.ui.graphics.Path().apply { addRoundRect(RoundRect(x0, 0f, x1, h, CornerRadius(r))) }
-    // Starts before the slide has finished, so one motion runs into the next rather than stopping between them.
-    val u = smoother((t - .4f) / .6f)
-    if (u <= .001f || (!left && !right)) return body
-    // The part on the glass: from the edge in to the middle of the round end, spreading from the middle as it joins.
-    val half = (if (horizontal) r else h / 2f) * u
-    val top = h / 2f - half; val bottom = h / 2f + half
-    val f = (r * .85f * u).coerceAtLeast(.5f)
-    val join = androidx.compose.ui.graphics.Path()
-    fun arc(cx: Float, cy: Float, rad: Float, start: Float, sweep: Float) =
-        join.arcTo(Rect(cx - rad, cy - rad, cx + rad, cy + rad), start, sweep, false)
-    if (left) {
-        val e = x0; val c = x0 + r
-        join.moveTo(e, top - f); arc(e + f, top - f, f, 180f, -90f)
-        join.lineTo(c, top); join.lineTo(c, bottom); join.lineTo(e + f, bottom)
-        arc(e + f, bottom + f, f, 270f, -90f); join.close()
-    }
-    if (right) {
-        val e = x1; val c = x1 - r
-        join.moveTo(e, top - f); arc(e - f, top - f, f, 0f, 90f)
-        join.lineTo(c, top); join.lineTo(c, bottom); join.lineTo(e - f, bottom)
-        arc(e - f, bottom + f, f, 270f, 90f); join.close()
-    }
-    return androidx.compose.ui.graphics.Path.combine(androidx.compose.ui.graphics.PathOperation.Union, body, join)
 }
 
 /** Shelf taps go up to the home screen, which shows the notifications above everything else. */
@@ -675,17 +611,12 @@ private fun CellContent(
                 val h by androidx.compose.animation.core.animateFloatAsState(pill.height, motion.layout(), label = "shelfH")
                 val x by androidx.compose.animation.core.animateFloatAsState(pill.left, motion.layout(), label = "shelfX")
                 val y by androidx.compose.animation.core.animateFloatAsState(pill.top, motion.layout(), label = "shelfY")
-                // Against the left or right side of home, the shelf reaches the screen's edge and flows into it there: a
-                // flat side on the glass, the corners where it meets curving outward along the edge. Not while arranging,
-                // where it shows as it sits on the grid.
-                val cols = s.homeColumns
-                val bodyW = with(density) { box.width.toPx() }
-                val joinLeft = s.shelfJoinEdge && !editing && cell.col == 0 && pill.left < 1f
-                val joinRight = s.shelfJoinEdge && !editing && cell.col + cell.spanX >= cols && pill.right > bodyW - 1f
+                // Against the left or right side of home, the shelf reaches the screen's edge and flows into it there
+                // (see ShelfJoin.kt).
+                val sides = shelfJoinSides(s.shelfJoinEdge, editing, cell, s.homeColumns, pill, with(density) { box.width.toPx() })
                 val fill = cell.bg?.let { Color(it) } ?: tonalSurface(MaterialTheme.colorScheme)
                 val reach = with(density) { LocalShelfReach.current.toPx() }
                 val melt = LocalShelfMelt.current
-                val joined = joinLeft || joinRight
                 val shape = s.shelfShape ?: s.iconShape
                 Box(Modifier.fillMaxSize()) {
                     Box(
@@ -693,8 +624,8 @@ private fun CellContent(
                             // Joined, the shelf draws past its own bounds out to the glass (its page reaches the screen's
                             // side, see pagesToTheGlass), and its icons slide with it toward the edge.
                             .then(
-                                if (joined) Modifier.drawBehind { drawPath(joinedShelf(size.width, size.height, horizontal, joinLeft, joinRight, reach, melt(), shape.joinRound), fill) }
-                                    .graphicsLayer { translationX = if (joinLeft && joinRight) 0f else shelfSlide(reach, melt()) * if (joinLeft) -1f else 1f }
+                                if (sides.any) Modifier.drawBehind { drawPath(joinedShelf(size.width, size.height, horizontal, sides.left, sides.right, reach, melt(), shape.joinRound), fill) }
+                                    .graphicsLayer { translationX = shelfShift(sides, reach, melt()) }
                                 else Modifier.clip(ShelfShape(shape, (if (editing && waiting.isEmpty()) 0 else waiting.size).coerceAtMost(if (horizontal) 6 else 5), horizontal)).background(fill),
                             ),
                     ) {
@@ -1510,25 +1441,10 @@ fun HomePages(
     val widgetUpdate = remember(arrangement) { { id: String, f: (HomeCell) -> HomeCell -> arrangement.change(id, f) } }
     val noteEditor = remember { { c: HomeCell -> noting = c } }
     val countdownEditor = remember { { c: HomeCell -> counting = c } }
-    // Shelves join the screen's side only while the page is at rest and nothing moves home: as a page or home itself
-    // starts to move they melt back in quickly, and once it settles they melt out again (see joinedShelf).
-    val shifted = LocalHomeShifted.current
-    val settled by remember(shifted) { androidx.compose.runtime.derivedStateOf { !pager.isScrollInProgress && kotlin.math.abs(pager.currentPageOffsetFraction) < .002f && !shifted() } }
-    // Joins wait a beat after things settle (a swipe's end or a page's last pixel flickers the state), and melt back at
-    // once. Both are springs, which carry their speed when interrupted, so turning round mid-way never jerks.
-    val wantsJoin = settled && !editor.editing
-    var join by remember { androidx.compose.runtime.mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(wantsJoin) {
-        if (wantsJoin) kotlinx.coroutines.delay(90)
-        join = wantsJoin
+    // Shelves join the screen's side only while the page is at rest and nothing moves home (see ShelfJoin.kt).
+    val shelfMelt = rememberShelfMelt(LocalHomeShifted.current, editor.editing) {
+        !pager.isScrollInProgress && kotlin.math.abs(pager.currentPageOffsetFraction) < .002f
     }
-    val meltState = animateFloatAsState(
-        if (join) 1f else 0f,
-        if (join) androidx.compose.animation.core.spring(androidx.compose.animation.core.Spring.DampingRatioNoBouncy, 170f)
-        else androidx.compose.animation.core.spring(androidx.compose.animation.core.Spring.DampingRatioNoBouncy, 900f),
-        label = "melt",
-    )
-    val shelfMelt = remember { { meltState.value } }
     CompositionLocalProvider(
         LocalHomeEditing provides editor.editing, LocalInkAt provides inkAt, LocalShelfPeek provides peek,
         LocalWidgetUpdate provides widgetUpdate, LocalNoteEditor provides noteEditor, LocalCountdownEditor provides countdownEditor,
