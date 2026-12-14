@@ -26,6 +26,26 @@ EOF
   [ -n "$title" ] && say "$title" "$body"
 done
 
+# No result files found: the failures from the HTML reports instead (each failed test's stack trace sits in a <pre>).
+if [ "$n" -eq 0 ]; then
+  for html in $(find app/build/reports -path '*classes*' -name '*.html' 2>/dev/null); do
+    python3 - "$html" <<'EOF' > failed.txt
+import sys, re, html
+t = open(sys.argv[1], encoding='utf-8', errors='replace').read()
+name = sys.argv[1].rsplit('/', 1)[-1].replace('.html', '').split('.')[-1]
+for i, pre in enumerate(re.findall(r'<pre[^>]*>(.*?)</pre>', t, re.S)):
+    lines = [l for l in html.unescape(re.sub(r'<[^>]+>', '', pre)).splitlines() if l.strip()][:14]
+    if lines: print('@@' + name + ' ' + str(i + 1)); print('\n'.join(lines))
+EOF
+    title=""; body=""
+    while IFS= read -r line; do
+      if [[ "$line" == @@* ]]; then [ -n "$title" ] && say "$title" "$body"; title="${line#@@}"; body=""; else body+="$line"$'\n'; fi
+    done < failed.txt
+    [ -n "$title" ] && say "$title" "$body"
+  done
+  [ "$n" -eq 0 ] && say "Result files" "$(find app/build/outputs app/build/reports -path '*ndroidTest*' -type f 2>/dev/null | head -20)"
+fi
+
 # Compile errors and Gradle's reason.
 if [ -f "$log" ]; then
   grep -E -A3 '^e: |What went wrong' "$log" | grep -v '^--$' | head -24 > rest.txt
