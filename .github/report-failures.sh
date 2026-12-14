@@ -43,7 +43,7 @@ EOF
     done < failed.txt
     [ -n "$title" ] && say "$title" "$body"
   done
-  [ "$n" -eq 0 ] && say "Result files" "$(find app/build/outputs app/build/reports -path '*ndroidTest*' -type f 2>/dev/null | head -20)"
+  [ "$n" -eq 0 ] && say "Result files" "$(find app/build/outputs app/build/reports -path '*ndroidTest*' -type f 2>/dev/null | head -20; echo '(end of list)')"
 fi
 
 # Compile errors and Gradle's reason.
