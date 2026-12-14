@@ -298,44 +298,6 @@ fun FitBox(
     }
 }
 
-/** The single source of truth for what the arrange mode is doing right now. */
-class HomeEditor {
-    var editing by mutableStateOf(false)
-    var selected by mutableStateOf<String?>(null)
-    var dragged by mutableStateOf<HomeCell?>(null)
-    var dragOffset by mutableStateOf(Offset.Zero)
-    var resizing by mutableStateOf<HomeCell?>(null)
-    /** The page's real size in px, unaffected by the arrange zoom. */
-    var pageSize by mutableStateOf(androidx.compose.ui.unit.IntSize.Zero)
-    var dragPage by androidx.compose.runtime.mutableIntStateOf(0)
-    /** Where in the dragged item the finger is, so edge paging follows the finger rather than the item's middle. */
-    var grabX by androidx.compose.runtime.mutableFloatStateOf(0f)
-    /** Each scaled item's content size in px, as last laid out. Not state: it's only read when resizing starts. */
-    val natural = HashMap<String, Pair<Int, Int>>()
-
-    /** The width-to-height ratio, in cells, that an item's content keeps; 0 if unknown. */
-    fun aspect(id: String, cellW: Float, cellH: Float): Float =
-        natural[id]?.let { (w, h) -> if (w <= 0 || h <= 0 || cellW <= 0f) 0f else (w.toFloat() / h) * (cellH / cellW) } ?: 0f
-
-    /** How far arranging has zoomed the page out (1 at rest). Handles and the action bar are scaled back up by it. */
-    var zoom by androidx.compose.runtime.mutableFloatStateOf(1f)
-    /**
-     * True while an item picked up from the resting home screen is being carried. Arranging waits to zoom the page
-     * out until it's put down: zooming under a still finger left the item trailing away from it.
-     */
-    var holdZoom by mutableStateOf(false)
-
-    /** An item just added or picked up somewhere: home scrolls to its page once it's laid out there. */
-    var reveal by mutableStateOf<String?>(null)
-
-    /** The grid-size control is open: the grid shows, so a change can be seen. */
-    var gridPanel by mutableStateOf(false)
-
-    fun open(id: String? = null) { editing = true; selected = id; reveal = id }
-    // holdZoom too: left set by a carry that never ended, the next arrange wouldn't zoom out, leaving the page under its bars.
-    fun close() { editing = false; selected = null; dragged = null; resizing = null; holdZoom = false; gridPanel = false }
-}
-
 /** One widget, or a stack of them you swipe through. */
 @Composable
 private fun WidgetCell(cell: HomeCell, box: DpSize) {
@@ -764,7 +726,7 @@ internal fun builtInMinimum(cell: HomeCell, cols: Int, rows: Int): Pair<Int, Int
 }
 
 /** How a selected item may be resized: Android widgets by what they declare, the rest by what they can draw at. */
-private fun limitsFor(sel: HomeCell, editor: HomeEditor, context: Context, cwPx: Float, chPx: Float, cols: Int, rows: Int, s: Settings): SpanLimits {
+private fun limitsFor(sel: HomeCell, editor: ArrangeSession, context: Context, cwPx: Float, chPx: Float, cols: Int, rows: Int, s: Settings): SpanLimits {
     if (sel.kind == HomeKind.Widget) return widgetLimits(AppWidgetManager.getInstance(context).getAppWidgetInfo(sel.widgetId)?.spec(context), cwPx, chPx, cols, rows, sel)
     val (minX, minY) = builtInMinimum(sel, cols, rows)
     // Content that scales to fit its frame resizes in its own shape on a corner; anything that lays itself out is free.
@@ -830,7 +792,7 @@ private val edges = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1, -1 to -1, 1 to -1, 
 @Composable
 private fun ResizeFrame(
     saved: HomeCell, items: List<HomeCell>, cw: Float, ch: Float, pageW: Float, pageH: Float, cols: Int, rows: Int,
-    limits: SpanLimits, editor: HomeEditor, onCommit: (HomeCell) -> Unit, onTapAt: (Offset) -> Unit, limitsNow: () -> SpanLimits,
+    limits: SpanLimits, editor: ArrangeSession, onTapAt: (Offset) -> Unit, limitsNow: () -> SpanLimits,
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalHaptics.current
@@ -878,9 +840,9 @@ private fun ResizeFrame(
                     // However the drag ends, even by this being cancelled under it, the resize ends with it: left set, the
                     // pages couldn't be swiped and the item stayed half-resized.
                     try { detectDragGestures(
-                        onDragStart = { dx = 0f; dy = 0f; blocked = false; base = latestCell; dragLimits = latestLimitsNow(); editor.resizing = latestCell; haptics?.tick() },
-                        onDragEnd = { editor.resizing?.let(onCommit); editor.resizing = null; blocked = false; haptics?.confirm() },
-                        onDragCancel = { editor.resizing = null; blocked = false },
+                        onDragStart = { dx = 0f; dy = 0f; blocked = false; base = latestCell; dragLimits = latestLimitsNow(); editor.startResize(latestCell); haptics?.tick() },
+                        onDragEnd = { editor.finishResize(); blocked = false; haptics?.confirm() },
+                        onDragCancel = { editor.cancelResize(saved.id); blocked = false },
                     ) { change, delta ->
                         change.consume()
                         dx += delta.x; dy += delta.y
@@ -892,11 +854,11 @@ private fun ResizeFrame(
                             if (bx + by <= best) continue
                             resizedCell(latestItems, base, Integer.signum(tx) * bx, Integer.signum(ty) * by, sx, sy, cols, rows, dragLimits)?.let { next = it; best = bx + by }
                         }
-                        if (next != null && next != editor.resizing) { haptics?.tick(); editor.resizing = next }
+                        next?.takeIf { it != editor.resizing }?.let { haptics?.tick(); editor.resizeTo(it) }
                         val stopped = best < kotlin.math.abs(tx) + kotlin.math.abs(ty)
                         if (stopped && !blocked) haptics?.confirm()
                         blocked = stopped
-                    } } finally { if (editor.resizing?.id == saved.id) editor.resizing = null; blocked = false }
+                    } } finally { editor.cancelResize(saved.id); blocked = false }
                 },
         )
     }
@@ -956,9 +918,9 @@ private fun ContextPill(actions: List<Triple<ImageVector, String, () -> Unit>>) 
 
 @Composable
 private fun PageCanvas(
-    page: Int, items: List<HomeCell>, editor: HomeEditor, apps: List<AppEntry>, s: Settings, dots: Set<String>, waiting: List<Pair<AppEntry, WaitingApp>>,
+    page: Int, items: List<HomeCell>, editor: ArrangeSession, apps: List<AppEntry>, s: Settings, dots: Set<String>, waiting: List<Pair<AppEntry, WaitingApp>>,
     ink: Color, colors: IconColors, resumeTick: Int, onLaunch: Launch, onMenu: (AppEntry) -> Unit, onFolder: (HomeCell) -> Unit,
-    onCommit: (HomeCell) -> Unit, onDrop: (HomeCell) -> Unit, pillFor: (HomeCell) -> List<Triple<ImageVector, String, () -> Unit>>,
+    pillFor: (HomeCell) -> List<Triple<ImageVector, String, () -> Unit>>,
 ) {
     val motion = LocalMotion.current
     val haptics = LocalHaptics.current
@@ -969,7 +931,7 @@ private fun PageCanvas(
         val cwPx = constraints.maxWidth.toFloat() / s.homeColumns
         val chPx = constraints.maxHeight.toFloat() / s.homeRows
         val cw = with(density) { cwPx.toDp() }; val ch = with(density) { chPx.toDp() }
-        val live = editor.dragged
+        val live = editor.lifted
         // The grid, shown only while you're doing something: an item picked, moved or resized, or the grid's size open.
         // Left idle, arranging shows the home screen as it is, with nothing drawn over the wallpaper. Each app space
         // (the columns and rows in Settings, one app each) is a faint slot, fainter still while an item is only picked;
@@ -997,18 +959,14 @@ private fun PageCanvas(
             }
         }
         // Where the item will land, shown while dragging so a drop is never a surprise.
-        if (live != null && editor.dragPage == page) {
-            val wantC = ((live.col * cwPx + editor.dragOffset.x) / cwPx).roundToInt()
-            val wantR = ((live.row * chPx + editor.dragOffset.y) / chPx).roundToInt()
-            // Asks the real drop logic, so the preview can't disagree with where the item lands.
-            val landed = remember(wantC, wantR, page, items) {
-                val probe = snappedDrop(items, live.copy(page = page, col = wantC, row = wantR), s.homeColumns, s.homeRows)
-                drop(items, probe, s.homeColumns, s.homeRows).firstOrNull { it.id == live.id }
-            }
-            val tc = landed?.col ?: wantC.coerceIn(0, s.homeColumns - live.spanX)
-            val tr = landed?.row ?: wantR.coerceIn(0, s.homeRows - live.spanY)
+        val aim = editor.aimed()?.takeIf { it.page == page }
+        if (live != null && aim != null) {
+            // Asks the session's own drop rule, so the preview can't disagree with where the item lands.
+            val landing = remember(aim, items) { editor.landing(aim) }
+            val tc = landing.at?.col ?: aim.col.coerceIn(0, s.homeColumns - live.spanX)
+            val tr = landing.at?.row ?: aim.row.coerceIn(0, s.homeRows - live.spanY)
             val at by animateIntOffsetAsState(IntOffset((tc * cwPx).roundToInt(), (tr * chPx).roundToInt()), motion.settle(), label = "target")
-            val merging = remember(wantC, wantR, page, items) { mergeTarget(items, live.copy(page = page, col = wantC, row = wantR), s.homeColumns, s.homeRows) }
+            val merging = landing.joins
             if (merging != null) {
                 // A drop here joins what's underneath, so that is what's marked, with what will happen.
                 val label = when { live.kind == HomeKind.Widget -> "Stack"; merging.kind == HomeKind.Folder -> "Add to folder"; else -> "Make folder" }
@@ -1044,32 +1002,22 @@ private fun PageCanvas(
                     .graphicsLayer { alpha = if (isDragged) 0f else 1f }
                     .then(
                         if (s.lockLayout) Modifier else Modifier.pointerInput(base.id, cwPx, chPx) {
-                            var moved = false
                             var mine = false
                             // Ended however the carry ends, even by this handler being cancelled mid-drag (the item left
                             // its page, home recomposed): a lifted item left set stayed invisible and froze the pages.
                             try { detectDragGesturesAfterLongPress(
                                 onDragStart = { at ->
                                     // Already arranging: the overlay owns this touch, and two owners would double every move.
-                                    mine = !editor.editing
-                                    if (!mine) return@detectDragGesturesAfterLongPress
-                                    haptics?.longPress(); moved = false
-                                    editor.holdZoom = true
-                                    editor.open(grabbed.id); editor.dragged = grabbed; editor.dragOffset = Offset.Zero; editor.dragPage = grabbed.page; editor.grabX = at.x
+                                    mine = !editor.editing && editor.pickUp(grabbed, at.x)
+                                    if (mine) haptics?.longPress()
                                 },
-                                onDragEnd = {
-                                    if (!mine) return@detectDragGesturesAfterLongPress
-                                    val d = editor.dragged
-                                    if (d != null && moved) onDrop(d.copy(page = editor.dragPage, col = ((d.col * cwPx + editor.dragOffset.x) / cwPx).roundToInt(), row = ((d.row * chPx + editor.dragOffset.y) / chPx).roundToInt()))
-                                    editor.dragged = null; editor.holdZoom = false
-                                },
-                                onDragCancel = { if (mine) { editor.dragged = null; editor.holdZoom = false } },
+                                onDragEnd = { if (mine && editor.putDown() != null) haptics?.confirm() },
+                                onDragCancel = { if (mine) editor.letGo() },
                             ) { change, delta ->
                                 if (!mine) return@detectDragGesturesAfterLongPress
                                 change.consume()
-                                if (delta.getDistance() > 0f) moved = true
-                                editor.dragOffset += delta
-                            } } finally { if (mine && editor.dragged?.id == base.id) { editor.dragged = null; editor.holdZoom = false } }
+                                editor.carry(delta)
+                            } } finally { if (mine && editor.lifted?.id == base.id) editor.letGo() }
                         },
                     ),
             ) {
@@ -1126,7 +1074,7 @@ private fun PageCanvas(
                                     }
                                 },
                             )
-                            .pointerInput(base.id) { detectTapGestures { haptics?.tick(); editor.selected = if (editor.selected == base.id) null else base.id } }
+                            .pointerInput(base.id) { detectTapGestures { haptics?.tick(); editor.toggle(base.id) } }
                             .pointerInput(base.id, cwPx, chPx, s.lockLayout) {
                                 if (s.lockLayout) return@pointerInput
                                 // The selected item moves at a touch. Others wait for a short hold, so a swipe that starts
@@ -1138,19 +1086,14 @@ private fun PageCanvas(
                                     var first = Offset.Zero
                                     val go = if (now) awaitTouchSlopOrCancellation(down.id) { c, over -> c.consume(); first = over }
                                     else awaitLongPressOrCancellation(down.id)
-                                    if (go == null) return@awaitEachGesture
-                                    editor.selected = grabbed.id; editor.dragged = grabbed; editor.dragOffset = first; editor.dragPage = grabbed.page; editor.grabX = down.position.x
+                                    if (go == null || !editor.pickUp(grabbed, down.position.x, first)) return@awaitEachGesture
                                     if (now) haptics?.tick() else haptics?.longPress()
                                     try {
-                                        val finished = drag(go.id) { c -> editor.dragOffset += c.positionChange(); c.consume() }
-                                        val d = editor.dragged
-                                        if (finished && d != null) {
-                                            onDrop(d.copy(page = editor.dragPage, col = ((d.col * cwPx + editor.dragOffset.x) / cwPx).roundToInt(), row = ((d.row * chPx + editor.dragOffset.y) / chPx).roundToInt()))
-                                            haptics?.confirm()
-                                        }
+                                        val finished = drag(go.id) { c -> editor.carry(c.positionChange()); c.consume() }
+                                        if (finished && editor.putDown() != null) haptics?.confirm()
                                     } finally {
                                         // Also when cancelled mid-drag, so a lifted item is never left hanging.
-                                        if (editor.dragged?.id == base.id) editor.dragged = null
+                                        if (editor.lifted?.id == base.id) editor.letGo()
                                     }
                                 }
                             },
@@ -1175,10 +1118,8 @@ private fun PageCanvas(
                 limitsFor(sel, editor, context, cwPx, chPx, s.homeColumns, s.homeRows, s)
             }
             ResizeFrame(
-                sel, items, cwPx, chPx, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), s.homeColumns, s.homeRows, limits, editor, onCommit,
-                onTapAt = { p ->
-                    editor.selected = items.firstOrNull { it.page == page && p.x >= it.col * cwPx && p.x < (it.col + it.spanX) * cwPx && p.y >= it.row * chPx && p.y < (it.row + it.spanY) * chPx }?.id
-                },
+                sel, items, cwPx, chPx, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), s.homeColumns, s.homeRows, limits, editor,
+                onTapAt = { p -> editor.selectAt(page, p.x, p.y) },
             ) {
                 limitsFor(sel, editor, context, cwPx, chPx, s.homeColumns, s.homeRows, s)
             }
@@ -1360,7 +1301,7 @@ fun RenameDialog(title: String, onDismiss: () -> Unit, onSave: (String) -> Unit)
 @Composable
 fun HomePages(
     apps: List<AppEntry>, s: Settings, dots: Set<String>, waiting: List<WaitingApp>, ink: Color, iconColors: IconColors, resumeTick: Int,
-    home: Int, modePage: Int, editor: HomeEditor, onLaunch: Launch, onMenu: (AppEntry) -> Unit,
+    home: Int, modePage: Int, editor: ArrangeSession, onLaunch: Launch, onMenu: (AppEntry) -> Unit,
     onAddWidget: (Int) -> Unit, onWallpaper: () -> Unit, onCustomize: () -> Unit, onSettingsPage: (String) -> Unit, onConfigure: (HomeCell) -> Unit,
     modifier: Modifier = Modifier,
     /** A sideways drag past the first or last page: how far past (right positive), and whether it has just ended. */
@@ -1448,17 +1389,13 @@ fun HomePages(
         lifecycle.lifecycle.addObserver(watch)
         onDispose { lifecycle.lifecycle.removeObserver(watch) }
     }
-    // The selection belongs to its page: turning to another lets go of it, so the hint and the item's actions never
-    // speak for something you can't see.
-    LaunchedEffect(pager.settledPage) {
-        val sel = editor.selected ?: return@LaunchedEffect
-        if (editor.dragged == null && editor.reveal == null && items.firstOrNull { it.id == sel }?.page != pager.settledPage) editor.selected = null
-    }
+    // The selection belongs to its page (see ArrangeSession.pageSettled).
+    LaunchedEffect(pager.settledPage) { editor.pageSettled(pager.settledPage) }
     // Something just added or picked lands in view, whichever page it went to.
     LaunchedEffect(editor.reveal, items) {
         val id = editor.reveal ?: return@LaunchedEffect
         val c = items.firstOrNull { it.id == id } ?: return@LaunchedEffect
-        editor.reveal = null
+        editor.revealed()
         if (c.page != pager.currentPage) { delay(120); pager.animateScrollToPage(c.page, animationSpec = motion.settle()) }
     }
     val undo by arrangement.undoable.collectAsState()
@@ -1511,66 +1448,60 @@ fun HomePages(
     var pageWidth by remember { mutableFloatStateOf(1f) }
     var pageRect by remember { mutableStateOf(Rect.Zero) }
 
-    // The undo window: once it passes without Undo, the removal is final (and a widget's binding is released).
-    LaunchedEffect(undo) {
-        val c = undo ?: return@LaunchedEffect
-        delay(5000)
-        arrangement.settle(c)
+    // The undo window, kept by home's arrangement while home is here: once it passes, the removal is final.
+    LaunchedEffect(arrangement) { arrangement.keepUndoWindow() }
+    // What a drop did that's worth saying, whichever way the item was carried.
+    LaunchedEffect(editor.dropped) {
+        val d = editor.dropped ?: return@LaunchedEffect
+        d.sentTo?.let { SystemActions.toast(context, "No room on that page, so it went to page ${it + 1}") }
+        d.newFolder?.let { renaming = it }
+        editor.seen(d)
     }
+    // Which actions an item offers is the session's rule (arrangeActions); here each becomes a button that opens its sheet.
     val pillFor = { c: HomeCell ->
-        buildList<Triple<ImageVector, String, () -> Unit>> {
-            when (c.kind) {
-                // Changed in a sheet over home, like Zpic's widgets, so arranging carries on where it was.
-                HomeKind.Clock -> {
-                    add(Triple(Icons.Outlined.Tune, "Style") { quick = HomeKind.Clock }); add(Triple(Icons.Outlined.Palette, "Colour") { clockColouring = true })
-                    // Right here while arranging: the time growing evenly, or stretching taller to fill the frame.
-                    val stretching = s.clockFit == com.zpic.launcher.data.ClockFit.Fill
-                    add(Triple(if (stretching) Icons.Outlined.FitScreen else Icons.Outlined.Height, if (stretching) "Keep shape" else "Stretch") {
-                        haptics?.tick(); repo.update { it.copy(clockFit = if (stretching) com.zpic.launcher.data.ClockFit.Shape else com.zpic.launcher.data.ClockFit.Fill) }
-                    })
-                }
-                HomeKind.Pins -> add(Triple(Icons.Outlined.Edit, "Edit") { quick = HomeKind.Pins })
-                HomeKind.Intention -> add(Triple(Icons.Outlined.Edit, "Edit") { quick = HomeKind.Intention })
-                HomeKind.Shelf -> add(Triple(Icons.Outlined.Tune, "Options") { quick = HomeKind.Shelf })
-                HomeKind.Widget -> {
-                    // A stack acts on the widget it's showing.
-                    val shown = stackShowing[c.id]?.takeIf { it == c.widgetId || it in c.stack } ?: c.widgetId
-                    if (c.stack.isNotEmpty() && !s.lockLayout) add(Triple(Icons.Outlined.Remove, "Unstack") { arrangement.unstack(c.id, shown) })
-                    if (canReconfigure(AppWidgetManager.getInstance(context).getAppWidgetInfo(shown))) add(Triple(Icons.Outlined.Tune, "Setup") { onConfigure(c.copy(widgetId = shown)) })
-                }
-                in com.zpic.launcher.data.ZPIC_WIDGETS -> {
-                    add(Triple(Icons.Outlined.Palette, "Style") { styling = c })
-                    if (c.kind == HomeKind.Note && c.noteStyle() != NoteStyle.Voice) add(Triple(Icons.Outlined.Edit, "Write") { noting = c })
-                    if (c.kind == HomeKind.Countdown) add(Triple(Icons.Outlined.Edit, "Date") { counting = c })
-                }
-                HomeKind.Folder -> add(Triple(Icons.Outlined.DriveFileRenameOutline, "Rename") { renaming = c })
-                HomeKind.App -> apps.firstOrNull { it.key == c.app }?.let { a -> add(Triple(Icons.Outlined.Info, "Options") { onMenu(a) }) }
-                else -> Unit
+        // A stack acts on the widget it's showing.
+        val shownWidget = stackShowing[c.id]?.takeIf { it == c.widgetId || it in c.stack } ?: c.widgetId
+        val widgets = AppWidgetManager.getInstance(context)
+        val app = apps.firstOrNull { it.key == c.app }
+        val canSetup = c.kind == HomeKind.Widget && canReconfigure(widgets.getAppWidgetInfo(shownWidget))
+        val spansWidth = c.kind == HomeKind.Widget && editor.pageSize.width > 0 &&
+            widgetLimits(widgets.getAppWidgetInfo(c.widgetId)?.spec(context), editor.pageSize.width.toFloat() / s.homeColumns, editor.pageSize.height.toFloat().coerceAtLeast(1f) / s.homeRows, s.homeColumns, s.homeRows, c)
+                .let { it.canX && it.maxX >= s.homeColumns }
+        editor.actionsFor(c, s, canSetup, appKnown = app != null, widgetSpansWidth = spansWidth).map { a ->
+            val stretching = s.clockFit == com.zpic.launcher.data.ClockFit.Fill
+            val icon = when (a) {
+                ArrangeAction.Style -> if (c.kind == HomeKind.Clock) Icons.Outlined.Tune else Icons.Outlined.Palette
+                ArrangeAction.Colour -> Icons.Outlined.Palette
+                ArrangeAction.Stretch -> Icons.Outlined.Height
+                ArrangeAction.KeepShape, ArrangeAction.Fit -> Icons.Outlined.FitScreen
+                ArrangeAction.Edit, ArrangeAction.Write, ArrangeAction.Date -> Icons.Outlined.Edit
+                ArrangeAction.Options -> if (c.kind == HomeKind.App) Icons.Outlined.Info else Icons.Outlined.Tune
+                ArrangeAction.Setup -> Icons.Outlined.Tune
+                ArrangeAction.Unstack -> Icons.Outlined.Remove
+                ArrangeAction.Rename -> Icons.Outlined.DriveFileRenameOutline
+                ArrangeAction.FullWidth, ArrangeAction.FullWidthBlocked -> Icons.Outlined.SwapHoriz
+                ArrangeAction.Remove, ArrangeAction.RemoveStack -> Icons.Outlined.Delete
             }
-            if (c.resizable && !s.lockLayout) {
-                // One tap to use the whole width, the usual fix for a widget sitting in a strip of empty space.
-                val cw = pageWidth / s.homeColumns
-                val ch = editor.pageSize.height.toFloat().coerceAtLeast(1f) / s.homeRows
-                val canWiden = c.kind != HomeKind.Widget ||
-                    widgetLimits(AppWidgetManager.getInstance(context).getAppWidgetInfo(c.widgetId)?.spec(context), cw, ch, s.homeColumns, s.homeRows, c).let { it.canX && it.maxX >= s.homeColumns }
-                if (c.kind.scalesToFit(s)) {
-                    // Trims the empty space beside or under a clock, leaving the frame the shape of what's in it.
-                    val (minX, minY) = builtInMinimum(c, s.homeColumns, s.homeRows)
-                    fitToAspect(arrangement.items, c, editor.aspect(c.id, cw, ch), s.homeColumns, s.homeRows, minX, minY)?.let { fitted ->
-                        val roomy = if (s.clock == com.zpic.launcher.data.ClockStyle.Words) fitted.copy(spanY = (fitted.spanY + 1).coerceAtMost(s.homeRows - fitted.row)).takeIf { isFree(arrangement.items, it) } ?: fitted else fitted
-                        add(Triple(Icons.Outlined.FitScreen, "Fit") { haptics?.confirm(); arrangement.replace(roomy) })
-                    }
-                } else if (canWiden && !(c.col == 0 && c.spanX == s.homeColumns)) {
-                    if (arrangement.canWiden(c)) add(Triple(Icons.Outlined.SwapHoriz, "Full width") { haptics?.confirm(); arrangement.widen(c.id) })
-                    // Still offered when something is beside it, saying why it can't, rather than silently missing.
-                    else add(Triple(Icons.Outlined.SwapHoriz, "Full width") { SystemActions.toast(context, "Something is beside it on this row. Move that first.") })
-                }
+            // Changed in a sheet over home, like Zpic's widgets, so arranging carries on where it was.
+            val run: () -> Unit = when (a) {
+                ArrangeAction.Style -> if (c.kind == HomeKind.Clock) { { quick = HomeKind.Clock } } else { { styling = c } }
+                ArrangeAction.Colour -> if (c.kind == HomeKind.Clock) { { clockColouring = true } } else { { colouring = c } }
+                // Right here while arranging: the time growing evenly, or stretching taller to fill the frame.
+                ArrangeAction.Stretch, ArrangeAction.KeepShape -> { { haptics?.tick(); repo.update { it.copy(clockFit = if (stretching) com.zpic.launcher.data.ClockFit.Shape else com.zpic.launcher.data.ClockFit.Fill) } } }
+                ArrangeAction.Edit -> { { quick = c.kind } }
+                ArrangeAction.Options -> if (c.kind == HomeKind.App) { { app?.let(onMenu) } } else { { quick = c.kind } }
+                ArrangeAction.Setup -> { { onConfigure(c.copy(widgetId = shownWidget)) } }
+                ArrangeAction.Unstack -> { { arrangement.unstack(c.id, shownWidget) } }
+                ArrangeAction.Write -> { { noting = c } }
+                ArrangeAction.Date -> { { counting = c } }
+                ArrangeAction.Rename -> { { renaming = c } }
+                ArrangeAction.Fit -> { { haptics?.confirm(); editor.fitted(c, s)?.let(arrangement::replace) } }
+                ArrangeAction.FullWidth -> { { haptics?.confirm(); arrangement.widen(c.id) } }
+                // Still offered when something is beside it, saying why it can't, rather than silently missing.
+                ArrangeAction.FullWidthBlocked -> { { SystemActions.toast(context, "Something is beside it on this row. Move that first.") } }
+                ArrangeAction.Remove, ArrangeAction.RemoveStack -> { { editor.remove(c.id) } }
             }
-            // Its own colours: the label or text for apps, folders, the pinned list, intention and shelf, and a folder's tile.
-            if (c.kind in setOf(HomeKind.App, HomeKind.Folder, HomeKind.Pins, HomeKind.Intention, HomeKind.Shelf)) {
-                add(Triple(Icons.Outlined.Palette, "Colour") { colouring = c })
-            }
-            if (!s.lockLayout) add(Triple(Icons.Outlined.Delete, if (c.kind == HomeKind.Widget && c.stack.isNotEmpty()) "Remove stack" else "Remove") { arrangement.remove(c.id); editor.selected = null })
+            Triple(icon, a.label, run)
         }
     }
 
@@ -1608,7 +1539,7 @@ fun HomePages(
         val dimState = animateFloatAsState(if (editor.editing) .62f else 0f, motion.settle(), label = "dim")
         // Tapping the dimmed area around the page finishes arranging.
         // Tapping the dimmed area around the page lets go of the selection, or with nothing selected, finishes arranging.
-        Canvas(Modifier.fillMaxSize().then(if (editor.editing) Modifier.pointerInput(Unit) { detectTapGestures { if (editor.selected != null) editor.selected = null else editor.close() } } else Modifier)) {
+        Canvas(Modifier.fillMaxSize().then(if (editor.editing) Modifier.pointerInput(Unit) { detectTapGestures { if (editor.selected != null) editor.select(null) else editor.close() } } else Modifier)) {
             val dim = dimState.value
             if (dim <= 0f) return@Canvas
             val r = 28.dp.toPx() * zoomAt()
@@ -1652,7 +1583,7 @@ fun HomePages(
                     SideEffect { editor.pageSize = measured }
                     // Nearby pages stay composed, so their widgets aren't rebuilt (a binder call and a layout each) every
                     // time a swipe brings them back; all of them while something is carried between pages.
-                    HorizontalPager(pager, Modifier.fillMaxSize().pagesToTheGlass(), userScrollEnabled = pages > 1 && editor.dragged == null && editor.resizing == null, beyondViewportPageCount = if (editor.dragged != null) pages else (pages - 1).coerceIn(1, 4)) { page ->
+                    HorizontalPager(pager, Modifier.fillMaxSize().pagesToTheGlass(), userScrollEnabled = pages > 1 && editor.lifted == null && editor.resizing == null, beyondViewportPageCount = if (editor.lifted != null) pages else (pages - 1).coerceIn(1, 4)) { page ->
                         Box(
                             Modifier.fillMaxSize()
                                 // The page effect, read in the layer only, so a swipe between pages never recomposes them.
@@ -1663,36 +1594,24 @@ fun HomePages(
                                 })
                                 .padding(horizontal = HOME_SIDE_MARGIN)
                                 .then(
-                                    if (editor.editing) Modifier.pointerInput(Unit) { detectTapGestures { editor.selected = null } } else Modifier,
+                                    if (editor.editing) Modifier.pointerInput(Unit) { detectTapGestures { editor.select(null) } } else Modifier,
                                 ),
                         ) {
                             PageCanvas(
                                 page, items, editor, apps, s, dots, shown, ink, iconColors, resumeTick, onLaunch, onMenu, { folder = it.id },
-                                onCommit = { c -> arrangement.replace(c) },
-                                onDrop = { raw ->
-                                    haptics?.confirm()
-                                    val c = snappedDrop(arrangement.items, raw, s.homeColumns, s.homeRows)
-                                    val joins = mergeTarget(arrangement.items, c, s.homeColumns, s.homeRows)
-                                    arrangement.move(c)
-                                    // A full page sends it on, which would otherwise look like the drop was lost.
-                                    val landed = arrangement.items.firstOrNull { it.id == c.id }
-                                    if (landed != null && landed.page != c.page) SystemActions.toast(context, "No room on that page, so it went to page ${landed.page + 1}")
-                                    // A new folder is named straight away, rather than left as "Folder".
-                                    if (joins?.kind == HomeKind.App) arrangement.items.firstOrNull { it.kind == HomeKind.Folder && c.app in it.apps && joins.app in it.apps }?.let { renaming = it }
-                                },
                                 pillFor = pillFor,
                             )
                         }
                     }
                     // The lifted copy floats above every page, so it can travel between them.
-                    val d = editor.dragged
+                    val d = editor.lifted
                     if (d != null) {
                         val cw = constraints.maxWidth.toFloat() / s.homeColumns; val ch = constraints.maxHeight.toFloat() / s.homeRows
                         val density = LocalDensity.current
                         val size = with(density) { DpSize((d.spanX * cw).toDp(), (d.spanY * ch).toDp()) }
                         val lift by entrance(1f, 1.06f)
                         Box(
-                            Modifier.offset { IntOffset((d.col * cw + editor.dragOffset.x).roundToInt(), (d.row * ch + editor.dragOffset.y).roundToInt()) }
+                            Modifier.offset { IntOffset((d.col * cw + editor.liftOffset.x).roundToInt(), (d.row * ch + editor.liftOffset.y).roundToInt()) }
                                 .size(size).graphicsLayer { scaleX = lift; scaleY = lift; alpha = .92f },
                         ) {
                             // A dragged widget is a picture of itself, taken as it was lifted.
@@ -1710,15 +1629,12 @@ fun HomePages(
                 }
                 }
                 // Hold a lifted item at a side to carry it to the next page.
-                LaunchedEffect(editor.dragged?.id) {
+                LaunchedEffect(editor.lifted?.id) {
                     var armed = true
-                    while (editor.dragged != null) {
+                    while (editor.lifted != null) {
                         delay(450)
-                        val d = editor.dragged ?: break
-                        val cw = pageWidth / s.homeColumns
-                        // Where the finger is, not the item's middle: a wide item grabbed by one end still pages at the edge.
-                        val x = d.col * cw + editor.dragOffset.x + editor.grabX
-                        val dir = when { x < cw * .5f -> -1; x > pageWidth - cw * .5f -> 1; else -> 0 }
+                        if (editor.lifted == null) break
+                        val dir = editor.carryWay()
                         val to = pager.currentPage + dir
                         if (dir == 0) armed = true
                         if (dir == 1 && armed && to == arrangement.pageCount()) {
@@ -1727,12 +1643,12 @@ fun HomePages(
                             haptics?.tick()
                             arrangement.addPage()
                             kotlinx.coroutines.withTimeoutOrNull(1000) { androidx.compose.runtime.snapshotFlow { pager.pageCount }.first { it > to } }
-                            editor.dragPage = to
+                            editor.carryToPage(to)
                             pager.animateScrollToPage(to, animationSpec = motion.settle())
                         } else if (dir != 0 && armed && to in 0 until arrangement.pageCount()) {
                             armed = false
                             haptics?.tick()
-                            editor.dragPage = to
+                            editor.carryToPage(to)
                             pager.animateScrollToPage(to, animationSpec = motion.settle())
                         }
                     }
@@ -1898,7 +1814,7 @@ fun HomePages(
             added.singleOrNull()?.let { id -> editor.open(id) }
             if (added.size > 1) {
                 val placed = arrangement.items.filter { it.id in added }
-                placed.firstOrNull()?.let { editor.reveal = it.id }
+                placed.firstOrNull()?.let { editor.show(it.id) }
                 // Several apps can spill past a full page; say where they went.
                 val spilled = placed.map { it.page }.distinct().filter { it != pager.currentPage }
                 if (spilled.isNotEmpty()) SystemActions.toast(context, "Added ${placed.size} apps. Some went to page ${spilled.joinToString { "${it + 1}" }}, as this one is full.")
@@ -2090,17 +2006,6 @@ private fun PickRow(label: String, on: Boolean, onPick: () -> Unit) {
 
 /** The phone's own layout direction, for what's inside home items: the grid itself is always left to right. */
 internal val LocalContentDirection = staticCompositionLocalOf { LayoutDirection.Ltr }
-
-/**
- * Where a dropped app or folder settles: onto the app-sized grid, so icons line up in rows and columns. Anything
- * dropped onto what it would join (an app onto an app, a widget onto a widget) stays exactly where it was let go.
- */
-internal fun snappedDrop(items: List<HomeCell>, c: HomeCell, cols: Int, rows: Int): HomeCell {
-    if (c.kind != HomeKind.App && c.kind != HomeKind.Folder) return c
-    if (mergeTarget(items, c, cols, rows) != null) return c
-    val ax = appSpanX(cols); val ay = appSpanY(rows)
-    return c.copy(col = ((c.col.toFloat() / ax).roundToInt() * ax).coerceIn(0, (cols - c.spanX).coerceAtLeast(0)), row = ((c.row.toFloat() / ay).roundToInt() * ay).coerceIn(0, (rows - c.spanY).coerceAtLeast(0)))
-}
 
 @Composable
 private fun UndoChip(what: String, onUndo: () -> Unit) {

@@ -12,7 +12,9 @@ The words the code and its reviews use for Zpic's concepts. Architecture terms (
 
 **Widget binding**: the system's allocation behind a placed widget (`appWidgetId`). Released when the widget is gone for good: after the undo window, on reset, or when no page has room for it.
 
-**Undo window**: the five seconds after a removal when Undo can put the item back. Only the latest removal can be undone.
+**Undo window**: the five seconds after a removal when Undo can put the item back. Only the latest removal can be undone. `HomeArrangement` keeps it (`keepUndoWindow`, run while home is on screen).
+
+**Arrange session**: arranging home, from opening arrange mode to Done (`ArrangeSession`): what's **selected**, what's **lifted** and carried (between pages too), what's being resized, and the rules for **putting it down**. Every way of moving an item (dragging it while arranging, picking it up from the resting home screen, holding an Android widget) goes through it, so all of them land the same way: snapped to the app grid, joining what they're dropped on, sent on to another page when theirs is full. Moved less than half a cell, a lifted item was only held and stays put. The actions offered beside a selected item are its rule too (`arrangeActions`). Changes to home itself go on to the Home arrangement.
 
 **Surface**: a place an app can be shown: home, app pages, the A to Z list, search, recents, pickers. `AppVisibility` decides which apps show on each.
 

@@ -75,7 +75,7 @@ import com.zpic.launcher.ui.blurOn
 import com.zpic.launcher.ui.AppMenu
 import com.zpic.launcher.ui.DrawerController
 import com.zpic.launcher.ui.LocalHaptics
-import com.zpic.launcher.ui.HomeEditor
+import com.zpic.launcher.ui.ArrangeSession
 import com.zpic.launcher.ui.widgetLimits
 import com.zpic.launcher.ui.widgetStartSpan
 import com.zpic.launcher.ui.spec
@@ -326,25 +326,16 @@ class MainActivity : ComponentActivity() {
         DisposableEffect(Unit) {
             app.widgetHost.onLongPress = { id ->
                 // A locked layout keeps Android widgets where they are, as it does Zpic's own items.
-                if (!app.settings.settings.value.lockLayout) app.home.items.firstOrNull { it.widgetId == id || id in it.stack }?.let { cell ->
-                    haptics.longPress()
-                    // Picked up as well as selected, so the same touch can carry it, with no zoom until it's put down.
-                    editor.holdZoom = true
-                    editor.open(cell.id); editor.dragged = cell; editor.dragOffset = Offset.Zero; editor.dragPage = cell.page
-                    editor.grabX = editor.pageSize.width.toFloat() / app.settings.settings.value.homeColumns * cell.spanX / 2f
+                // Picked up as well as selected, so the same touch can carry it, with no zoom until it's put down. Held by
+                // its middle. It lands by the same rules as anything carried on home (see ArrangeSession.putDown).
+                app.home.items.firstOrNull { it.widgetId == id || id in it.stack }?.let { cell ->
+                    val grab = editor.pageSize.width.toFloat() / app.home.columns * cell.spanX / 2f
+                    if (editor.pickUp(cell, grab)) haptics.longPress()
                 }
             }
-            app.widgetHost.onHoldMove = { _, x, y -> if (editor.dragged != null) editor.dragOffset = Offset(x, y) }
+            app.widgetHost.onHoldMove = { _, x, y -> editor.carryTo(Offset(x, y)) }
             app.widgetHost.onHoldEnd = { _, ok ->
-                val d = editor.dragged
-                val s = app.settings.settings.value
-                val cw = editor.pageSize.width.toFloat() / s.homeColumns; val ch = editor.pageSize.height.toFloat() / s.homeRows
-                // Moved less than a cell: it was just a hold, so it stays put and selected.
-                if (ok && d != null && !s.lockLayout && cw > 0f && ch > 0f && editor.dragOffset.getDistance() > minOf(cw, ch) / 2) {
-                    app.home.move(d.copy(page = editor.dragPage, col = ((d.col * cw + editor.dragOffset.x) / cw).roundToInt(), row = ((d.row * ch + editor.dragOffset.y) / ch).roundToInt()))
-                    haptics.confirm()
-                }
-                editor.dragged = null; editor.holdZoom = false
+                if (!ok) editor.letGo() else if (editor.putDown() != null) haptics.confirm()
             }
             onDispose { app.widgetHost.onLongPress = null; app.widgetHost.onHoldMove = null; app.widgetHost.onHoldEnd = null }
         }
@@ -787,7 +778,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Lives with the activity so a widget placed after a setup screen can be selected straight away. */
-    private val homeEditor = HomeEditor()
+    /** Arranging home: one session for every way of moving things on it. */
+    private val homeEditor by lazy { ArrangeSession(app.home) }
 
     private data class PendingWidget(val id: Int, val page: Int)
 
