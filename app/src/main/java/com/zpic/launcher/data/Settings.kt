@@ -56,7 +56,7 @@ enum class PageEffect(val title: String) { Slide("Slide"), Depth("Depth"), Fade(
 enum class DrawerEffect(val title: String) { Rise("Rise"), Fade("Fade"), Slide("Slide"), Grow("Grow") }
 enum class GlyphInk { Theme, White }
 enum class IconOverride { Auto, Glyph, Monogram, Original, Custom }
-enum class IconShape { Circle, Squircle, Square, Cookie, Clover, Sunny, Arch }
+enum class IconShape { Circle, Squircle, Square, Cookie, Clover, Sunny, Arch, Pebble }
 enum class Gesture { None, Notifications, Drawer, Search, Lock, Settings, App, QuickSettings, Recents, Screenshot, Arrange }
 
 /**

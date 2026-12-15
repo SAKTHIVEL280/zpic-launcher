@@ -159,7 +159,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Keep lock screen matched", "Wallpaper", "lock screen wallpaper same"),
     SettingEntry("Dim wallpaper", "Wallpaper", "darken dim brightness"),
     SettingEntry("Join the screen edge", "Notifications", "shelf edge side join melt corner screen", shownWhen = Shown.Shelf),
-    SettingEntry("Shelf shape", "Notifications", "shelf shape container circle squircle square cookie clover sunny arch rounded icon shape custom", shownWhen = Shown.Shelf),
+    SettingEntry("Shelf shape", "Notifications", "shelf shape container icon shape custom", shownWhen = Shown.Shelf, choices = com.zpic.launcher.data.IconShape.entries.map { it.title }),
     SettingEntry("Show the dynamic island", "Dynamic island", "dynamic island camera punch hole notch pill music notifications charging"),
     SettingEntry("Music", "Dynamic island", "island music playing cover progress player", shownWhen = Shown.Island),
     SettingEntry("New notifications", "Dynamic island", "island notification alert peek", shownWhen = Shown.Island),

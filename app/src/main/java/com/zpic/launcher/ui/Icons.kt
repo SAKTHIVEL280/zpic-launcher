@@ -53,6 +53,21 @@ import com.zpic.launcher.data.label
 import com.zpic.launcher.icons.IconColors
 import androidx.compose.ui.graphics.Color
 
+/**
+ * A pebble: a smooth stone, a little wider than tall and never quite even, every corner rounded right away so no edge
+ * reads as a point. Six points around an oval at slightly different distances, fully smoothed.
+ */
+internal val Pebble: RoundedPolygon by lazy {
+    val radii = floatArrayOf(1f, .9f, .95f, .97f, .88f, .94f)
+    val points = FloatArray(12)
+    for (i in 0 until 6) {
+        val a = Math.toRadians(i * 60.0 + 12.0)
+        points[i * 2] = (kotlin.math.cos(a) * radii[i] * 1.08).toFloat()
+        points[i * 2 + 1] = (kotlin.math.sin(a) * radii[i] * .92).toFloat()
+    }
+    RoundedPolygon(points, CornerRounding(.62f, 1f))
+}
+
 private fun polygon(shape: IconShape): RoundedPolygon = when (shape) {
     IconShape.Circle -> MaterialShapes.Circle
     IconShape.Squircle -> RoundedPolygon.rectangle(2f, 2f, CornerRounding(0.72f, 1f))
@@ -61,6 +76,7 @@ private fun polygon(shape: IconShape): RoundedPolygon = when (shape) {
     IconShape.Clover -> MaterialShapes.Clover4Leaf
     IconShape.Sunny -> MaterialShapes.Sunny
     IconShape.Arch -> MaterialShapes.Arch
+    IconShape.Pebble -> Pebble
 }.normalized()
 
 private val morphs = HashMap<IconShape, Morph>()
@@ -84,7 +100,7 @@ internal val IconShape.joinRound get() = when (this) { IconShape.Squircle -> .36
 /** A shape's name as settings show it. */
 internal val IconShape.title get() = when (this) {
     IconShape.Circle -> "Circle"; IconShape.Squircle -> "Squircle"; IconShape.Square -> "Rounded square"; IconShape.Cookie -> "Cookie"
-    IconShape.Clover -> "Clover"; IconShape.Sunny -> "Sunny"; IconShape.Arch -> "Arch"
+    IconShape.Clover -> "Clover"; IconShape.Sunny -> "Sunny"; IconShape.Arch -> "Arch"; IconShape.Pebble -> "Pebble"
 }
 
 /**
