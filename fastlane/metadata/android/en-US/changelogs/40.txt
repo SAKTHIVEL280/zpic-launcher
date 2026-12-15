@@ -1,0 +1,5 @@
+2.0.3 beta 4
+- Swipe left or right, with one finger or two: the label saying what letting go does is back at the screen's edge, sliding in from it as it always did, wherever you swipe. Only its height changed: it sits just above where your finger started, instead of half way down the screen.
+- The A to Z bubble on the app pages turns with each letter again, as it did before 2.0.
+- Home follows a swipe fluidly: locking a swipe in, changing direction and letting go flow instead of stepping.
+- Joined shelves melt off the edge and back smoothly, with no stall between steps.
