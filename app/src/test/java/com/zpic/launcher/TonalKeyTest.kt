@@ -63,6 +63,26 @@ class TonalKeyTest {
         assertTrue(on(m!!, 48, 48)); assertTrue(off(m, 10, 10))
     }
 
+    @Test fun onAGradientPlateOnlyTheLogoComesOut() {
+        // A plate fading orange to purple with a white plus: read against its own background layer, pixel by pixel,
+        // the gradient goes entirely, edges and all (one colour for the background left a frame round the logo).
+        fun shade(x: Int, y: Int): Int { val t = (x + y) / (2f * n); return (255 shl 24) or ((249 - (249 - 123) * t).toInt() shl 16) or ((168 - (168 - 31) * t).toInt() shl 8) or (37 + ((162 - 37) * t)).toInt() }
+        val behind = icon { x, y -> shade(x, y) }
+        val m = Glyph.keyedGlyph(icon { x, y -> if (plus(x, y)) white else shade(x, y) }, n, behind)
+        assertNotNull(m)
+        assertTrue(on(m!!, 48, 30))
+        listOf(0 to 0, 95 to 0, 0 to 95, 95 to 95, 48 to 2, 2 to 48).forEach { (x, y) -> assertTrue("($x, $y) is plate", off(m, x, y)) }
+    }
+
+    @Test fun aManyColouredLogoKeepsItsParts() {
+        // A square, left half red and right half blue, on white: one ink would merge them into a block; a seam where
+        // the colours meet keeps two parts, as a designer draws such a logo in one colour.
+        val m = Glyph.keyedGlyph(icon { x, y -> when { x in 24..47 && y in 24..71 -> red; x in 48..71 && y in 24..71 -> blue; else -> white } }, n)
+        assertNotNull(m)
+        assertTrue("left part", on(m!!, 34, 48)); assertTrue("right part", on(m, 62, 48))
+        assertTrue("the seam between", off(m, 47, 48) || off(m, 48, 48))
+    }
+
     @Test fun aBlankPlateHasNoLogo() {
         assertNull(Glyph.keyedGlyph(icon { _, _ -> blue }, n))
         assertNull(Glyph.keyedGlyph(icon { _, _ -> 0 }, n))

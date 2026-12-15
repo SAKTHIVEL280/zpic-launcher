@@ -75,14 +75,17 @@ object Glyph {
      * inner shading still shows. With no background, a pixel stands out as much as it's opaque. Null when nothing
      * stands out at all.
      */
-    internal fun keyed(px: IntArray, size: Int, background: Int?): IntArray? {
+    internal fun keyed(px: IntArray, size: Int, background: Int?, behind: IntArray? = null): IntArray? {
         val bg = background?.let(::lab)
         val v = FloatArray(px.size)
         var max = 0f
         for (i in px.indices) {
             val p = px[i]
             if (a(p) == 0) continue
-            val d = if (bg == null) 1f else lab(p).let { q -> kotlin.math.sqrt((q[0] - bg[0]) * (q[0] - bg[0]) + (q[1] - bg[1]) * (q[1] - bg[1]) + (q[2] - bg[2]) * (q[2] - bg[2])) }
+            // Against the background right behind this pixel when it's known (an icon's own background layer, gradient
+            // or pattern and all), else against the one background colour.
+            val under = behind?.let { if (a(it[i]) > 0) lab(it[i]) else null } ?: bg
+            val d = if (under == null) 1f else lab(p).let { q -> kotlin.math.sqrt((q[0] - under[0]) * (q[0] - under[0]) + (q[1] - under[1]) * (q[1] - under[1]) + (q[2] - under[2]) * (q[2] - under[2])) }
             v[i] = a(p) / 255f * d
             if (v[i] > max) max = v[i]
         }
@@ -101,15 +104,19 @@ object Glyph {
      * itself a panel (a white disc, a board) with the logo inside it, it's keyed again inside, against the panel's own
      * colour. Null when there's no honest logo, so the caller can fall back.
      */
-    fun keyedGlyph(px: IntArray, size: Int): IntArray? {
+    fun keyedGlyph(px: IntArray, size: Int, behind: IntArray? = null): IntArray? {
         val solid = IntArray(px.size) { (((a(px[it]) - 120).coerceAtLeast(0)) * 255 / 100).coerceAtMost(255) }
         if (solid.count { it > 128 } < px.size * .01f) return null
-        val edge = edgeColour(px, size)
-        val bg = edge ?: rim(px, solid, size)
-        // With no plate at the edge, the rim's colour is a plate of the icon's own, or the logo itself when it stands
-        // on nothing: then keyed against it nothing stands out, and the logo is the icon's own shape.
-        var m = keyed(px, size, bg)?.takeIf { edge != null || it.count { v -> v > 128 } > px.size * .01f }
-            ?: (if (edge == null) keyed(px, size, null) else null) ?: return null
+        // An icon that comes with its background as a layer of its own is read against that layer, pixel by pixel.
+        var m = if (behind != null && behind.count { a(it) > 200 } > px.size * .6f) keyed(px, size, null, behind) ?: return null
+        else {
+            val edge = edgeColour(px, size)
+            val bg = edge ?: rim(px, solid, size)
+            // With no plate at the edge, the rim's colour is a plate of the icon's own, or the logo itself when it
+            // stands on nothing: then keyed against it nothing stands out, and the logo is the icon's own shape.
+            keyed(px, size, bg)?.takeIf { edge != null || it.count { v -> v > 128 } > px.size * .01f }
+                ?: (if (edge == null) keyed(px, size, null) else null) ?: return null
+        }
         // What stands out may be a panel of its own (a white disc, a board), with the real logo inside it: a big shape
         // filling most of its box. Discs count: they fill under four fifths of theirs, which a stricter test missed.
         if (isBlock(m, size) || panelLike(m, size)) {
@@ -133,7 +140,30 @@ object Glyph {
             }
         }
         if (isBlank(m, size)) return null
-        return clean(m, size)
+        return clean(seams(m, px, size), size)
+    }
+
+    /**
+     * Thin gaps where two clearly different colours meet inside a logo, as a designer draws a many-coloured logo in one
+     * ink: a pinwheel keeps its blades, four squares stay four. Judged a little either side of each pixel, past the
+     * blend between the colours; a gradient's neighbours are too alike to make one.
+     */
+    internal fun seams(m: IntArray, px: IntArray, size: Int): IntArray {
+        val k = maxOf(1, size / 48)
+        val out = m.copyOf()
+        var cut = 0
+        for (y in k until size - k) for (x in k until size - k) {
+            val i = y * size + x
+            if (m[i] <= 128) continue
+            fun apart(p: Int, q: Int): Boolean {
+                if (m[p] <= 160 || m[q] <= 160 || a(px[p]) < 200 || a(px[q]) < 200) return false
+                val u = lab(px[p]); val w = lab(px[q])
+                return (u[0] - w[0]) * (u[0] - w[0]) + (u[1] - w[1]) * (u[1] - w[1]) + (u[2] - w[2]) * (u[2] - w[2]) > .2f * .2f
+            }
+            if (apart(i - k, i + k) || apart(i - k * size, i + k * size)) { out[i] = 0; cut++ }
+        }
+        // Seams are thin lines; a cut through most of the logo is shading or a picture, not parts.
+        return if (cut < m.count { it > 128 } * .25f) out else m
     }
 
     /** A big, mostly solid shape (a fifth of the icon or more, filling 70% of its box): a panel or disc, not a logo. */
