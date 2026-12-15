@@ -69,17 +69,21 @@ class HomeOnDeviceTest {
     @Test fun aPinchInOpensArrangingAndDoneClosesIt() {
         home { it.copy(pinchIn = GestureBinding(Gesture.Arrange)) }.use { scenario ->
             rule.onAllNodesWithText("Done").assertCountEquals(0)
-            // Real touches through the system's input, as a finger makes them: Compose's own injected pointers never
-            // reached home's two-finger watch, before the refactor as after it.
-            var cx = 0f; var cy = 0f
-            scenario.onActivity { a -> val loc = IntArray(2); a.window.decorView.getLocationOnScreen(loc); cx = loc[0] + a.window.decorView.width / 2f; cy = loc[1] + a.window.decorView.height / 2f }
+            // Real touches through the system's input, as a finger makes them.
+            var cx = 0f; var cy = 0f; var reach = 0f
+            scenario.onActivity { a ->
+                val v = a.window.decorView; val loc = IntArray(2); v.getLocationOnScreen(loc)
+                cx = loc[0] + v.width / 2f; cy = loc[1] + v.height / 2f
+                // Sized to the screen: a fixed 300 px put the first finger off a small one, where home never saw it.
+                reach = minOf(v.width, v.height) * .35f
+            }
             val pinch = TwoFingers(cx, cy)
-            pinch.down(300f)
-            for (i in 1..13) pinch.move(300f - i * 20f)
+            pinch.down(reach)
+            for (i in 1..13) pinch.move(reach * (1f - i / 15f))
             rule.waitForIdle()
             // While the fingers are still down, its hint says what letting go will do.
             rule.onNodeWithText("Arrange home", useUnmergedTree = true).assertExists()
-            pinch.up(40f)
+            pinch.up(reach * 2f / 15f)
             rule.waitForIdle()
             rule.onNodeWithText("Done").assertExists().performClick()
             rule.waitForIdle()

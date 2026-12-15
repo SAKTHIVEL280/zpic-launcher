@@ -47,7 +47,6 @@ class HomeTouch(val hint: SwipeFeedback) {
 
     /** A finger started dragging on home at [at]. */
     fun oneStart(at: Offset) {
-        runCatching { android.util.Log.d("ZpicTouch", "one finger: start at $at") }
         one = SwipePath(fire) { bindingOf(it) }
         hint.start(at)
         hint.startsAt(toWindow(at))
@@ -101,7 +100,6 @@ class HomeTouch(val hint: SwipeFeedback) {
      */
     fun fingers(down: List<Pair<Long, Offset>>): Boolean {
         val t = pair ?: return false
-        runCatching { android.util.Log.d("ZpicTouch", "fingers ${down.map { it.first }} two=${t.two} lost=${t.lost}") }
         if (down.size >= 2 && !t.two) { t.first = down[0].first; t.second = down[1].first }
         val a = down.firstOrNull { it.first == t.first }?.second
         val b = down.firstOrNull { it.first == t.second }?.second
@@ -118,7 +116,6 @@ class HomeTouch(val hint: SwipeFeedback) {
         // As it's made: its hint (in the middle for a pinch, at the far edge for a swipe), read early from a third of the
         // distance that runs it.
         val now = t.path.now(t.dist - t.startDist, t.x - t.startX, t.y - t.startY)
-        runCatching { android.util.Log.d("ZpicTouch", "dd=${t.dist - t.startDist} now=${now?.kind} binding=${bindingOf(GestureKind.PinchIn)}") }
         if (now != null || t.tracked) hint.follow(now, twoSlop, haptics, settings)
         if (now != null) t.tracked = true
         return true

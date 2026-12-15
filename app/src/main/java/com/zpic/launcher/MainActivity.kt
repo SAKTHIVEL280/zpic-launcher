@@ -522,7 +522,6 @@ class MainActivity : ComponentActivity() {
                     if (editor.editing) return@pointerInput
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                        runCatching { android.util.Log.d("ZpicTouch", "two-finger watch: down; pages shown=${drawer.isShown} pause=${pending != null}") }
                         // Over the open app pages or the pause screen the touch is theirs: not even watched, so two fingers
                         // can still scroll there.
                         if (drawer.isShown || pending != null) return@awaitEachGesture
