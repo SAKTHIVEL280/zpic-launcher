@@ -108,7 +108,8 @@ object Glyph {
             val x = i % size; val y = i / size
             var near = 0f
             for (dy in -r..r) { val ny = y + dy; if (ny in 0 until size) near = maxOf(near, across[ny * size + x]) }
-            if (near < .25f) 0 else (t[i] / near).coerceIn(0f, 1f).let { c -> if (c < .2f) 0 else (c * 255).toInt() }
+            // A third of the logo's strength before anything shows: a button's soft shadow beside a pale logo stayed.
+            if (near < .35f) 0 else (t[i] / near).coerceIn(0f, 1f).let { c -> if (c < .2f) 0 else (c * 255).toInt() }
         }
     }
 
