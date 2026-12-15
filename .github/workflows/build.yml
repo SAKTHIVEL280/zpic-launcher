@@ -57,7 +57,7 @@ jobs:
           script: bash -c 'set -o pipefail; ./gradlew :app:connectedDebugAndroidTest --continue 2>&1 | tee device.log'
       - name: Report what failed
         if: failure()
-        run: cat build.log device.log > all.log 2>/dev/null; .github/report-failures.sh all.log
+        run: cat build.log device.log > all.log 2>/dev/null || true; .github/report-failures.sh all.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
