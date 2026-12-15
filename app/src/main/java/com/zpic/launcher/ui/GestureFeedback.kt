@@ -50,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -254,8 +255,8 @@ class SwipeFeedback {
 }
 
 /**
- * While making a gesture on home, a pill says what letting go will do. A swipe left or right (one finger or two) shows it
- * just above where the finger started, where it can be read; a swipe up or down slides it in from the edge it pulls
+ * While making a gesture on home, a pill says what letting go will do. A swipe left or right (one finger or two) slides it
+ * in at the edge it pulls away from, level with just above where the finger started, where it can be read; a swipe up or down slides it in from the edge it pulls
  * away from, and a pinch grows it in the middle. It fills with the theme's colour the moment
  * the gesture is far enough. An app shows its own icon.
  */
@@ -283,12 +284,17 @@ fun GestureHint(swipe: SwipeFeedback, apps: List<AppEntry>, s: Settings) {
             Text(name, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
         }
     }
-    // A sideways swipe: just above where the finger started, still while the finger moves on, with the same slide in
-    // and growth as at the edge.
+    // A sideways swipe: at the screen's edge as always, sliding in and growing as it always did, at the height just
+    // above where the finger started (still while the finger moves on).
     if ((dir == 1 || dir == -1) && swipe.startKnown) {
         // Where this layer sits in the window and how big it is, to turn the start's window position into its own.
         var area by remember { mutableStateOf(Rect.Zero) }
-        val topInset = WindowInsets.statusBars.getTop(LocalDensity.current)
+        val density = LocalDensity.current
+        val topInset = WindowInsets.statusBars.getTop(density)
+        // The navigation bar's sides (in landscape), kept clear as the edge hint always kept them.
+        val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+        val sideLeft = WindowInsets.navigationBars.getLeft(density, direction).toFloat()
+        val sideRight = WindowInsets.navigationBars.getRight(density, direction).toFloat()
         Box(Modifier.fillMaxSize().onGloballyPositioned { area = Rect(it.positionInRoot(), it.size.toSize()) }) {
             pill(Modifier.graphicsLayer {
                 val p = swipe.progress
@@ -304,7 +310,9 @@ fun GestureHint(swipe: SwipeFeedback, apps: List<AppEntry>, s: Settings) {
                 val gap = 44.dp.toPx()
                 val w = size.width; val h = size.height
                 val slide = (1f - shown) * 24.dp.toPx()
-                translationX = (at.x - w / 2f).coerceIn(margin, (area.width - w - margin).coerceAtLeast(margin)) + if (dir == 1) -slide else slide
+                // At the edge the swipe pulls away from, as it always was (left for a swipe right, right for a swipe
+                // left), sliding in from it; only its height follows the finger.
+                translationX = if (dir == 1) margin + sideLeft - slide else area.width - w - margin - sideRight + slide
                 // Below the finger only when it started too near the top for the hint to fit above.
                 translationY = if (from.y - gap - h >= topInset + margin) at.y - gap - h else at.y + gap
             })
