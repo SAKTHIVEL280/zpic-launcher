@@ -104,13 +104,46 @@ object Glyph {
             for (dx in -r..r) { val nx = x + dx; if (nx in 0 until size) m = maxOf(m, t[y * size + nx]) }
             across[y * size + x] = m
         }
-        return IntArray(px.size) { i ->
+        val out = IntArray(px.size) { i ->
             val x = i % size; val y = i / size
             var near = 0f
             for (dy in -r..r) { val ny = y + dy; if (ny in 0 until size) near = maxOf(near, across[ny * size + x]) }
             // A third of the logo's strength before anything shows: a button's soft shadow beside a pale logo stayed.
             if (near < .35f) 0 else (t[i] / near).coerceIn(0f, 1f).let { c -> if (c < .2f) 0 else (c * 255).toInt() }
         }
+        return withoutFaintPieces(out, t, size)
+    }
+
+    /**
+     * Drops each separate piece of [m] that never stands out even half as strongly as the logo does ([t], 1 its
+     * strength): what's left of a shadow or a soft rim, broken into dashes. A logo's own parts, a pale blade or a dot,
+     * reach well past half.
+     */
+    private fun withoutFaintPieces(m: IntArray, t: FloatArray, size: Int): IntArray {
+        val label = IntArray(m.size) { -1 }
+        val peaks = ArrayList<Float>()
+        val stack = IntArray(m.size)
+        for (start in m.indices) {
+            if (m[start] <= 40 || label[start] >= 0) continue
+            val id = peaks.size
+            var top = 0; var peak = 0f
+            stack[top++] = start; label[start] = id
+            while (top > 0) {
+                val i = stack[--top]
+                peak = maxOf(peak, t[i])
+                val x = i % size; val y = i / size
+                for (dy in -1..1) for (dx in -1..1) {
+                    val nx = x + dx; val ny = y + dy
+                    if (nx !in 0 until size || ny !in 0 until size) continue
+                    val j = ny * size + nx
+                    if (m[j] > 40 && label[j] < 0) { label[j] = id; stack[top++] = j }
+                }
+            }
+            peaks += peak
+        }
+        if (peaks.size < 2) return m
+        val top = peaks.max()
+        return IntArray(m.size) { i -> val id = label[i]; if (id >= 0 && peaks[id] < top * .5f) 0 else m[i] }
     }
 
     /**
