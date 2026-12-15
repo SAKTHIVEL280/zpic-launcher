@@ -26,6 +26,34 @@ import org.junit.runner.RunWith
  * closing it (home touch and the arrange session together), a side swipe showing its hint and running nothing when
  * drawn back, and settings search saying what shows a hidden row only while it's hidden.
  */
+/**
+ * Two fingers on the screen, through the system's input as real touches: one at [d] px up and left of ([cx], [cy]) and
+ * one at [d] down and right, so moving [d] in pinches them together.
+ */
+private class TwoFingers(private val cx: Float, private val cy: Float) {
+    private val ui = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+    private val downTime = android.os.SystemClock.uptimeMillis()
+    private var time = downTime
+
+    private fun send(action: Int, count: Int, d: Float) {
+        val props = Array(count) { i -> android.view.MotionEvent.PointerProperties().apply { id = i; toolType = android.view.MotionEvent.TOOL_TYPE_FINGER } }
+        val coords = Array(count) { i ->
+            android.view.MotionEvent.PointerCoords().apply { val s = if (i == 0) -1 else 1; x = cx + s * d; y = cy + s * d; pressure = 1f; size = 1f }
+        }
+        val e = android.view.MotionEvent.obtain(downTime, time, action, count, props, coords, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
+        ui.injectInputEvent(e, true)
+        e.recycle()
+        time += 16
+        Thread.sleep(16)
+    }
+
+    private val second = 1 shl android.view.MotionEvent.ACTION_POINTER_INDEX_SHIFT
+
+    fun down(d: Float) { send(android.view.MotionEvent.ACTION_DOWN, 1, d); send(android.view.MotionEvent.ACTION_POINTER_DOWN or second, 2, d) }
+    fun move(d: Float) = send(android.view.MotionEvent.ACTION_MOVE, 2, d)
+    fun up(d: Float) { send(android.view.MotionEvent.ACTION_POINTER_UP or second, 2, d); send(android.view.MotionEvent.ACTION_UP, 1, d) }
+}
+
 @RunWith(AndroidJUnit4::class)
 class HomeOnDeviceTest {
     @get:Rule val rule = createEmptyComposeRule()
@@ -39,21 +67,19 @@ class HomeOnDeviceTest {
     }
 
     @Test fun aPinchInOpensArrangingAndDoneClosesIt() {
-        home { it.copy(pinchIn = GestureBinding(Gesture.Arrange)) }.use {
+        home { it.copy(pinchIn = GestureBinding(Gesture.Arrange)) }.use { scenario ->
             rule.onAllNodesWithText("Done").assertCountEquals(0)
-            // Step by step, both fingers moving in each event, so what the fingers make can be checked before they lift.
-            rule.onRoot().performTouchInput {
-                val c = center
-                down(0, c - Offset(300f, 300f)); down(1, c + Offset(300f, 300f))
-                for (i in 1..13) {
-                    val d = 300f - i * 20f
-                    updatePointerTo(0, c - Offset(d, d)); updatePointerTo(1, c + Offset(d, d)); move()
-                }
-            }
+            // Real touches through the system's input, as a finger makes them: Compose's own injected pointers never
+            // reached home's two-finger watch, before the refactor as after it.
+            var cx = 0f; var cy = 0f
+            scenario.onActivity { a -> val loc = IntArray(2); a.window.decorView.getLocationOnScreen(loc); cx = loc[0] + a.window.decorView.width / 2f; cy = loc[1] + a.window.decorView.height / 2f }
+            val pinch = TwoFingers(cx, cy)
+            pinch.down(300f)
+            for (i in 1..13) pinch.move(300f - i * 20f)
             rule.waitForIdle()
             // While the fingers are still down, its hint says what letting go will do.
             rule.onNodeWithText("Arrange home", useUnmergedTree = true).assertExists()
-            rule.onRoot().performTouchInput { up(0); up(1) }
+            pinch.up(40f)
             rule.waitForIdle()
             rule.onNodeWithText("Done").assertExists().performClick()
             rule.waitForIdle()
