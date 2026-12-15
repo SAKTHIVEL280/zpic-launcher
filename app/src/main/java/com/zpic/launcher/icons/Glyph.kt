@@ -27,6 +27,116 @@ object Glyph {
         return clean(m, size)
     }
 
+    // ---- The tonal key: the logo as how far each pixel stands out from the icon's background
+    //
+    // After Android's own way of theming apps that ship no one-colour icon (Launcher3's MonochromeIconFactory): draw
+    // the whole icon, read the background off its edge, and make every pixel as opaque as it differs from it, the
+    // range stretched to full. Nothing is cut at a hard line, so a logo's inner shapes come through as shades instead
+    // of being lost, and the background is see-through by construction, so the result can't be a blank plate. Android
+    // measures brightness alone; this measures colour (OKLab), so a red logo on an equally bright green plate still
+    // shows.
+
+    /** [p] in OKLab: perceived lightness and two colour axes, where equal distances look equally different. */
+    private fun lab(p: Int): FloatArray {
+        fun lin(v: Int): Double { val s = v / 255.0; return if (s <= .04045) s / 12.92 else Math.pow((s + .055) / 1.055, 2.4) }
+        val rr = lin(r(p)); val gg = lin(g(p)); val bb = lin(b(p))
+        val l = Math.cbrt(.4122214708 * rr + .5363325363 * gg + .0514459929 * bb)
+        val m = Math.cbrt(.2119034982 * rr + .6806995451 * gg + .1073969566 * bb)
+        val s = Math.cbrt(.0883024619 * rr + .2817188376 * gg + .6299787005 * bb)
+        return floatArrayOf(
+            (.2104542553 * l + .7936177850 * m - .0040720468 * s).toFloat(),
+            (1.9779984951 * l - 2.4285922050 * m + .4505937099 * s).toFloat(),
+            (.0259040371 * l + .7827717662 * m - .8086757660 * s).toFloat(),
+        )
+    }
+
+    /**
+     * The colour all round the icon's edge, which on a plated icon is its background. Null when the edge is mostly
+     * see-through (an icon with no plate of its own) or isn't one colour (a picture running off the edge).
+     */
+    internal fun edgeColour(px: IntArray, size: Int): Int? {
+        val ring = ArrayList<Int>()
+        var all = 0
+        for (y in 0 until size) for (x in 0 until size) {
+            if (x > 1 && y > 1 && x < size - 2 && y < size - 2) continue
+            all++
+            val p = px[y * size + x]
+            if (a(p) >= 200) ring += p
+        }
+        if (ring.size < all * .6f) return null
+        fun median(f: (Int) -> Int) = ring.map(f).sorted()[ring.size / 2]
+        val c = (255 shl 24) or (median(::r) shl 16) or (median(::g) shl 8) or median(::b)
+        return c.takeIf { ring.count { dist(it, c) < 60 } >= ring.size * .6f }
+    }
+
+    /**
+     * How much each pixel stands out from [background], as an alpha mask: 0 where it matches, 255 where it differs most
+     * in this icon, with a soft knee so near-background noise drops out and a logo's body comes up solid while its
+     * inner shading still shows. With no background, a pixel stands out as much as it's opaque. Null when nothing
+     * stands out at all.
+     */
+    internal fun keyed(px: IntArray, size: Int, background: Int?): IntArray? {
+        val bg = background?.let(::lab)
+        val v = FloatArray(px.size)
+        var max = 0f
+        for (i in px.indices) {
+            val p = px[i]
+            if (a(p) == 0) continue
+            val d = if (bg == null) 1f else lab(p).let { q -> kotlin.math.sqrt((q[0] - bg[0]) * (q[0] - bg[0]) + (q[1] - bg[1]) * (q[1] - bg[1]) + (q[2] - bg[2]) * (q[2] - bg[2])) }
+            v[i] = a(p) / 255f * d
+            if (v[i] > max) max = v[i]
+        }
+        // Less than this apart (in OKLab, black to white is 1) is a plate with nothing on it.
+        if (max < .06f) return null
+        return IntArray(px.size) { i ->
+            val t = ((v[i] / max - .1f) / .45f).coerceIn(0f, 1f)
+            (t * t * (3 - 2 * t) * 255).toInt()
+        }
+    }
+
+    /**
+     * The logo by the tonal key, from the whole icon as it's seen ([px]: background and foreground together). The
+     * background is read off the edge, or for an icon with no plate behind it, off its own rim. When what stands out is
+     * itself a panel (a white disc, a board) with the logo inside it, it's keyed again inside, against the panel's own
+     * colour. Null when there's no honest logo, so the caller can fall back.
+     */
+    fun keyedGlyph(px: IntArray, size: Int): IntArray? {
+        val solid = IntArray(px.size) { (((a(px[it]) - 120).coerceAtLeast(0)) * 255 / 100).coerceAtMost(255) }
+        if (solid.count { it > 128 } < px.size * .01f) return null
+        val edge = edgeColour(px, size)
+        val bg = edge ?: rim(px, solid, size)
+        // With no plate at the edge, the rim's colour is a plate of the icon's own, or the logo itself when it stands
+        // on nothing: then keyed against it nothing stands out, and the logo is the icon's own shape.
+        var m = keyed(px, size, bg)?.takeIf { edge != null || it.count { v -> v > 128 } > px.size * .01f }
+            ?: (if (edge == null) keyed(px, size, null) else null) ?: return null
+        // What stands out may be a panel of its own (a white disc, a board), with the real logo inside it: a big shape
+        // filling most of its box. Discs count: they fill under four fifths of theirs, which a stricter test missed.
+        if (isBlock(m, size) || panelLike(m, size)) {
+            // Inside the panel, two pixels in from its edge, where its outline's blend with the background is gone.
+            val core = IntArray(px.size) { i ->
+                val x = i % size; val y = i / size
+                var inside = m[i] > 160
+                if (inside) for (dy in -2..2) for (dx in -2..2) {
+                    val nx = x + dx; val ny = y + dy
+                    if (nx !in 0 until size || ny !in 0 until size || m[ny * size + nx] <= 160) { inside = false; break }
+                }
+                if (inside) 255 else 0
+            }
+            val panel = dominant(px, core)
+            val inner = IntArray(px.size) { if (core[it] > 0) px[it] else 0 }
+            keyed(inner, size, panel)?.takeIf { !isBlock(it, size) && it.count { v -> v > 128 } > px.size * .01f }?.let { m = it }
+        }
+        if (isBlank(m, size)) return null
+        return clean(m, size)
+    }
+
+    /** A big, mostly solid shape (a fifth of the icon or more, filling 70% of its box): a panel or disc, not a logo. */
+    private fun panelLike(alpha: IntArray, size: Int): Boolean {
+        val box = bounds(alpha, size) ?: return false
+        val area = (box[2] - box[0] + 1) * (box[3] - box[1] + 1)
+        return area > alpha.size * .2f && fill(alpha, size) > .7f
+    }
+
     /** A big shape that fills nearly all of its box: a panel, not a logo's outline. */
     private fun isBlock(alpha: IntArray, size: Int): Boolean {
         val box = bounds(alpha, size) ?: return false

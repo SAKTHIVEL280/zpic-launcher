@@ -1,7 +1,7 @@
 name: Build
 on:
   push:
-    branches: [main, architecture-deepening]
+    branches: [main, architecture-deepening, logo-rendering]
   pull_request:
 jobs:
   build:
@@ -30,6 +30,9 @@ jobs:
   device:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # To publish the before-and-after icon sheet to the icon-previews branch.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -54,10 +57,24 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash -c 'set -o pipefail; ./gradlew :app:connectedDebugAndroidTest --continue 2>&1 | tee device.log'
+          script: bash -c 'set -o pipefail; ./gradlew :app:connectedDebugAndroidTest --continue 2>&1 | tee device.log; s=$?; adb pull /data/local/tmp/icon-sheet.png icon-sheet.png || true; exit $s'
       - name: Report what failed
         if: failure()
         run: cat build.log device.log > all.log 2>/dev/null || true; .github/report-failures.sh all.log
+      # The before-and-after sheet of how logos are drawn, kept on its own branch so it can be looked at.
+      - name: Publish the icon sheet
+        if: always() && hashFiles('icon-sheet.png') != ''
+        run: |
+          short=${GITHUB_SHA::7}
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch -q origin icon-previews; then git worktree add -q /tmp/previews FETCH_HEAD && git -C /tmp/previews switch -q -c icon-previews
+          else git worktree add -q --detach /tmp/previews && git -C /tmp/previews switch -q --orphan icon-previews; fi
+          cp icon-sheet.png "/tmp/previews/icon-sheet-$short.png"
+          cp icon-sheet.png /tmp/previews/latest.png
+          git -C /tmp/previews add -A
+          git -C /tmp/previews commit -q -m "Icon sheet for $short"
+          git -C /tmp/previews push -q origin HEAD:icon-previews
       - uses: actions/upload-artifact@v4
         if: always()
         with:

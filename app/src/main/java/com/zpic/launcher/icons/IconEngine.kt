@@ -309,8 +309,34 @@ class IconEngine(private val context: Context) {
         return out
     }
 
+    /**
+     * Draws logos the way Zpic did before the tonal key (from the foreground's outline, cut at hard lines), for the
+     * before-and-after sheet only. Changing it empties the cache.
+     */
+    internal var legacyGlyphs = false
+        set(v) { field = v; cache.evictAll() }
+
+    /** The icon as it's seen, background and foreground together, for the tonal key to read. */
+    private fun seen(icon: Drawable, s: Int): IntArray {
+        val out = createBitmap(s, s)
+        val canvas = Canvas(out)
+        if (icon is AdaptiveIconDrawable) {
+            icon.background?.let { drawLayer(canvas, it, s) }
+            icon.foreground?.let { drawLayer(canvas, it, s) }
+        } else drawInset(canvas, icon, s, 0.8f)
+        return pixels(out)
+    }
+
     /** Null when the icon has no honest glyph; the caller then uses a monogram, never a blank plate. */
     private fun derivedGlyph(icon: Drawable, s: Int, ink: Int): Bitmap? {
+        // The tonal key first; the old outline-based way where it finds nothing honest.
+        val keyed = if (legacyGlyphs) null else Glyph.keyedGlyph(seen(icon, s), s)
+        val alpha = keyed ?: outlineGlyph(icon, s) ?: return null
+        return settled(alpha, s, ink)
+    }
+
+    /** The logo from the foreground's outline, cut at hard lines: how Zpic drew logos before the tonal key. */
+    private fun outlineGlyph(icon: Drawable, s: Int): IntArray? {
         val src = createBitmap(s, s)
         val canvas = Canvas(src)
         if (icon is AdaptiveIconDrawable) {
@@ -328,9 +354,13 @@ class IconEngine(private val context: Context) {
 
         val px = IntArray(s * s)
         src.getPixels(px, 0, s, 0, 0, s, s)
-        val alpha = Glyph.extract(px, s) ?: return null
+        return Glyph.extract(px, s)
+    }
+
+    /** A logo's alpha mask in [ink], settled to the size and place every logo takes on its plate. */
+    private fun settled(alpha: IntArray, s: Int, ink: Int): Bitmap? {
         val r = Color.red(ink); val g = Color.green(ink); val b = Color.blue(ink)
-        val mapped = IntArray(px.size) { Color.argb(alpha[it], r, g, b) }
+        val mapped = IntArray(alpha.size) { Color.argb(alpha[it], r, g, b) }
         val glyph = createBitmap(s, s).also { it.setPixels(mapped, 0, s, 0, 0, s, s) }
         val box = Glyph.bounds(alpha, s) ?: return null
         // Logos come at any size on their plates; settle them all to the same optical size. Sizing by area, not the
