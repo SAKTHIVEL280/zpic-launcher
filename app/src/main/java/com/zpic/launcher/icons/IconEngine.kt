@@ -327,6 +327,9 @@ class IconEngine(private val context: Context) {
         return pixels(out)
     }
 
+    /** The logo [icon] would be drawn with, in [ink]: for the before-and-after sheet, which also draws made-up icons. */
+    internal fun glyphFor(icon: Drawable, s: Int, ink: Int): Bitmap? = derivedGlyph(icon, s, ink)
+
     /** Null when the icon has no honest glyph; the caller then uses a monogram, never a blank plate. */
     private fun derivedGlyph(icon: Drawable, s: Int, ink: Int): Bitmap? {
         // The tonal key first; the old outline-based way where it finds nothing honest.

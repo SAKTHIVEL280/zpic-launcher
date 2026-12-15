@@ -39,12 +39,14 @@ class TonalKeyTest {
         assertTrue(on(m!!, 48, 48)); assertTrue(off(m, 10, 80))
     }
 
-    @Test fun aLogoInsideItsOwnWhiteDiscIsTheLogoNotTheDisc() {
-        // A white disc on a blue plate with a red plus inside: before, the whole disc came out as a white blob.
+    @Test fun aLogoInsideItsOwnWhiteDiscIsCutOutOfIt() {
+        // A white disc on a blue plate with a red plus inside: before, the whole disc came out as a white blob, the
+        // plus lost. Now the plus is cut out of the disc, as Android's own themed icons draw it.
         val m = Glyph.keyedGlyph(icon { x, y -> when { plus(x, y) && disc(x, y, 34f) -> red; disc(x, y, 38f) -> white; else -> blue } }, n)
         assertNotNull(m)
-        assertTrue("the plus is the logo", on(m!!, 48, 30))
-        assertTrue("the disc around it isn't", off(m, 48 + 30, 48))
+        assertTrue("the disc", on(m!!, 48 + 30, 48))
+        assertTrue("the plus cut out of it", off(m, 48, 30))
+        assertTrue("the plate", off(m, 3, 3))
     }
 
     @Test fun aRingKeepsItsHole() {

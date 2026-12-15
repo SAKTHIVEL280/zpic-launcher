@@ -88,8 +88,9 @@ object Glyph {
         }
         // Less than this apart (in OKLab, black to white is 1) is a plate with nothing on it.
         if (max < .06f) return null
+        // Under a fifth of the strongest difference is shading, not logo: a long shadow, a button's soft edge.
         return IntArray(px.size) { i ->
-            val t = ((v[i] / max - .1f) / .45f).coerceIn(0f, 1f)
+            val t = ((v[i] / max - .2f) / .4f).coerceIn(0f, 1f)
             (t * t * (3 - 2 * t) * 255).toInt()
         }
     }
@@ -124,7 +125,12 @@ object Glyph {
             }
             val panel = dominant(px, core)
             val inner = IntArray(px.size) { if (core[it] > 0) px[it] else 0 }
-            keyed(inner, size, panel)?.takeIf { !isBlock(it, size) && it.count { v -> v > 128 } > px.size * .01f }?.let { m = it }
+            // The logo inside is cut out of the panel, as Android's own themed icons do: a camera keeps its body with
+            // the lens as a hole, a disc its ring and play button. A panel with nothing inside stays as it is.
+            keyed(inner, size, panel)?.takeIf { !isBlock(it, size) && it.count { v -> v > 128 } > px.size * .01f }?.let { logo ->
+                val outer = m
+                m = IntArray(px.size) { i -> outer[i] * (255 - logo[i]) / 255 }
+            }
         }
         if (isBlank(m, size)) return null
         return clean(m, size)
