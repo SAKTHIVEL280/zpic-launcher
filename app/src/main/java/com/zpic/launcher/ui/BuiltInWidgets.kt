@@ -1033,7 +1033,9 @@ private fun glanceShape(key: String): androidx.graphics.shapes.RoundedPolygon = 
     "music" -> androidx.compose.material3.MaterialShapes.Cookie12Sided
     "on" -> androidx.compose.material3.MaterialShapes.Sunny
     "next" -> androidx.compose.material3.MaterialShapes.Cookie9Sided
-    "free", "clear" -> androidx.compose.material3.MaterialShapes.Flower
+    "free" -> androidx.compose.material3.MaterialShapes.Flower
+    // Nothing on: a calm, smooth stone.
+    "clear" -> Pebble
     "battery" -> androidx.compose.material3.MaterialShapes.Pill
     "ask" -> androidx.compose.material3.MaterialShapes.Gem
     else -> androidx.compose.material3.MaterialShapes.Clover4Leaf

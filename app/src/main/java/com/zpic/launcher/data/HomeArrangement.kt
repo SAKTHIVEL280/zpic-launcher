@@ -1,7 +1,12 @@
 package com.zpic.launcher.data
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+
+/** How long a removal can be undone, ms. */
+const val UNDO_WINDOW_MS = 5000L
 
 /** Gives a widget's binding back to the system once nothing on home shows that widget any more. */
 fun interface WidgetBindings {
@@ -21,6 +26,13 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
 
     /** The items as laid out now, fitted to the grid. */
     val items: List<HomeCell> get() = gridOf(now)
+
+    /** The grid's size now, in fine cells. */
+    val columns: Int get() = now.homeColumns
+    val rows: Int get() = now.homeRows
+
+    /** The layout is locked: nothing on home can be moved, resized or removed. */
+    val locked: Boolean get() = now.lockLayout
 
     /** Pages to show: every page with something on it, and at least as many as were asked for. */
     fun pageCount(s: Settings = now): Int = (gridOf(s).maxOfOrNull { it.page + 1 } ?: 1).coerceAtLeast(s.homePages)
@@ -182,6 +194,14 @@ class HomeArrangement(private val store: SettingsStore, private val bindings: Wi
     /** The undo window for [cell] has passed, so it's gone for good. Does nothing if it was undone or another removal came since. */
     fun settle(cell: HomeCell) {
         if (pending.compareAndSet(cell, null)) release(cell)
+    }
+
+    /**
+     * Keeps the undo window, for as long as it runs: each removal can be undone for [window] ms and is then settled.
+     * Run it while home is on screen; a removal made while it isn't running waits until it runs again.
+     */
+    suspend fun keepUndoWindow(window: Long = UNDO_WINDOW_MS) {
+        pending.collectLatest { c -> if (c != null) { delay(window); settle(c) } }
     }
 
     private fun release(c: HomeCell) {

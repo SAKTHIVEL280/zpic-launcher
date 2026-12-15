@@ -75,7 +75,7 @@ import com.zpic.launcher.ui.blurOn
 import com.zpic.launcher.ui.AppMenu
 import com.zpic.launcher.ui.DrawerController
 import com.zpic.launcher.ui.LocalHaptics
-import com.zpic.launcher.ui.HomeEditor
+import com.zpic.launcher.ui.ArrangeSession
 import com.zpic.launcher.ui.widgetLimits
 import com.zpic.launcher.ui.widgetStartSpan
 import com.zpic.launcher.ui.spec
@@ -326,25 +326,16 @@ class MainActivity : ComponentActivity() {
         DisposableEffect(Unit) {
             app.widgetHost.onLongPress = { id ->
                 // A locked layout keeps Android widgets where they are, as it does Zpic's own items.
-                if (!app.settings.settings.value.lockLayout) app.home.items.firstOrNull { it.widgetId == id || id in it.stack }?.let { cell ->
-                    haptics.longPress()
-                    // Picked up as well as selected, so the same touch can carry it, with no zoom until it's put down.
-                    editor.holdZoom = true
-                    editor.open(cell.id); editor.dragged = cell; editor.dragOffset = Offset.Zero; editor.dragPage = cell.page
-                    editor.grabX = editor.pageSize.width.toFloat() / app.settings.settings.value.homeColumns * cell.spanX / 2f
+                // Picked up as well as selected, so the same touch can carry it, with no zoom until it's put down. Held by
+                // its middle. It lands by the same rules as anything carried on home (see ArrangeSession.putDown).
+                app.home.items.firstOrNull { it.widgetId == id || id in it.stack }?.let { cell ->
+                    val grab = editor.pageSize.width.toFloat() / app.home.columns * cell.spanX / 2f
+                    if (editor.pickUp(cell, grab)) haptics.longPress()
                 }
             }
-            app.widgetHost.onHoldMove = { _, x, y -> if (editor.dragged != null) editor.dragOffset = Offset(x, y) }
+            app.widgetHost.onHoldMove = { _, x, y -> editor.carryTo(Offset(x, y)) }
             app.widgetHost.onHoldEnd = { _, ok ->
-                val d = editor.dragged
-                val s = app.settings.settings.value
-                val cw = editor.pageSize.width.toFloat() / s.homeColumns; val ch = editor.pageSize.height.toFloat() / s.homeRows
-                // Moved less than a cell: it was just a hold, so it stays put and selected.
-                if (ok && d != null && !s.lockLayout && cw > 0f && ch > 0f && editor.dragOffset.getDistance() > minOf(cw, ch) / 2) {
-                    app.home.move(d.copy(page = editor.dragPage, col = ((d.col * cw + editor.dragOffset.x) / cw).roundToInt(), row = ((d.row * ch + editor.dragOffset.y) / ch).roundToInt()))
-                    haptics.confirm()
-                }
-                editor.dragged = null; editor.holdZoom = false
+                if (!ok) editor.letGo() else if (editor.putDown() != null) haptics.confirm()
             }
             onDispose { app.widgetHost.onLongPress = null; app.widgetHost.onHoldMove = null; app.widgetHost.onHoldEnd = null }
         }
@@ -430,13 +421,19 @@ class MainActivity : ComponentActivity() {
             latestGesture(b)
         }
         val made by rememberUpdatedState(runMade)
-        // The one-finger firing distance, for the edge swipe too: it read the shared hint's, which a two-finger gesture
-        // had set to its own.
-        val oneFire = with(density) { 64.dp.toPx() } * settings.gestureReach
-        /** Two fingers are down: a page drag they cut short isn't a released edge swipe. */
-        val twoDown = remember { BooleanArray(1) }
-        /** The edge swipe being made, from the first pull past the end page to letting go. */
-        val edge = remember { arrayOfNulls<com.zpic.launcher.ui.SwipePath>(1) }
+        // Home's touch (HomeTouch): the pointer handlers below only report the fingers; it reads every gesture, shows
+        // its hint and runs it. Given the latest of everything it reads as this composes.
+        val touch = remember(swipe) { com.zpic.launcher.ui.HomeTouch(swipe) }
+        touch.settings = settings
+        touch.usable = usableNow
+        touch.edgeAllowed = { !editor.editing && !drawer.isShown }
+        touch.motion = motion
+        touch.haptics = haptics
+        // One firing distance for the one-finger swipes and the edge swipe alike.
+        touch.fire = with(density) { 64.dp.toPx() } * settings.gestureReach
+        touch.twoSlop = with(density) { 56.dp.toPx() }
+        touch.toWindow = { inWindow(it) }
+        touch.run = runMade
         BackHandler(enabled = true) { }
         // Through a derived state: the sheet's target changes with every drag event, and reading it here re-ran this
         // whole screen on every frame of a pull.
@@ -521,91 +518,52 @@ class MainActivity : ComponentActivity() {
                 // Two fingers: a pinch in or out, or a swipe up, down, left or right together. Watched before anything else sees the
                 // touch, and once a second finger is down the touch is theirs, so the one-finger swipes and the pages
                 // under it don't also act on it.
-                .pointerInput(settings.pinchIn, settings.pinchOut, settings.twoFingerUp, settings.twoFingerDown, settings.twoFingerLeft, settings.twoFingerRight, editor.editing, settings.gestureQuiet, motion) {
+                .pointerInput(editor.editing) {
                     if (editor.editing) return@pointerInput
-                    val slop = 56.dp.toPx()
-                    fun bindingFor(k: com.zpic.launcher.ui.GestureKind?) = k?.let { usable(settings.binding(it)) }
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                         // Over the open app pages or the pause screen the touch is theirs: not even watched, so two fingers
                         // can still scroll there.
                         if (drawer.isShown || pending != null) return@awaitEachGesture
-                        var two = false
-                        var tracked = false
-                        // Held once its hint shows: turning the fingers afterwards can't make it another gesture.
-                        val path = com.zpic.launcher.ui.TwoFingerPath(slop) { bindingFor(it) }
-                        var startDist = 0f; var startX = 0f; var startY = 0f; var lastDist = 0f; var lastX = 0f; var lastY = 0f
-                        // The same two fingers throughout: one lifting and another landing used to jump the middle
-                        // against where the first pair started, making a gesture out of nothing.
-                        var firstId: androidx.compose.ui.input.pointer.PointerId? = null
-                        var secondId: androidx.compose.ui.input.pointer.PointerId? = null
-                        var pairLost = false
+                        touch.touchStart()
+                        var ended = false
                         try {
-                        while (true) {
-                            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                            val down = e.changes.filter { it.pressed }
-                            if (down.size >= 2 && !two) { firstId = down[0].id; secondId = down[1].id }
-                            val pa = down.firstOrNull { it.id == firstId }; val pb = down.firstOrNull { it.id == secondId }
-                            if (two && (pa == null || pb == null)) pairLost = true
-                            if (down.size >= 2 && pa != null && pb != null && !pairLost) {
-                                val a = pa.position; val b = pb.position
-                                val d = (a - b).getDistance(); val cx = (a.x + b.x) / 2f; val cy = (a.y + b.y) / 2f
-                                if (!two) {
-                                    two = true; twoDown[0] = true; startDist = d; startX = cx; startY = cy
-                                    // Where it starts: between the two fingers, level with the higher, so its hint shows above both.
-                                    swipe.startsAt(inWindow(Offset(cx, minOf(a.y, b.y))))
-                                }
-                                lastDist = d; lastX = cx; lastY = cy
-                                e.changes.forEach { it.consume() }
-                                // As it's made: its hint (in the middle for a pinch, at the far edge for a swipe) and home
-                                // giving with the fingers, read early from a third of the distance that runs it.
-                                val now = path.now(lastDist - startDist, lastX - startX, lastY - startY)
-                                if (now != null || tracked) swipe.follow(now, slop, haptics, settings)
-                                if (now != null) tracked = true
-                            } else if (two) e.changes.forEach { it.consume() }
-                            if (down.isEmpty()) break
-                        }
+                            while (true) {
+                                val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                val down = e.changes.filter { it.pressed }
+                                // Once a second finger is down the touch is theirs, so the one-finger swipes and the pages
+                                // under it don't also act on it.
+                                if (touch.fingers(down.map { it.id.value to it.position })) e.changes.forEach { it.consume() }
+                                if (down.isEmpty()) break
+                            }
+                            ended = true
                         } finally {
-                            // Also when the watch is restarted mid-gesture (a gesture setting changed): its hint used to stay up.
-                            twoDown[0] = false
-                            if (tracked) swipe.release(scope, motion)
-                        }
-                        if (two) {
-                            val k = path.result(lastDist - startDist, lastX - startX, lastY - startY)
-                            val b = bindingFor(k)
-                            // Home's alone: a pinch over the open app pages or the pause screen is theirs, not home's.
-                            // One tick: its hint already ticked as it armed, unless it ran quietly.
-                            if (b != null && !drawer.isShown && pending == null) made(b, k, tracked)
+                            // Also when the watch is restarted mid-gesture: nothing runs, and its hint goes.
+                            touch.touchEnd(cancelled = !ended, allowed = !drawer.isShown && pending == null)
                         }
                     }
                 }
-                .pointerInput(settings.swipeDown, settings.swipeLeft, settings.swipeRight, editor.editing, settings.gestureReach, motion, settings.gestureQuiet) {
+                .pointerInput(editor.editing) {
                     if (editor.editing) return@pointerInput
-                    val fire = 64.dp.toPx() * settings.gestureReach
-                    swipe.fire = fire
-                    // The swipe's rules (which it is, its lock, what letting go runs) are SwipePath's.
-                    var path = com.zpic.launcher.ui.SwipePath(fire) { usable(settings.binding(it)) }
                     var tracker = VelocityTracker()
                     // Home's swipes only for touches that start on home: over the open app pages (or the pause screen)
                     // they took slow, slightly angled scrolls away from the list. The pages handle their own drags.
                     detectDragGesturesUnless(
                         skip = { drawer.isShown || pending != null },
-                        onDragStart = { at -> path = com.zpic.launcher.ui.SwipePath(fire) { usable(settings.binding(it)) }; tracker = VelocityTracker(); swipe.start(at); swipe.startsAt(inWindow(at)) },
+                        onDragStart = { at -> tracker = VelocityTracker(); touch.oneStart(at) },
                         onDragEnd = {
-                            swipe.release(scope, motion)
-                            when (val r = path.release(tracker.calculateVelocity().y, drawer.value > 0f)) {
+                            val v = tracker.calculateVelocity().y
+                            when (touch.oneEnd(v, drawer.value > 0f)) {
                                 com.zpic.launcher.ui.SwipePath.Release.OpenPages -> drawer.open()
-                                com.zpic.launcher.ui.SwipePath.Release.SettlePages -> drawer.settle(-tracker.calculateVelocity().y)
-                                is com.zpic.launcher.ui.SwipePath.Release.Run -> made(r.hint.binding, r.hint.kind, true)
-                                com.zpic.launcher.ui.SwipePath.Release.Nothing -> Unit
+                                com.zpic.launcher.ui.SwipePath.Release.SettlePages -> drawer.settle(-v)
+                                else -> Unit
                             }
                         },
-                        onDragCancel = { swipe.release(scope, motion, fired = false); if (drawer.value > 0f) drawer.settle(0f) },
+                        onDragCancel = { touch.oneCancel(); if (drawer.value > 0f) drawer.settle(0f) },
                         onDrag = { change, delta: Offset ->
                             change.consume()
                             tracker.addPointerInputChange(change)
-                            path.move(delta.x, delta.y, drawer.value > 0f)?.let { drawer.drag(it) }
-                            swipe.follow(path.now(), fire, haptics, settings)
+                            touch.oneMove(delta.x, delta.y, drawer.value > 0f)?.let { drawer.drag(it) }
                         },
                     )
                 },
@@ -623,27 +581,11 @@ class MainActivity : ComponentActivity() {
                 onLaunch = open,
                 onMenu = { haptics.longPress(); menu = it },
                 onAddWidget = { widgetPage = it },
-                onWallpaper = { editor.close(); openSettings(SettingsActivity.ROUTE_WALLPAPER) },
-                onCustomize = { editor.close(); openSettings() },
-                onSettingsPage = { openSettings(it) },
+                onSettings = { openSettings(it) },
                 // With more than one page, a swipe right on the first page or left on the last has no page to turn
                 // to: it runs that swipe's gesture instead, with the same hint.
-                onEdgeStart = swipe::startsAt,
-                onEdgeSwipe = { dx, done ->
-                    // The same rules as a swipe on the page itself (SwipePath), fed the page's pull.
-                    val path = edge[0] ?: com.zpic.launcher.ui.SwipePath(oneFire) { usable(settings.binding(it))?.takeIf { _ -> !editor.editing && !drawer.isShown } }.also { edge[0] = it }
-                    path.moveTo(dx, 0f)
-                    // A second finger landing cut the page drag short: that's a two-finger gesture, not this swipe.
-                    val cut = twoDown[0]
-                    if (!done) swipe.follow(path.now()?.takeIf { !cut }, oneFire, haptics, settings)
-                    else {
-                        swipe.release(scope, motion)
-                        (path.release() as? com.zpic.launcher.ui.SwipePath.Release.Run)?.takeIf { !cut }?.let { made(it.hint.binding, it.hint.kind, true) }
-                        edge[0] = null
-                    }
-                    // Brought all the way back: the next pull starts afresh.
-                    if (!done && dx == 0f) edge[0] = null
-                },
+                onEdgeStart = touch::edgeStart,
+                onEdgeSwipe = touch::edgePull,
                 onConfigure = { item -> runCatching { app.widgetHost.startAppWidgetConfigureActivityForResult(this@MainActivity, item.widgetId, 0, REQUEST_SETUP_AGAIN, null) } },
                 toMain = homeHere,
                 modifier = Modifier.graphicsLayer {
@@ -787,7 +729,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Lives with the activity so a widget placed after a setup screen can be selected straight away. */
-    private val homeEditor = HomeEditor()
+    /** Arranging home: one session for every way of moving things on it. */
+    private val homeEditor by lazy { ArrangeSession(app.home) }
 
     private data class PendingWidget(val id: Int, val page: Int)
 
