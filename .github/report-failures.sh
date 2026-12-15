@@ -30,6 +30,9 @@ for f in files:
                     if 'FATAL EXCEPTION' in l or 'AndroidRuntime' in l and 'Caused by' in l:
                         lines += ['-- logcat --'] + [re.sub(r'^.*?AndroidRuntime:\s*', '', x) for x in body[i:i + 8]]
                         break
+            # Temporary: what the app logged about touches during this test.
+            for lc in glob.glob(f'app/build/outputs/androidTest-results/**/logcat-*{case.get("name", "")}.txt', recursive=True):
+                lines += ['-- touch log --'] + [l[-160:] for l in open(lc, encoding='utf-8', errors='replace').read().splitlines() if 'ZpicTouch' in l][:20]
             say(name, lines)
 
 # Compile errors and Gradle's reason.
