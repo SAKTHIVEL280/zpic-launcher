@@ -91,10 +91,24 @@ object Glyph {
         }
         // Less than this apart (in OKLab, black to white is 1) is a plate with nothing on it.
         if (max < .06f) return null
-        // Under a fifth of the strongest difference is shading, not logo: a long shadow, a button's soft edge.
+        // How much of each pixel the logo covers: its difference against the strongest close by, so every part of a
+        // logo comes out solid however strongly it stands out, a pixel its edge half covers is half opaque (edges stay
+        // smooth, strokes keep their weight), and shading with no strong part beside it, a long shadow or a button's
+        // soft rim, stays see-through. Strength is read against the logo's own (the 95th percentile), not one pixel.
+        val strong = v.filter { it > max * .05f }.sorted().let { if (it.isEmpty()) max else it[(it.size * .95f).toInt().coerceAtMost(it.size - 1)] }
+        val t = FloatArray(px.size) { v[it] / strong }
+        val r = maxOf(2, size / 48)
+        val across = FloatArray(px.size)
+        for (y in 0 until size) for (x in 0 until size) {
+            var m = 0f
+            for (dx in -r..r) { val nx = x + dx; if (nx in 0 until size) m = maxOf(m, t[y * size + nx]) }
+            across[y * size + x] = m
+        }
         return IntArray(px.size) { i ->
-            val t = ((v[i] / max - .2f) / .4f).coerceIn(0f, 1f)
-            (t * t * (3 - 2 * t) * 255).toInt()
+            val x = i % size; val y = i / size
+            var near = 0f
+            for (dy in -r..r) { val ny = y + dy; if (ny in 0 until size) near = maxOf(near, across[ny * size + x]) }
+            if (near < .25f) 0 else (t[i] / near).coerceIn(0f, 1f).let { c -> if (c < .2f) 0 else (c * 255).toInt() }
         }
     }
 
@@ -131,7 +145,11 @@ object Glyph {
                 if (inside) 255 else 0
             }
             val panel = dominant(px, core)
-            val inner = IntArray(px.size) { if (core[it] > 0) px[it] else 0 }
+            // A panel is one colour holding most of it: a white disc, a camera's body. Two halves of a logo in two
+            // colours, or a pinwheel's blades, aren't a panel with something inside: they're the logo, in parts.
+            val inPanel = core.count { it > 0 }
+            val held = panel != null && inPanel > 0 && core.indices.count { core[it] > 0 && dist(px[it], panel) < 60 } > inPanel * .55f
+            val inner = IntArray(px.size) { if (held && core[it] > 0) px[it] else 0 }
             // The logo inside is cut out of the panel, as Android's own themed icons do: a camera keeps its body with
             // the lens as a hole, a disc its ring and play button. A panel with nothing inside stays as it is.
             keyed(inner, size, panel)?.takeIf { !isBlock(it, size) && it.count { v -> v > 128 } > px.size * .01f }?.let { logo ->
@@ -155,8 +173,11 @@ object Glyph {
         for (y in k until size - k) for (x in k until size - k) {
             val i = y * size + x
             if (m[i] <= 128) continue
+            // Both sides solid logo and flat colour, so a seam never cuts along a logo's smoothed edge.
+            fun flat(p: Int, step: Int) = p - step >= 0 && p + step < px.size && dist(px[p], px[p - step]) < 24 && dist(px[p], px[p + step]) < 24
             fun apart(p: Int, q: Int): Boolean {
-                if (m[p] <= 160 || m[q] <= 160 || a(px[p]) < 200 || a(px[q]) < 200) return false
+                val step = if (q - p == 2 * k) 1 else size
+                if (m[p] < 250 || m[q] < 250 || a(px[p]) < 250 || a(px[q]) < 250 || !flat(p, step) || !flat(q, step)) return false
                 val u = lab(px[p]); val w = lab(px[q])
                 return (u[0] - w[0]) * (u[0] - w[0]) + (u[1] - w[1]) * (u[1] - w[1]) + (u[2] - w[2]) * (u[2] - w[2]) > .2f * .2f
             }
