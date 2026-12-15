@@ -1,0 +1,9 @@
+2.5.0 beta 2
+- Icon design, on the Icons page: set every icon's logo size; take each icon's colours from its own app (a red app gets a red icon, made to suit your theme); fill its background flat, in a gradient or a swirl; and add a shine, a shadow under the logo, an edge along its shape and fine grain. The preview at the top shows your own apps as you change it.
+- New shape: Pebble, a smooth stone. Pick it for your icons (home, app pages, dock, folders and pinned apps) or just for the notification shelf. The glance widget becomes a pebble when nothing's on.
+- Swipe left or right: the label saying what letting go does slides in at the screen's edge as always, level with just above where your finger started.
+- Holding an Android widget and dragging it lands like everything else on home: where the outline showed, and if that page is full it goes on to the next one and says so.
+- Settings search says what shows a hidden setting only while it's hidden. The dock's colour and background settings show only when the dock is on and has apps, as the dock itself does.
+- The A to Z bubble on the app pages turns with each letter again.
+- Smoother swipes and a smoother melt where the shelf meets the screen's edge.
+- Under the hood: arranging home, home's gestures, the shelf's edge and the settings rules are each rebuilt as one tested piece, and Zpic is now tested on an Android emulator with every change.
