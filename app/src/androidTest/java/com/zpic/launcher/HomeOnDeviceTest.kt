@@ -3,7 +3,6 @@ package com.zpic.launcher
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -42,10 +41,19 @@ class HomeOnDeviceTest {
     @Test fun aPinchInOpensArrangingAndDoneClosesIt() {
         home { it.copy(pinchIn = GestureBinding(Gesture.Arrange)) }.use {
             rule.onAllNodesWithText("Done").assertCountEquals(0)
+            // Step by step, both fingers moving in each event, so what the fingers make can be checked before they lift.
             rule.onRoot().performTouchInput {
                 val c = center
-                pinch(c - Offset(300f, 300f), c - Offset(40f, 40f), c + Offset(300f, 300f), c + Offset(40f, 40f), durationMillis = 500)
+                down(0, c - Offset(300f, 300f)); down(1, c + Offset(300f, 300f))
+                for (i in 1..13) {
+                    val d = 300f - i * 20f
+                    updatePointerTo(0, c - Offset(d, d)); updatePointerTo(1, c + Offset(d, d)); move()
+                }
             }
+            rule.waitForIdle()
+            // While the fingers are still down, its hint says what letting go will do.
+            rule.onNodeWithText("Arrange home", useUnmergedTree = true).assertExists()
+            rule.onRoot().performTouchInput { up(0); up(1) }
             rule.waitForIdle()
             rule.onNodeWithText("Done").assertExists().performClick()
             rule.waitForIdle()
