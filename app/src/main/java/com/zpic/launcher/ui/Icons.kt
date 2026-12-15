@@ -52,6 +52,8 @@ import com.zpic.launcher.data.Settings
 import com.zpic.launcher.data.label
 import com.zpic.launcher.icons.IconColors
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.foundation.Canvas
 
 /**
  * A pebble: a smooth stone, a little wider than tall and never quite even, every corner rounded right away so no edge
@@ -215,12 +217,12 @@ fun AppIcon(
     // doesn't cover gets Zpic's icon and must be cut to shape like any other, not left a square.
     val px = engine.pxFor(sizeDp)
     val loaded by produceState<Pair<ImageBitmap?, Boolean>>(
-        engine.peek(app, label, settings.iconStyle, settings.iconPack, px, colors, override, settings.tintPictureIcons) to
+        engine.peek(app, label, settings.iconStyle, settings.iconPack, px, colors, override, settings.tintPictureIcons, settings.iconDesign) to
             (settings.iconPack != null && override == IconOverride.Auto && engine.peekCovers(settings.iconPack, app) == true),
-        app.key, app.installPath, label, settings.iconStyle, settings.iconPack, sizeDp, colors, override, settings.tintPictureIcons, if (override == IconOverride.Custom) custom else 0) {
+        app.key, app.installPath, label, settings.iconStyle, settings.iconPack, sizeDp, colors, override, settings.tintPictureIcons, settings.iconDesign, if (override == IconOverride.Custom) custom else 0) {
         val pack = settings.iconPack
         val fromPack = pack != null && override == IconOverride.Auto && engine.packCovers(pack, app)
-        value = engine.load(app, label, settings.iconStyle, settings.iconPack, engine.pxFor(sizeDp), colors, override, settings.tintPictureIcons) to fromPack
+        value = engine.load(app, label, settings.iconStyle, settings.iconPack, engine.pxFor(sizeDp), colors, override, settings.tintPictureIcons, settings.iconDesign) to fromPack
     }
     val bitmap = loaded.first
     val motion = LocalMotion.current
@@ -245,6 +247,14 @@ fun AppIcon(
             }
         }) {
             bitmap?.let { Image(it, null, Modifier.size(sizeDp.dp)) }
+            // The edge: a ring along the icon's own shape, following it as a press rounds it off. Inside the clip, so
+            // it sits on the icon's rim. In the symbol's colour, softened, so it reads on any plate.
+            val edge = settings.iconDesign.edge
+            if (clip && edge != com.zpic.launcher.data.IconEdge.None) Canvas(Modifier.matchParentSize()) {
+                val w = size.minDimension * if (edge == com.zpic.launcher.data.IconEdge.Bold) .09f else .045f
+                val outline = MorphShape(morphShape, morphState.value.coerceIn(0f, 1f)).createOutline(size, layoutDirection, this)
+                drawOutline(outline, Color(colors.tonalFg).copy(alpha = .55f), style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+            }
         }
         if (app.isWork) Box(
             Modifier.align(Alignment.BottomEnd).size((sizeDp * .38f).dp).clip(CircleShape)

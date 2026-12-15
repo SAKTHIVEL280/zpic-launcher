@@ -64,6 +64,7 @@ internal object Shown {
     val MatchWidgets = ShownWhen("Style isn't full colour or glyph only") { it.iconStyle != IconStyle.System && it.iconStyle != IconStyle.Ghost }
     val GlyphOnly = ShownWhen("Style is Glyph only") { it.iconStyle == IconStyle.Ghost }
     val TintDetailed = ShownWhen("the icon style isn't Full colour or Monogram") { it.iconStyle != IconStyle.System && it.iconStyle != IconStyle.Monogram }
+    val Plate = ShownWhen("Style isn't glyph only") { it.iconStyle != IconStyle.Ghost }
 
     // Gestures
     val GestureMotion = ShownWhen("Show what a gesture will do or Home follows your finger is on") { it.gestureHints || it.motionGestures }

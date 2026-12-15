@@ -32,6 +32,8 @@ The words the code and its reviews use for Zpic's concepts. Architecture terms (
 
 **Style**: one choice for every surface at once (`SurfaceStyle`): Standard, or Blur, where widgets are frosted, the dock, folders, notification cards and app pages see-through, and home blurs behind what opens over it.
 
+**Icon design**: how every icon Zpic draws is designed on top of its style and shape (`IconDesign`, Icons page): the **logo size** on its plate, where its **colours** come from (the theme, or **each app's own**: the colour its icon is known by, read from its most colourful pixels and fitted to the theme, symbol always readable on its plate), the plate's **fill** (flat, gradient or swirl), and effects over it: a **shine** from the top left, a soft **logo shadow**, an **edge** ring along the icon's shape, and **grain**. Rows show only for the styles they change; a picture of your own and an icon pack's icon are shown as they are.
+
 **Widget look for all**: the look a Zpic widget takes when it hasn't been given its own (`baseWidgetLook`): the one picked in Look and feel, else the style's (Blur: Frosted, else Tonal). A widget's own look, then its own colours, win over it.
 
 **More options**: fine-tuning folded under one row in a settings group (`More`), named by what's inside. Show every option keeps every fold open, and opening a folded row from search opens its fold.

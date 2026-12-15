@@ -21,6 +21,9 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.createBitmap
 import com.zpic.launcher.data.AppEntry
+import com.zpic.launcher.data.IconColourSource
+import com.zpic.launcher.data.IconDesign
+import com.zpic.launcher.data.IconFill
 import com.zpic.launcher.data.IconOverride
 import com.zpic.launcher.data.IconStyle
 import kotlinx.coroutines.Dispatchers
@@ -85,25 +88,25 @@ class IconEngine(private val context: Context) {
 
     suspend fun load(
         app: AppEntry, label: String, style: IconStyle, pack: String?, px: Int, c: IconColors, override: IconOverride = IconOverride.Auto,
-        tintPictures: Boolean = true,
+        tintPictures: Boolean = true, design: IconDesign = IconDesign(),
     ): ImageBitmap =
         withContext(Dispatchers.Default) {
-            val id = keyOf(app, label, style, pack, px, c, override, tintPictures, if (override == IconOverride.Custom) customFile(app.key).lastModified() else 0L)
-            cache.get(id) ?: render(app, label, style, pack, px, c, override, tintPictures).asImageBitmap().also { cache.put(id, it) }
+            val id = keyOf(app, label, style, pack, px, c, override, tintPictures, if (override == IconOverride.Custom) customFile(app.key).lastModified() else 0L, design)
+            cache.get(id) ?: render(app, label, style, pack, px, c, override, tintPictures, design).asImageBitmap().also { cache.put(id, it) }
         }
 
     /**
      * The icon if it's already drawn, for the first frame: waiting for the background to hand it over left every icon
      * scrolled into view blank for a moment. Custom pictures aren't looked up here, as their key reads a file.
      */
-    fun peek(app: AppEntry, label: String, style: IconStyle, pack: String?, px: Int, c: IconColors, override: IconOverride, tintPictures: Boolean): ImageBitmap? =
-        if (override == IconOverride.Custom) null else cache.get(keyOf(app, label, style, pack, px, c, override, tintPictures, 0L))
+    fun peek(app: AppEntry, label: String, style: IconStyle, pack: String?, px: Int, c: IconColors, override: IconOverride, tintPictures: Boolean, design: IconDesign = IconDesign()): ImageBitmap? =
+        if (override == IconOverride.Custom) null else cache.get(keyOf(app, label, style, pack, px, c, override, tintPictures, 0L, design))
 
     /**
      * The install path is in the key, so an updated app gets its new icon rather than the cached old one. Only the
      * colours the style draws with are: home and the app pages differ in the others, and each kept its own copy.
      */
-    private fun keyOf(app: AppEntry, label: String, style: IconStyle, pack: String?, px: Int, c: IconColors, override: IconOverride, tintPictures: Boolean, custom: Long): String {
+    private fun keyOf(app: AppEntry, label: String, style: IconStyle, pack: String?, px: Int, c: IconColors, override: IconOverride, tintPictures: Boolean, custom: Long, d: IconDesign): String {
         val colours = when (if (override == IconOverride.Glyph && (style == IconStyle.System || style == IconStyle.Monogram)) IconStyle.Tonal else style) {
             IconStyle.Tonal, IconStyle.Monogram -> "${c.tonalBg},${c.tonalFg}"
             IconStyle.Surface -> "${c.surfaceBg},${c.surfaceFg}"
@@ -112,22 +115,90 @@ class IconEngine(private val context: Context) {
             IconStyle.System -> "${c.surfaceBg},${c.tonalBg},${c.tonalFg}"
         }
         val own = when (override) { IconOverride.Original -> ",${c.surfaceBg}"; IconOverride.Monogram -> ",${c.tonalBg},${c.tonalFg}"; else -> "" }
-        return "${app.key}|${app.installPath}|$label|$style|$pack|$px|$colours$own|$override|$tintPictures|$custom"
+        // The edge is drawn over the icon by the screen, so it isn't part of the picture.
+        val design = "${d.logoScale}|${d.colours}|${d.fill}|${d.shine}|${d.shadow}|${d.grain}"
+        return "${app.key}|${app.installPath}|$label|$style|$pack|$px|$colours$own|$override|$tintPictures|$custom|$design"
     }
 
-    private fun render(app: AppEntry, label: String, style: IconStyle, pack: String?, s: Int, c: IconColors, override: IconOverride, tintPictures: Boolean): Bitmap {
-        if (override == IconOverride.Monogram) return monogram(label, s, c, c.tonalBg, c.tonalFg)
+    private fun render(app: AppEntry, label: String, style: IconStyle, pack: String?, s: Int, c: IconColors, override: IconOverride, tintPictures: Boolean, d: IconDesign): Bitmap {
+        // A picture of your own and an icon pack's icon are shown as they are, with no design over them.
         if (override == IconOverride.Custom) customFile(app.key).takeIf { it.exists() }?.let { f ->
             android.graphics.BitmapFactory.decodeFile(f.path)?.let { return it.scale(s, s) }
         }
-        val icon = app.info.getIcon(0)
-        if (override == IconOverride.Original) return full(icon, s, c)
-        if (override == IconOverride.Auto) pack?.let { packDrawable(it, app) }?.let { d -> return drawPlain(d, s) }
-        // "Logo in theme colour" for this app: its logo, always, even under a style that wouldn't draw one or where it
-        // looks like a picture. It's how a misjudged icon is put right.
-        if (override == IconOverride.Glyph) return themed(icon, label, if (style == IconStyle.System || style == IconStyle.Monogram) IconStyle.Tonal else style, s, c, tintPictures, forceLogo = true)
-        if (style == IconStyle.Monogram) return monogram(label, s, c, c.tonalBg, c.tonalFg)
-        return if (style == IconStyle.System) full(icon, s, c) else themed(icon, label, style, s, c, tintPictures)
+        if (override == IconOverride.Auto) pack?.let { packDrawable(it, app) }?.let { p -> return drawPlain(p, s) }
+        val icon = lazy { app.info.getIcon(0) }
+        val redrawn = override == IconOverride.Monogram || override == IconOverride.Glyph || (override != IconOverride.Original && style != IconStyle.System)
+        // Each app's own colours: read from its icon, for every icon Zpic draws itself rather than shows as it is.
+        val cc = if (d.colours == IconColourSource.App && redrawn) ownColoursOf(icon.value, s, c) else c
+        val drawn = when {
+            override == IconOverride.Monogram -> monogram(label, s, cc, cc.tonalBg, cc.tonalFg, d)
+            override == IconOverride.Original -> full(icon.value, s, c)
+            // "Logo in theme colour" for this app: its logo, always, even under a style that wouldn't draw one or
+            // where it looks like a picture. It's how a misjudged icon is put right.
+            override == IconOverride.Glyph -> themed(icon.value, label, if (style == IconStyle.System || style == IconStyle.Monogram) IconStyle.Tonal else style, s, cc, tintPictures, forceLogo = true, d = d)
+            style == IconStyle.Monogram -> monogram(label, s, cc, cc.tonalBg, cc.tonalFg, d)
+            style == IconStyle.System -> full(icon.value, s, c)
+            else -> themed(icon.value, label, style, s, cc, tintPictures, d = d)
+        }
+        // Glyph-only icons have no plate to shine on or grain.
+        val plated = override == IconOverride.Monogram || override == IconOverride.Original || style != IconStyle.Ghost
+        return if (plated) finish(drawn, d) else drawn
+    }
+
+    /** This app's colours, from the colour its icon is known by; the theme's for an icon with next to no colour. */
+    private fun ownColoursOf(icon: Drawable, s: Int, c: IconColors): IconColors {
+        val side = minOf(s, 96)
+        val look = if (icon is AdaptiveIconDrawable) full(icon, side, c) else drawPlain(icon, side)
+        return dominantColour(pixels(look))?.let { ownIconColours(it, c) } ?: c
+    }
+
+    /** The plate, filled flat, in a soft diagonal gradient, or in a swirl round its middle, all from [bg]. */
+    private fun fillPlate(canvas: Canvas, bg: Int, s: Int, fill: IconFill) {
+        if (Color.alpha(bg) == 0) return
+        val f = s.toFloat()
+        val shader = when (fill) {
+            IconFill.Flat -> { canvas.drawColor(bg); return }
+            IconFill.Gradient -> android.graphics.LinearGradient(0f, 0f, f, f, mixArgb(bg, Color.WHITE, .22f), mixArgb(bg, Color.BLACK, .18f), android.graphics.Shader.TileMode.CLAMP)
+            IconFill.Swirl -> android.graphics.SweepGradient(f / 2f, f / 2f, intArrayOf(bg, mixArgb(bg, Color.WHITE, .26f), bg, mixArgb(bg, Color.BLACK, .16f), bg), null)
+        }
+        canvas.drawRect(0f, 0f, f, f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = shader })
+    }
+
+    /** A soft shadow under a logo drawn by [m], a little below it. */
+    private fun drawLogoShadow(canvas: Canvas, logo: Bitmap, s: Int, m: android.graphics.Matrix) {
+        val alpha = logo.extractAlpha()
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(90, 0, 0, 0)
+            maskFilter = android.graphics.BlurMaskFilter(maxOf(1f, s * .035f), android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        canvas.drawBitmap(alpha, android.graphics.Matrix(m).apply { postTranslate(0f, s * .03f) }, paint)
+    }
+
+    /** The effects over a plated icon: a soft shine from its top left, and fine grain. */
+    private fun finish(src: Bitmap, d: IconDesign): Bitmap {
+        if (!d.shine && !d.grain) return src
+        val out = if (src.isMutable) src else src.copy(Bitmap.Config.ARGB_8888, true)
+        val s = out.width
+        if (d.shine) {
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = android.graphics.RadialGradient(s * .3f, s * .16f, s * .85f, intArrayOf(Color.argb(92, 255, 255, 255), Color.argb(0, 255, 255, 255)), null, android.graphics.Shader.TileMode.CLAMP)
+                // Only over what's drawn: the shine stays inside the icon.
+                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP)
+            }
+            Canvas(out).drawRect(0f, 0f, s.toFloat(), s.toFloat(), paint)
+        }
+        if (d.grain) {
+            val px = pixels(out)
+            for (i in px.indices) {
+                val p = px[i]
+                if (p ushr 24 == 0) continue
+                // The same grain every time for the same pixel, so a redraw doesn't shimmer.
+                val n = (((i * 1103515245 + 12345) ushr 16) and 0x7fff) % 21 - 10
+                px[i] = Color.argb(p ushr 24, (Color.red(p) + n).coerceIn(0, 255), (Color.green(p) + n).coerceIn(0, 255), (Color.blue(p) + n).coerceIn(0, 255))
+            }
+            out.setPixels(px, 0, s, 0, 0, s, s)
+        }
+        return out
     }
 
     /** Full-bleed square; the UI clips it to the chosen shape, which is what makes shapes morphable. */
@@ -146,7 +217,7 @@ class IconEngine(private val context: Context) {
 
     private fun pixels(b: Bitmap): IntArray = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
 
-    private fun themed(icon: Drawable, label: String, style: IconStyle, s: Int, c: IconColors, tintPictures: Boolean, forceLogo: Boolean = false): Bitmap {
+    private fun themed(icon: Drawable, label: String, style: IconStyle, s: Int, c: IconColors, tintPictures: Boolean, forceLogo: Boolean = false, d: IconDesign = IconDesign()): Bitmap {
         val (bg, fg) = when (style) {
             IconStyle.Surface -> c.surfaceBg to c.surfaceFg
             IconStyle.Ghost -> Color.TRANSPARENT to c.ghostFg
@@ -155,19 +226,17 @@ class IconEngine(private val context: Context) {
         }
         val out = createBitmap(s, s)
         val canvas = Canvas(out)
-        canvas.drawColor(bg)
-        // Two-tone paints the glyph on its own layer, so the gradient touches only the logo.
-        val layer = if (style == IconStyle.TwoTone) canvas.saveLayer(null, null) else -1
         // The app's own one-colour icon, when it's a real shape. Some apps ship their full-colour picture as it,
         // which painted in one colour is a blank plate (Rapido, Classroom): that one is passed over.
-        val mono = (if (Build.VERSION.SDK_INT >= 33) (icon as? AdaptiveIconDrawable)?.monochrome else null)?.let { d ->
-            val m = d.mutate()
+        val mono = (if (Build.VERSION.SDK_INT >= 33) (icon as? AdaptiveIconDrawable)?.monochrome else null)?.let { one ->
+            val m = one.mutate()
             m.colorFilter = BlendModeColorFilter(fg, BlendMode.SRC_IN)
             val drawn = createBitmap(s, s).also { drawLayer(Canvas(it), m, s) }
             m.colorFilter = null
             drawn.takeUnless { val px = pixels(it); for (i in px.indices) px[i] = px[i] ushr 24; Glyph.isBlank(px, s) }
         }
-        if (mono != null) canvas.drawBitmap(mono, 0f, 0f, null)
+        val logo: Bitmap
+        if (mono != null) logo = mono
         else {
             // A picture (game art, a photo) has no one shape to draw in a single ink: it's shown as itself instead,
             // in the theme's colours or its own, rather than as a blob traced out of it.
@@ -179,10 +248,15 @@ class IconEngine(private val context: Context) {
                 // Ghost icons aren't clipped to a shape, so a picture brings its own round edge.
                 return if (style == IconStyle.Ghost) rounded(art) else art
             }
-            val glyph = derivedGlyph(icon, s, fg)
-            if (glyph != null) canvas.drawBitmap(glyph, 0f, 0f, null)
-            else return monogram(label, s, c, bg, fg)
+            logo = derivedGlyph(icon, s, fg) ?: return monogram(label, s, c, bg, fg, d)
         }
+        fillPlate(canvas, bg, s, d.fill)
+        val m = android.graphics.Matrix().apply { postScale(d.logoScale, d.logoScale, s / 2f, s / 2f) }
+        // The shadow under the logo, outside the two-tone layer so its gradient never paints the shadow.
+        if (d.shadow) drawLogoShadow(canvas, logo, s, m)
+        // Two-tone paints the glyph on its own layer, so the gradient touches only the logo.
+        val layer = if (style == IconStyle.TwoTone) canvas.saveLayer(null, null) else -1
+        canvas.drawBitmap(logo, m, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
         if (layer >= 0) {
             val paint = Paint().apply {
                 shader = android.graphics.LinearGradient(0f, 0f, s.toFloat(), s.toFloat(), c.duoA, c.duoB, android.graphics.Shader.TileMode.CLAMP)
@@ -294,13 +368,14 @@ class IconEngine(private val context: Context) {
         return out
     }
 
-    private fun monogram(label: String, s: Int, c: IconColors, bg: Int, fg: Int): Bitmap {
+    private fun monogram(label: String, s: Int, c: IconColors, bg: Int, fg: Int, d: IconDesign = IconDesign()): Bitmap {
         val out = createBitmap(s, s)
         val canvas = Canvas(out)
-        canvas.drawColor(bg)
+        fillPlate(canvas, bg, s, d.fill)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = fg
-            textSize = s * 0.44f
+            textSize = s * 0.44f * d.logoScale
+            if (d.shadow) setShadowLayer(maxOf(1f, s * .035f), 0f, s * .03f, Color.argb(90, 0, 0, 0))
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }

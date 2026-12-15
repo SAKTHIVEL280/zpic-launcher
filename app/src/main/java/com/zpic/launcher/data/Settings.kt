@@ -55,6 +55,30 @@ enum class PageEffect(val title: String) { Slide("Slide"), Depth("Depth"), Fade(
 /** How the app pages come up over home. */
 enum class DrawerEffect(val title: String) { Rise("Rise"), Fade("Fade"), Slide("Slide"), Grow("Grow") }
 enum class GlyphInk { Theme, White }
+
+/** Where an icon's colours come from: the theme (and your own icon colours), or each app's own icon. */
+enum class IconColourSource(val title: String) { Theme("Theme"), App("Each app's own") }
+
+/** How an icon's background is filled: one flat colour, a soft diagonal gradient, or a swirl around its middle. */
+enum class IconFill(val title: String) { Flat("Flat"), Gradient("Gradient"), Swirl("Swirl") }
+
+/** A ring along the icon's shape, as thin or bold as chosen. */
+enum class IconEdge(val title: String) { None("None"), Thin("Thin"), Bold("Bold") }
+
+/**
+ * How every icon is designed, on top of its style and shape: how big its logo sits on its plate, where its colours
+ * come from, how its plate is filled, and the effects over it (a shine, a shadow under the logo, an edge, grain).
+ */
+@Serializable
+data class IconDesign(
+    val logoScale: Float = 1f,
+    val colours: IconColourSource = IconColourSource.Theme,
+    val fill: IconFill = IconFill.Flat,
+    val shine: Boolean = false,
+    val shadow: Boolean = false,
+    val edge: IconEdge = IconEdge.None,
+    val grain: Boolean = false,
+)
 enum class IconOverride { Auto, Glyph, Monogram, Original, Custom }
 enum class IconShape { Circle, Squircle, Square, Cookie, Clover, Sunny, Arch, Pebble }
 enum class Gesture { None, Notifications, Drawer, Search, Lock, Settings, App, QuickSettings, Recents, Screenshot, Arrange }
@@ -231,6 +255,8 @@ data class Settings(
     /** Icon backgrounds and symbols take the widgets' card colour and accent. */
     val iconMatchWidgets: Boolean = false,
     val iconShape: IconShape = IconShape.Squircle,
+    /** Logo size, colours and effects for every icon (Icon design on the Icons page). */
+    val iconDesign: IconDesign = IconDesign(),
     val glyphInk: GlyphInk = GlyphInk.Theme,
     /** Icon backgrounds and symbols for the tonal, surface and glyph styles; null uses the theme's. */
     val iconBgColor: Int? = null,
@@ -407,6 +433,8 @@ object SettingBounds {
     val backToPagesSeconds = 3..60
     val pauseSeconds = 3..20
     val openNudge = 0..30
+    /** How big an icon's logo sits on its plate, against the size Zpic settles every logo to. */
+    val logoScale = .7f..1.3f
 }
 
 /** An Int range as a slider's. */
@@ -420,6 +448,7 @@ fun Settings.sane(): Settings = copy(
     animSpeed = animSpeed.coerceIn(SettingBounds.animSpeed), animBounce = animBounce.coerceIn(SettingBounds.animBounce), gestureReach = gestureReach.coerceIn(SettingBounds.gestureReach),
     pressDepth = pressDepth.coerceIn(SettingBounds.pressDepth), wallpaperDim = wallpaperDim.coerceIn(SettingBounds.wallpaperDim), homeLabelSize = homeLabelSize.coerceIn(SettingBounds.homeLabelSize),
     backToPagesSeconds = backToPagesSeconds.coerceIn(SettingBounds.backToPagesSeconds), pauseSeconds = pauseSeconds.coerceIn(SettingBounds.pauseSeconds), openNudge = openNudge.coerceIn(SettingBounds.openNudge),
+    iconDesign = iconDesign.copy(logoScale = iconDesign.logoScale.coerceIn(SettingBounds.logoScale)),
 )
 
 /**

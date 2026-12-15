@@ -151,6 +151,13 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Style", "Icons", "icon style tonal monogram themed glyph two-tone"),
     SettingEntry("Glyph colour", "Icons", "icon color white", shownWhen = Shown.GlyphOnly),
     SettingEntry("Shape", "Icons", "icon shape round", choices = com.zpic.launcher.data.IconShape.entries.map { it.title }),
+    SettingEntry("Logo size", "Icons", "icon logo symbol glyph scale bigger smaller design studio", shownWhen = Shown.IconBackground),
+    SettingEntry("Colours from", "Icons", "icon colour color each app own original design studio", shownWhen = Shown.IconBackground, choices = com.zpic.launcher.data.IconColourSource.entries.map { it.title }),
+    SettingEntry("Background fill", "Icons", "icon background plate gradient design studio", shownWhen = Shown.MatchWidgets, choices = com.zpic.launcher.data.IconFill.entries.map { it.title }),
+    SettingEntry("Logo shadow", "Icons", "icon logo symbol shadow drop depth design studio", shownWhen = Shown.IconBackground),
+    SettingEntry("Shine", "Icons", "icon shine light highlight gloss design studio", shownWhen = Shown.Plate),
+    SettingEntry("Edge", "Icons", "icon edge outline stroke ring border bezel design studio", shownWhen = Shown.Plate, choices = com.zpic.launcher.data.IconEdge.entries.map { it.title }),
+    SettingEntry("Grain", "Icons", "icon grain texture noise paper design studio", shownWhen = Shown.Plate),
     SettingEntry("Icon pack", "Icons", "icon packs nova theme"),
     // Wallpaper
     SettingEntry("Set wallpapers on", "Wallpaper", "photos apply wallpaper home lock both"),

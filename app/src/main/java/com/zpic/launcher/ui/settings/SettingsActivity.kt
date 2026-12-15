@@ -1562,6 +1562,26 @@ private fun IconsPage(s: Settings, up: Up) {
             ColorRow("Symbol colour", s.iconFgColor, autoText = "From your theme") { c -> up { it.copy(iconFgColor = c) } }
         }
     }
+    // Every icon designed at once, seen in the preview above as it changes: the logo's size, where the colours come
+    // from, how the plate is filled, and the effects over it. Each row shows only for the styles it changes.
+    Group("Icon design") {
+        fun design(change: (com.zpic.launcher.data.IconDesign) -> com.zpic.launcher.data.IconDesign) = up { it.copy(iconDesign = change(it.iconDesign)) }
+        val d = s.iconDesign
+        if (Shown.IconBackground(s)) Range("Logo size", d.logoScale, com.zpic.launcher.data.SettingBounds.logoScale, 11, { "${(it * 100).roundToInt()}%" }) { v -> design { it.copy(logoScale = (v * 20).roundToInt() / 20f) } }
+        if (Shown.IconBackground(s)) Choice(
+            "Colours from", com.zpic.launcher.data.IconColourSource.entries, d.colours, { it.title },
+            hint = if (d.colours == com.zpic.launcher.data.IconColourSource.App) "Each icon in the colour its app is known by, made to suit your theme" else null,
+            onPick = { v -> design { it.copy(colours = v) } },
+        )
+        if (Shown.MatchWidgets(s)) Choice("Background fill", com.zpic.launcher.data.IconFill.entries, d.fill, { it.title }, onPick = { v -> design { it.copy(fill = v) } })
+        if (Shown.IconBackground(s)) Toggle("Logo shadow", "A soft shadow under each logo, lifting it off its plate", d.shadow) { v -> design { it.copy(shadow = v) } }
+        if (Shown.Plate(s)) Toggle("Shine", "A soft light from the top left of every icon", d.shine) { v -> design { it.copy(shine = v) } }
+        if (Shown.Plate(s)) Choice("Edge", com.zpic.launcher.data.IconEdge.entries, d.edge, { it.title }, hint = "A ring along each icon's shape", onPick = { v -> design { it.copy(edge = v) } })
+        if (Shown.Plate(s)) Toggle("Grain", "A fine texture over every icon, like printed paper", d.grain) { v -> design { it.copy(grain = v) } }
+        if (d != com.zpic.launcher.data.IconDesign()) Note("Start over", "Logo size, colours and every effect back to how they were.") {
+            FilledTonalButton({ design { com.zpic.launcher.data.IconDesign() } }) { Text("Reset icon design") }
+        }
+    }
     val packs = remember { app.icons.installedPacks() }
     Group("Icon pack") {
         if (packs.isEmpty()) Note("No packs installed", "Any Nova-compatible pack appears here.")
