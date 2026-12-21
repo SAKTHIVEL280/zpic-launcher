@@ -529,7 +529,9 @@ private fun Track(ui: MusicUi, colors: WidgetColors, modifier: Modifier = Modifi
     val amplitude by animateFloatAsState(if (waving) 1f else 0f, LocalMotion.current.effects(), label = "wave")
     val density = LocalDensity.current
     // A playing track moves on its own: read in draw, this ticks the line along twice a second even when it isn't waving.
-    val tick = produceState(0, ui.playing) { if (ui.playing) while (true) { delay(500); value++ } }
+    // Only while home is on screen: covered by the app pages or behind an app, nobody sees the bar move.
+    val seen = rememberOnScreen()
+    val tick = produceState(0, ui.playing, seen) { if (ui.playing && seen) while (true) { delay(500); value++ } }
     androidx.compose.material3.LinearWavyProgressIndicator(
         progress = { tick.value; source() }, modifier = modifier.fillMaxWidth().height(14.dp), color = color, trackColor = track,
         stroke = with(density) { Stroke(3.dp.toPx(), cap = StrokeCap.Round) }, trackStroke = with(density) { Stroke(3.dp.toPx(), cap = StrokeCap.Round) },

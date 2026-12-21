@@ -53,6 +53,7 @@ import com.zpic.launcher.data.HomeCell
 import com.zpic.launcher.system.SystemActions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
@@ -156,6 +157,9 @@ fun PhotoWidget(cell: HomeCell, ink: Color) {
     val pick = rememberPhotoPicker { uri -> update(cell.id) { it.withOpt("uri", uri.toString()) } }
     val uri = cell.opts["uri"]
     var missing by remember(uri) { mutableStateOf(false) }
+    // A photo replaced, or this widget removed: the permission kept for a photo nothing shows any more is given back.
+    // Android allows only so many; kept for ever, older photo widgets would end up "Photo not found".
+    androidx.compose.runtime.DisposableEffect(uri) { onDispose { releaseUnusedPhotos(context) } }
     // No margin: the photo is the card. A tap picks one while there's none, or while the chosen one can't be read.
     WidgetFrame(cell, colors, onClick = if (uri == null || missing) pick else null, padding = 0f, maxPadding = 0.dp) { ws ->
         val density = LocalDensity.current
@@ -172,6 +176,24 @@ fun PhotoWidget(cell: HomeCell, ink: Color) {
         else Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Outlined.AddPhotoAlternate, null, Modifier.size(ws.min * .28f), tint = colors.accent)
             if (!ws.tiny) Text(if (uri == null) "Tap to choose a photo" else "Photo not found", color = colors.muted, fontSize = ws.text(.08f, 11f, 15f), textAlign = TextAlign.Center, maxLines = 2)
+        }
+    }
+}
+
+/**
+ * Gives back the lasting read permissions of photos no item on home shows any more. Only the photo widget keeps such
+ * permissions (see [rememberPhotoPicker]); one still in use is never touched. Off the main thread, a moment later, so
+ * the change that prompted it (a new photo, a removed widget) has been saved first.
+ */
+internal fun releaseUnusedPhotos(context: android.content.Context) {
+    val app = context.applicationContext as? com.zpic.launcher.ZpicApp ?: return
+    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+        kotlinx.coroutines.delay(1500)
+        val used = runCatching { app.home.items.mapNotNull { it.opts["uri"] }.toSet() }.getOrNull() ?: return@launch
+        runCatching {
+            val resolver = context.applicationContext.contentResolver
+            resolver.persistedUriPermissions.filter { it.isReadPermission && it.uri.toString() !in used }
+                .forEach { runCatching { resolver.releasePersistableUriPermission(it.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
         }
     }
 }
