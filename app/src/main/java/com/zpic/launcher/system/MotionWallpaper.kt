@@ -41,19 +41,28 @@ class MotionWallpaper : WallpaperService() {
         private val app get() = application as ZpicApp
         private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
         private val handler = Handler(Looper.getMainLooper())
+        /**
+         * The unlock's frames are drawn on a thread of their own: the wallpaper shares the launcher's process, and
+         * rendering an animated scene frame by frame on the main thread made home stutter just as it appeared.
+         */
+        private val drawThread = android.os.HandlerThread("zpic-wallpaper", android.os.Process.THREAD_PRIORITY_DISPLAY).apply { start() }
+        private val drawHandler = Handler(drawThread.looper)
+        /** One drawing at a time, from whichever thread, and none once the surface is gone. */
+        private val drawLock = Any()
+        @Volatile private var surfaceAlive = true
         private val scope = MainScope()
-        private var scene = Scenes.default
-        private var tones = scene.tones.first()
-        private var progress = 1f
-        private var from = 1f
-        private var startNs = 0L
+        @Volatile private var scene = Scenes.default
+        @Volatile private var tones = scene.tones.first()
+        @Volatile private var progress = 1f
+        @Volatile private var from = 1f
+        @Volatile private var startNs = 0L
         /** This unlock's length, read as it starts, so changing it mid-way can't make it jump. */
-        private var lengthMs = UNLOCK_MS
-        private var playing = false
+        @Volatile private var lengthMs = UNLOCK_MS
+        @Volatile private var playing = false
         private var visible = false
         private var colors: WallpaperColors? = null
         /** The lit scene's rendered frames, once ready; until then its ground colour shows. */
-        private var frames: Frames? = null
+        @Volatile private var frames: Frames? = null
         /** An animated scene's small frame, kept between frames of its unlock. */
         private var buffer: Scenes.LiveBuffer? = null
         private val animated get() = scene.kind == SceneKind.Animated
@@ -127,7 +136,9 @@ class MotionWallpaper : WallpaperService() {
         override fun onDestroy() {
             playing = false
             handler.removeCallbacksAndMessages(null)
-            Choreographer.getInstance().removeFrameCallback(frame)
+            drawHandler.removeCallbacksAndMessages(null)
+            drawHandler.post { Choreographer.getInstance().removeFrameCallback(frame) }
+            drawThread.quitSafely()
             if (!isPreview) runCatching { unregisterReceiver(screen) }
             scope.cancel()
             super.onDestroy()
@@ -139,7 +150,7 @@ class MotionWallpaper : WallpaperService() {
                 handler.removeCallbacksAndMessages(null)
                 // Hidden mid-unlock (straight into an app), it stops drawing at once and rests at home's moment: it went
                 // on rendering the rest of the unlock onto a surface no one could see.
-                if (playing) { playing = false; Choreographer.getInstance().removeFrameCallback(frame); progress = 1f }
+                if (playing) { playing = false; drawHandler.post { Choreographer.getInstance().removeFrameCallback(frame) }; progress = 1f }
                 return
             }
             if (isPreview) { handler.removeCallbacksAndMessages(null); previewAgain.run(); return }
@@ -181,7 +192,7 @@ class MotionWallpaper : WallpaperService() {
 
         private fun show(p: Float) {
             playing = false
-            Choreographer.getInstance().removeFrameCallback(frame)
+            drawHandler.post { Choreographer.getInstance().removeFrameCallback(frame) }
             progress = p
             draw()
         }
@@ -191,10 +202,18 @@ class MotionWallpaper : WallpaperService() {
             from = progress
             lengthMs = unlockMs(app.settings.settings.value)
             startNs = System.nanoTime()
-            if (!playing) { playing = true; Choreographer.getInstance().postFrameCallback(frame) }
+            // The frame loop runs on the drawing thread's own Choreographer.
+            if (!playing) { playing = true; drawHandler.post { Choreographer.getInstance().run { removeFrameCallback(frame); postFrameCallback(frame) } } }
         }
 
-        private fun draw() {
+        override fun onSurfaceCreated(holder: SurfaceHolder) { surfaceAlive = true; super.onSurfaceCreated(holder) }
+
+        // Waits for a frame being drawn to finish, so nothing draws to the surface after this returns.
+        override fun onSurfaceDestroyed(holder: SurfaceHolder) { synchronized(drawLock) { surfaceAlive = false }; super.onSurfaceDestroyed(holder) }
+
+        private fun draw() = synchronized(drawLock) { if (surfaceAlive) drawNow() }
+
+        private fun drawNow() {
             val holder = surfaceHolder ?: return
             val frame = holder.surfaceFrame
             if (frame.width() <= 0 || frame.height() <= 0) return
