@@ -395,8 +395,11 @@ data class Settings(
     @Personal val calendarGlance: Boolean = false,
 )
 
-private val Context.store by preferencesDataStore("zpic")
+// A damaged file starts afresh instead of crashing the launcher on every start.
+private val Context.store by preferencesDataStore("zpic", corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler { androidx.datastore.preferences.core.emptyPreferences() })
 private val KEY = stringPreferencesKey("settings")
+/** Settings that didn't read in full, kept as they were before anything was written over them. */
+private val KEY_UNREAD = stringPreferencesKey("settings_unread")
 val SettingsJson = Json { ignoreUnknownKeys = true; encodeDefaults = false; coerceInputValues = true }
 
 /** Where settings live: read the current value, change it in one step. */
@@ -411,7 +414,12 @@ class SettingsRepo(private val context: Context, private val scope: CoroutineSco
         // A launcher must paint correctly on its first frame, so the single small read is done up front.
         // A fresh install starts on the fine grid. Without gridScaled set, the first saved layout would be
         // taken for an old coarse one on the next launch and every item's position and size would double.
-        runBlocking { context.store.data.map { it[KEY] }.first() }?.let(::decode) ?: Settings(gridScaled = true)
+        runBlocking {
+            val raw = context.store.data.map { it[KEY] }.first()
+            // Not read in full (written by a newer Zpic, say): a copy is kept before the first save writes over it.
+            if (raw != null && strict(raw) == null) context.store.edit { if (it[KEY_UNREAD] == null) it[KEY_UNREAD] = raw }
+            raw?.let(::decode)
+        } ?: Settings(gridScaled = true)
     )
     override val settings: StateFlow<Settings> = state
 
@@ -435,7 +443,17 @@ class SettingsRepo(private val context: Context, private val scope: CoroutineSco
         return true
     }
 
-    private fun decode(json: String) = runCatching { migrateGrid(SettingsJson.decodeFromString(Settings.serializer(), json)).sane() }.getOrNull()
+    private fun strict(json: String) = runCatching { migrateGrid(SettingsJson.decodeFromString(Settings.serializer(), json)).sane() }.getOrNull()
+
+    /**
+     * The settings in [json], or as many of them as still read. One value Zpic can't read (a choice a newer version
+     * added) used to fail the whole file, and the defaults then saved over everything: layout, dock, hidden apps.
+     */
+    private fun decode(json: String): Settings? = strict(json) ?: runCatching {
+        val obj = SettingsJson.parseToJsonElement(json) as kotlinx.serialization.json.JsonObject
+        val readable = obj.filter { (k, v) -> runCatching { SettingsJson.decodeFromJsonElement(Settings.serializer(), kotlinx.serialization.json.JsonObject(mapOf(k to v))) }.isSuccess }
+        strict(kotlinx.serialization.json.JsonObject(readable).toString())
+    }.getOrNull()
 }
 
 /** Keys that every setup file Zpic writes contains, and other JSON files don't. */

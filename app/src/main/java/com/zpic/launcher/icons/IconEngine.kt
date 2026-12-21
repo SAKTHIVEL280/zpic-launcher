@@ -46,9 +46,13 @@ class IconEngine(private val context: Context) {
     private val cache = object : LruCache<String, ImageBitmap>(maxOf(Runtime.getRuntime().maxMemory() / 1024 / 8, 48L * 1024).toInt()) {
         override fun sizeOf(key: String, value: ImageBitmap) = (value.asAndroidBitmap().allocationByteCount / 1024).coerceAtLeast(1)
     }
-    private val packs = HashMap<String, Map<String, String>>()
+    // Concurrent, and read without a lock: a big pack's list takes a while to read, and every other icon used to wait.
+    private val packs = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
 
     fun clear() = cache.evictAll()
+
+    /** Gives memory back when Android asks: half the icons kept while Zpic waits in the background, all when it's short. */
+    fun trim(all: Boolean) { if (all) cache.evictAll() else cache.trimToSize(cache.maxSize() / 2) }
 
     /** Bumped whenever a picked picture changes, so icons showing it reload. */
     val customVersion = kotlinx.coroutines.flow.MutableStateFlow(0)
@@ -70,12 +74,12 @@ class IconEngine(private val context: Context) {
             val file = customFile(key)
             file.parentFile?.mkdirs()
             file.outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            cache.evictAll()
+            // No need to throw every icon away: a custom picture's key carries the file's time, so only it redraws.
             customVersion.value++
         }.isSuccess
     }
 
-    fun deleteCustom(key: String) { customFile(key).delete(); cache.evictAll(); customVersion.value++ }
+    fun deleteCustom(key: String) { customFile(key).delete(); customVersion.value++ }
 
     fun installedPacks(): List<IconPackInfo> {
         val pm = context.packageManager
@@ -92,7 +96,9 @@ class IconEngine(private val context: Context) {
     ): ImageBitmap =
         withContext(Dispatchers.Default) {
             val id = keyOf(app, label, style, pack, px, c, override, tintPictures, if (override == IconOverride.Custom) customFile(app.key).lastModified() else 0L, design)
-            cache.get(id) ?: render(app, label, style, pack, px, c, override, tintPictures, design).asImageBitmap().also { cache.put(id, it) }
+            // One app's broken icon (a drawable that throws as it draws) shows as its monogram, never takes home down.
+            cache.get(id) ?: (runCatching { render(app, label, style, pack, px, c, override, tintPictures, design) }.getOrNull() ?: monogram(label, px, c, c.tonalBg, c.tonalFg))
+                .asImageBitmap().also { cache.put(id, it) }
         }
 
     /**
@@ -435,10 +441,20 @@ class IconEngine(private val context: Context) {
     fun peekCovers(pack: String, app: AppEntry): Boolean? = covered["$pack|${app.key}|${app.installPath}"]
     private val covered = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
+    /**
+     * [pkg] was installed or updated. If it's an icon pack Zpic has read, its list and icons are read again, so the
+     * icons it newly covers or redrew show now, not only once Zpic restarts. Any other package changes nothing here.
+     */
+    fun packChanged(pkg: String) {
+        val read = packs.remove(pkg) != null
+        val seen = covered.keys.removeIf { it.startsWith("$pkg|") }
+        if (read || seen) { cache.evictAll(); customVersion.value++ }
+    }
+
     // Icon packs name their icons in a list of their own, so they can only be found by name.
     @android.annotation.SuppressLint("DiscouragedApi")
     private fun packDrawable(pack: String, app: AppEntry): Drawable? = runCatching {
-        val map = synchronized(packs) { packs.getOrPut(pack) { readAppFilter(pack) } }
+        val map = packs[pack] ?: readAppFilter(pack).also { packs.putIfAbsent(pack, it) }
         val name = map["${app.component.packageName}/${app.component.className}"] ?: return null
         val res = context.packageManager.getResourcesForApplication(pack)
         val id = res.getIdentifier(name, "drawable", pack)

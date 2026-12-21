@@ -17,7 +17,8 @@ val HomeKind.isZpicWidget get() = this in ZPIC_WIDGETS
 @Serializable
 data class HomeCell(
     val id: String,
-    val kind: HomeKind,
+    /** Defaulted so an item of a kind this version doesn't know (saved by a newer one) reads as an empty app, not a failure. */
+    val kind: HomeKind = HomeKind.App,
     val page: Int = 0,
     val col: Int,
     val row: Int,

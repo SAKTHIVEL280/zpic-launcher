@@ -67,6 +67,8 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
 
     /** Told when an app is uninstalled for good (not updated or paused): its package and the profile's serial number. */
     var onUninstalled: ((pkg: String, serial: Long) -> Unit)? = null
+    /** A package installed or updated: an icon pack's new icons are read again (see IconEngine.packChanged). */
+    var onUpdated: ((pkg: String) -> Unit)? = null
 
     /** Told each new list of apps, on a background thread. */
     var onListed: ((List<AppEntry>) -> Unit)? = null
@@ -89,8 +91,8 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
                 if (p != null && u != null) onUninstalled?.invoke(p, users.getSerialNumberForUser(u))
                 refresh()
             }
-            override fun onPackageAdded(p: String?, u: UserHandle?) = refresh()
-            override fun onPackageChanged(p: String?, u: UserHandle?) = refresh()
+            override fun onPackageAdded(p: String?, u: UserHandle?) { p?.let { onUpdated?.invoke(it) }; refresh() }
+            override fun onPackageChanged(p: String?, u: UserHandle?) { p?.let { onUpdated?.invoke(it) }; refresh() }
             override fun onPackagesAvailable(p: Array<out String>?, u: UserHandle?, r: Boolean) = refresh()
             override fun onPackagesUnavailable(p: Array<out String>?, u: UserHandle?, r: Boolean) = refresh()
         }, Handler(Looper.getMainLooper()))

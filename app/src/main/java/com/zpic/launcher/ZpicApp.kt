@@ -14,6 +14,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 class ZpicApp : Application() {
+    // Android asking for memory: Zpic gives back what it can draw again, so it's less often closed in the background
+    // and home comes back whole rather than rebuilt with icons popping in.
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            com.zpic.launcher.system.Scenes.forget()
+            icons.trim(all = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         // Where the lit wallpapers keep their rendered frames, shared by the moving wallpaper and the picker.
@@ -25,6 +35,7 @@ class ZpicApp : Application() {
     val apps by lazy {
         AppRepository(this, scope).also { repo ->
             // An uninstalled app leaves no empty cell, folder slot or dock place behind.
+            repo.onUpdated = { pkg -> icons.packChanged(pkg) }
             repo.onUninstalled = { pkg, serial -> home.forgetApps { key -> key.substringBefore('/') == pkg && key.endsWith("#$serial") } }
             // What the callbacks miss: an app that switched its launcher entry (a new icon, a renamed activity), a deleted
             // work profile, apps removed while Zpic wasn't running. Otherwise each leaves an empty cell nobody can tap.

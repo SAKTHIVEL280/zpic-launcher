@@ -288,6 +288,9 @@ object Scenes {
 
     private val kept by lazy { android.util.LruCache<String, Frames>(4) }
 
+    /** Lets go of the frames kept in memory; they're read back from the disk when wanted. */
+    fun forget() = kept.evictAll()
+
     /**
      * A lit scene's two frames for a screen of [w] by [h], from memory, from the disk, or rendered now (a second or two:
      * call it off the main thread). Null for a scene that isn't lit.
@@ -301,8 +304,10 @@ object Scenes {
         val dir = store
         fun file(m: String) = dir?.let { java.io.File(it, "$key-$m.png") }
         val fromDisk = runCatching {
-            val a = file("lock")?.takeIf { it.exists() }?.let { android.graphics.BitmapFactory.decodeFile(it.path) }
-            val b = file("home")?.takeIf { it.exists() }?.let { android.graphics.BitmapFactory.decodeFile(it.path) }
+            // Only whole frames at the size wanted: anything else (cut short as it was written) is drawn again.
+            fun whole(bm: Bitmap?) = bm?.takeIf { it.width == rw && it.height == rh }
+            val a = whole(file("lock")?.takeIf { it.exists() }?.let { android.graphics.BitmapFactory.decodeFile(it.path) })
+            val b = whole(file("home")?.takeIf { it.exists() }?.let { android.graphics.BitmapFactory.decodeFile(it.path) })
             if (a != null && b != null) Frames(a, b) else null
         }.getOrNull()
         val f = fromDisk ?: run {
@@ -313,8 +318,13 @@ object Scenes {
             Frames(lock, home).also { made ->
                 if (dir != null) runCatching {
                     dir.mkdirs()
-                    file("lock")!!.outputStream().use { made.lock.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                    file("home")!!.outputStream().use { made.home.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    // Written aside, then moved into place whole: a write cut short never stands as the frame.
+                    fun keep(m: String, bm: Bitmap) {
+                        val to = file(m)!!; val tmp = java.io.File(to.path + ".tmp")
+                        tmp.outputStream().use { bm.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                        if (!tmp.renameTo(to)) tmp.delete()
+                    }
+                    keep("lock", made.lock); keep("home", made.home)
                 }
             }
         }
@@ -399,9 +409,15 @@ object Scenes {
      */
     fun picture(scene: Scene, tones: Tones, p: Float, w: Int, h: Int): Bitmap {
         val f = store?.let { java.io.File(it, "pic-${scene.id}-${scene.tones.indexOf(tones)}-${(p * 10).roundToInt()}-${w}x$h-v3.png") }
-        f?.takeIf { it.exists() }?.let { file -> runCatching { android.graphics.BitmapFactory.decodeFile(file.path) }.getOrNull()?.let { return it } }
+        f?.takeIf { it.exists() }?.let { file -> runCatching { android.graphics.BitmapFactory.decodeFile(file.path) }.getOrNull()?.takeIf { it.width == w && it.height == h }?.let { return it } }
         return render(scene, tones, p, w, h).also { b ->
-            if (f != null && (scene.lit != null || scene.live != null)) runCatching { f.parentFile?.mkdirs(); f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+            if (f != null && (scene.lit != null || scene.live != null)) runCatching {
+                f.parentFile?.mkdirs()
+                // Moved into place whole, as the frames are (see frames).
+                val tmp = java.io.File(f.path + ".tmp")
+                tmp.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                if (!tmp.renameTo(f)) tmp.delete()
+            }
         }
     }
 
