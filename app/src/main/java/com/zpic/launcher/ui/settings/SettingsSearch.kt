@@ -127,11 +127,12 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Today's intention", "Home screen", "intention goal focus text note"),
     SettingEntry("Align", "Home screen", "pinned apps alignment left right"),
     SettingEntry("Show as", "Home screen", "pinned apps text favourites favorites", choices = com.zpic.launcher.data.FavStyle.entries.map(::favStyleName)),
+    SettingEntry("Direction", "Home screen", "pinned apps icons horizontal vertical row column across down", choices = com.zpic.launcher.data.FavFlow.entries.map { it.title }, shownWhen = Shown.PinnedIcons),
     SettingEntry("Icon side", "Home screen", "pinned apps icon logo left right side position both", shownWhen = Shown.PinnedBoth),
     SettingEntry("Pinned order", "Home screen", "pinned apps favourites favorites order reorder", shownWhen = Shown.Pinned),
     SettingEntry("Reset home screen", "Home screen", "start over default layout", row = "Start over"),
     // App pages
-    SettingEntry("App page", "App pages", "drawer app list smart groups custom pages icons names"),
+    SettingEntry("App page", "App pages", "drawer app list smart groups custom pages icons names orbit rings cloud globe sphere current wave"),
     SettingEntry("A to Z rail", "App pages", "alphabet scroll letters", shownWhen = Shown.Rail),
     SettingEntry("Sort custom pages A to Z", "App pages", "custom pages drag", shownWhen = Shown.CustomPages, row = "Hold and drag an app to any cell"),
     SettingEntry("Text size", "App pages", "drawer font size names", shownWhen = Shown.NamesOnly),
@@ -196,6 +197,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Double-tap", "Gestures", "double tap lock screen gesture"),
     // Notifications
     SettingEntry("Show on home screen", "Notifications", "notification shelf"),
+    SettingEntry("Look", "Notifications", "shelf look cards card stack deck fan icons pill", shownWhen = Shown.Shelf, choices = com.zpic.launcher.data.ShelfLook.entries.map { it.title }),
     SettingEntry("Tapping an app", "Notifications", "shelf tap open peek", shownWhen = Shown.Shelf),
     SettingEntry("Order", "Notifications", "shelf newest oldest", shownWhen = Shown.Shelf),
     SettingEntry("Alignment", "Notifications", "shelf align", shownWhen = Shown.Shelf),

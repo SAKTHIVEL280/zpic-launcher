@@ -40,14 +40,22 @@ enum class HourFormat { System, H12, H24 }
 enum class DateStyle { Short, Long, Numeric }
 enum class HomeAlign { Start, Center, End }
 enum class ShelfTap { Peek, Open }
+/** How the shelf shows what's waiting: app icons in a pill, or each notification as a card in a stack. */
+enum class ShelfLook(val title: String) { Pill("Icons"), Deck("Card stack") }
 /** How the shelf lays out its apps: by its shape, or always in a row or a column. */
 enum class ShelfLayout(val title: String) { Auto("By its shape"), Row("Row"), Column("Column") }
 enum class DockStyle { Plain, Pill, Bar }
 enum class SearchPosition { Bottom, Top }
 enum class FavStyle { Text, IconText, Icons }
+/** Which way pinned apps shown as icons only run: in a row across, or in a column down. */
+enum class FavFlow(val title: String) { Across("Across"), Down("Down") }
 /** Which side of its name a pinned app's icon sits: Automatic puts it on the side the list is aligned to. */
 enum class IconSide(val title: String) { Auto("Automatic"), Left("Left"), Right("Right") }
-enum class DrawerMode { Text, Icons, Custom, Groups }
+/**
+ * How the app pages show apps. The last four move: two rings you spin (Orbit), an endless field you pan (Cloud), a
+ * sphere you roll (Globe) and a wave that flows past (Current); see AppFields.kt.
+ */
+enum class DrawerMode { Text, Icons, Custom, Groups, Orbit, Cloud, Globe, Current }
 enum class RailSide { End, Start, Off }
 enum class IconStyle { System, Tonal, Surface, TwoTone, Ghost, Monogram }
 /** How home pages move past each other when swiped. */
@@ -190,6 +198,7 @@ data class Settings(
     val align: HomeAlign = HomeAlign.Start,
     val favStyle: FavStyle = FavStyle.Text,
     val favIconSide: IconSide = IconSide.Auto,
+    val favFlow: FavFlow = FavFlow.Across,
     @Personal val favorites: List<String> = emptyList(),
     @Personal val widgetId: Int = -1,
     val grid: List<HomeCell>? = null,
@@ -334,6 +343,7 @@ data class Settings(
     val dots: Boolean = false,
     @Personal val shelfExcluded: Set<String> = emptySet(),
     val shelfTap: ShelfTap = ShelfTap.Peek,
+    val shelfLook: ShelfLook = ShelfLook.Pill,
     val shelfNewestFirst: Boolean = true,
     val shelfLayout: ShelfLayout = ShelfLayout.Auto,
     /** Against the left or right side of home, the shelf reaches the screen's edge and flows into it. */

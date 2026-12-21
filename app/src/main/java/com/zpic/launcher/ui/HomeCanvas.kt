@@ -605,7 +605,10 @@ private fun CellContent(cell: HomeCell, box: DpSize, env: HomeItemEnv, ink: Colo
         }
         in com.zpic.launcher.data.ZPIC_WIDGETS -> BuiltInWidget(cell, box, ink, s, resumeTick = resumeTick)
         HomeKind.Folder -> FolderTile(cell, apps, s, ink, colors, icon) { onFolder(cell) }
-        HomeKind.Shelf -> {
+        HomeKind.Shelf -> if (s.shelfLook == com.zpic.launcher.data.ShelfLook.Deck) {
+            val notes = remember(waiting, s.shelfNewestFirst) { deckNotes(waiting, s.shelfNewestFirst) }
+            NotificationStack(notes, s, colors, box, cell.bg?.let { Color(it) } ?: tonalSurface(MaterialTheme.colorScheme))
+        } else {
             // A wide cell gets a row; the alignment runs along whichever way the shelf grows.
             val horizontal = shelfHorizontal(s, box.width.value, box.height.value)
             // Only as big as what's waiting: one app is a small pill against its edge, more grow it along the strip.
@@ -972,18 +975,8 @@ private fun PageCanvas(
                 val region = if (onWallpaper) LocalInkAt.current(Rect(at.x.toFloat(), at.y.toFloat(), at.x + cell.spanX * cwPx, at.y + cell.spanY * chPx)) else null
                 // An item's own text colour, when it has one, wins over the colour picked for the wallpaper behind it.
                 val itemInk = cell.tint?.let { Color(it) } ?: s.homeTextColor?.let { Color(it) } ?: region?.ink ?: ink
-                val protectState = animateFloatAsState(region?.protect ?: 0f, motion.effects(), label = "protect")
-                Canvas(Modifier.matchParentSize()) {
-                    val protect = protectState.value
-                    if (protect <= .02f) return@Canvas
-                    val shade = if (itemInk.luminance() > .5f) Color.Black else Color.White
-                    val a = .42f * protect
-                    val area = this.size
-                    // Fades out inside the item's own edges: drawn larger, the shade was cut off at them in a hard line.
-                    scale(area.width / area.height.coerceAtLeast(1f), 1f) {
-                        drawCircle(Brush.radialGradient(0f to shade.copy(alpha = a), .55f to shade.copy(alpha = a * .7f), 1f to Color.Transparent, center = center, radius = area.height * .5f), area.height * .5f)
-                    }
-                }
+                // No shade behind it: "None" means nothing at all between the item and the wallpaper. The oval shade
+                // drawn here once showed as a coloured eclipse behind clear widgets, pinned apps and the clock.
                 Box(Modifier.padding(horizontal = pad.width, vertical = pad.height)) {
                     // The grid is placed left to right in every language; what's in each item reads in the phone's own direction.
                     CompositionLocalProvider(LocalLayoutDirection provides LocalContentDirection.current, LocalShelfReach provides (HOME_SIDE_MARGIN + pad.width)) {
@@ -1299,6 +1292,8 @@ fun HomePages(
 
     var folder by remember { mutableStateOf<String?>(null) }
     var peeking by remember { mutableStateOf<String?>(null) }
+    // The notification deck, open over home at this notification's card.
+    var fanAt by remember { mutableStateOf<String?>(null) }
     var addSheet by remember { mutableStateOf(false) }
     var dockSheet by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<HomeCell?>(null) }
@@ -1307,7 +1302,7 @@ fun HomePages(
     var noting by remember { mutableStateOf<HomeCell?>(null) }
     var counting by remember { mutableStateOf<HomeCell?>(null) }
     // Home also closes anything open over the home screen, as the system launcher does.
-    LaunchedEffect(home) { if (home > 0) { folder = null; peeking = null; addSheet = false; dockSheet = false; renaming = null; styling = null } }
+    LaunchedEffect(home) { if (home > 0) { folder = null; peeking = null; fanAt = null; addSheet = false; dockSheet = false; renaming = null; styling = null } }
     var deleting by remember { mutableStateOf<Int?>(null) }
     // The grid's size, changed right on the page you're arranging, with the dots following as you go.
     var gridOpen by remember { mutableStateOf(false) }
@@ -1454,6 +1449,7 @@ fun HomePages(
 
     // Remembered: a static local given a new value re-runs everything below it, and this one was new every time.
     val peek = remember(haptics) { { a: AppEntry -> haptics?.tick(); peeking = a.key } }
+    val deckOpen = remember(haptics) { { k: String -> haptics?.tick(); fanAt = k } }
     val widgetUpdate = remember(arrangement) { { id: String, f: (HomeCell) -> HomeCell -> arrangement.change(id, f) } }
     val noteEditor = remember { { c: HomeCell -> noting = c } }
     val countdownEditor = remember { { c: HomeCell -> counting = c } }
@@ -1462,7 +1458,7 @@ fun HomePages(
         !pager.isScrollInProgress && kotlin.math.abs(pager.currentPageOffsetFraction) < .002f
     }
     CompositionLocalProvider(
-        LocalHomeEditing provides editor.editing, LocalInkAt provides inkAt, LocalShelfPeek provides peek,
+        LocalHomeEditing provides editor.editing, LocalInkAt provides inkAt, LocalShelfPeek provides peek, LocalDeckOpen provides deckOpen,
         LocalWidgetUpdate provides widgetUpdate, LocalNoteEditor provides noteEditor, LocalCountdownEditor provides countdownEditor,
         LocalShelfMelt provides shelfMelt,
     ) {
@@ -1483,7 +1479,7 @@ fun HomePages(
             drawPath(hole, Color.Black.copy(alpha = dim))
         }
         // A folder or a notification card open over home frosts what's behind it.
-        val frost = animateFloatAsState(if ((folder != null || peeking != null) && s.blurOn) 1f else 0f, motion.effects(), label = "frost")
+        val frost = animateFloatAsState(if ((folder != null || peeking != null || fanAt != null) && s.blurOn) 1f else 0f, motion.effects(), label = "frost")
         Column(Modifier.fillMaxSize().graphicsLayer {
             val f = frost.value
             renderEffect = if (f > .01f) androidx.compose.ui.graphics.BlurEffect(f * 24.dp.toPx(), f * 24.dp.toPx(), androidx.compose.ui.graphics.TileMode.Decal) else null
@@ -1708,6 +1704,11 @@ fun HomePages(
             if (live == null || live.second.notes.isEmpty()) LaunchedEffect(Unit) { peeking = null }
             else NotificationPeek(live.first, live.second, s, iconColors, onLaunch) { peeking = null }
         }
+        fanAt?.let { k ->
+            // Live, so a notification cleared anywhere leaves the deck too; the deck closes itself once it's empty.
+            val notes = remember(shown, s.shelfNewestFirst) { deckNotes(shown, s.shelfNewestFirst) }
+            NotificationFan(notes, k, s, iconColors, onLaunch) { fanAt = null }
+        }
         styling?.let { c ->
             val live = items.firstOrNull { it.id == c.id }
             if (live == null) styling = null
@@ -1874,9 +1875,11 @@ private fun QuickSheet(kind: HomeKind, apps: List<AppEntry>, s: Settings, onMore
                 }
                 HomeKind.Shelf -> {
                     heading("Notification shelf")
-                    section("Tapping an app")
-                    PickRow("Shows its notifications", s.shelfTap == com.zpic.launcher.data.ShelfTap.Peek) { repo.update { it.copy(shelfTap = com.zpic.launcher.data.ShelfTap.Peek) } }
-                    PickRow("Opens the app", s.shelfTap == com.zpic.launcher.data.ShelfTap.Open) { repo.update { it.copy(shelfTap = com.zpic.launcher.data.ShelfTap.Open) } }
+                    section("Look")
+                    com.zpic.launcher.data.ShelfLook.entries.forEach { l -> PickRow(l.title, s.shelfLook == l) { repo.update { it.copy(shelfLook = l) } } }
+                    if (s.shelfLook == com.zpic.launcher.data.ShelfLook.Pill) section("Tapping an app")
+                    if (s.shelfLook == com.zpic.launcher.data.ShelfLook.Pill) PickRow("Shows its notifications", s.shelfTap == com.zpic.launcher.data.ShelfTap.Peek) { repo.update { it.copy(shelfTap = com.zpic.launcher.data.ShelfTap.Peek) } }
+                    if (s.shelfLook == com.zpic.launcher.data.ShelfLook.Pill) PickRow("Opens the app", s.shelfTap == com.zpic.launcher.data.ShelfTap.Open) { repo.update { it.copy(shelfTap = com.zpic.launcher.data.ShelfTap.Open) } }
                     section("Order")
                     PickRow("Newest first", s.shelfNewestFirst) { repo.update { it.copy(shelfNewestFirst = true) } }
                     PickRow("Oldest first", !s.shelfNewestFirst) { repo.update { it.copy(shelfNewestFirst = false) } }

@@ -1,0 +1,59 @@
+package com.zpic.launcher
+
+import com.zpic.launcher.data.DrawerMode
+import com.zpic.launcher.ui.FieldPose
+import com.zpic.launcher.ui.FieldShape
+import com.zpic.launcher.ui.letterStops
+import com.zpic.launcher.ui.shortAge
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.hypot
+
+class AppFieldsTest {
+    private val modes = listOf(DrawerMode.Orbit, DrawerMode.Cloud, DrawerMode.Globe, DrawerMode.Current)
+
+    @Test fun everyFieldShowsAppsWithoutOverlapOrEdgeCuts() {
+        for (mode in modes) for (n in listOf(1, 5, 12, 24, 50, 100, 240)) {
+            val shape = FieldShape(mode, n, 392f, 640f, 1f)
+            for (pose in listOf(FieldPose(), FieldPose(cursor = 3.4f, dx = 37f, dy = -80f, ax = .7f, ay = -.4f))) {
+                val (spots, focus) = shape.spots(pose)
+                // Rolled, a globe of very few apps can turn them all to its far side; at rest something always faces you.
+                if (pose == FieldPose()) assertTrue("$mode $n shows something", spots.isNotEmpty())
+                assertTrue("$mode $n focus in range", focus in 0 until n)
+                assertEquals("$mode $n each app once", spots.size, spots.map { it.index }.toSet().size)
+                for (i in spots.indices) for (j in 0 until i) {
+                    val a = spots[i]; val b = spots[j]
+                    assertTrue("$mode $n overlap", hypot(a.x - b.x, a.y - b.y) >= (a.d + b.d) / 2f + 3.9f)
+                }
+            }
+        }
+    }
+
+    @Test fun orbitPutsTheFocusedAppAtTheBottomOfItsRing() {
+        val shape = FieldShape(DrawerMode.Orbit, 50, 392f, 640f, 1f)
+        assertTrue(shape.inner > 0)
+        assertEquals(1, shape.outer % 2)
+        val (spots, focus) = shape.spots(FieldPose(cursor = 7f))
+        assertEquals(7, focus)
+        val bottom = spots.maxBy { it.y }
+        assertEquals(7, bottom.index)
+    }
+
+    @Test fun movingWrapsAroundTheList() {
+        val shape = FieldShape(DrawerMode.Current, 10, 392f, 640f, 1f)
+        assertEquals(9.5f, shape.shift(FieldPose(), -.5f, 0f).cursor, 1e-4f)
+    }
+
+    @Test fun lettersStopAtTheFirstAppOfEach() {
+        assertEquals(listOf('A' to 0, 'B' to 2, '#' to 3), letterStops(listOf("Alarm", "apps", "Bank", "1Password")))
+    }
+
+    @Test fun agesAreShort() {
+        val now = 10_000_000_000L
+        assertEquals("now", shortAge(now - 20_000, now))
+        assertEquals("5m", shortAge(now - 5 * 60_000, now))
+        assertEquals("2h", shortAge(now - 2 * 3_600_000, now))
+        assertEquals("3d", shortAge(now - 3 * 86_400_000L, now))
+    }
+}

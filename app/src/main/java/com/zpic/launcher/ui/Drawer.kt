@@ -134,6 +134,9 @@ private const val FIRST_ROW = 1
 
 typealias Launch = (AppEntry, AndroidRect?) -> Unit
 
+/** The app pages that are a moving field of apps rather than a list (see AppFields.kt). */
+internal val FIELD_MODES = setOf(DrawerMode.Orbit, DrawerMode.Cloud, DrawerMode.Globe, DrawerMode.Current)
+
 @Composable
 fun AppDrawer(
     apps: List<AppEntry>,
@@ -334,7 +337,7 @@ fun AppDrawer(
         Column(Modifier.fillMaxSize().imePadding()) {
             if (searchTop) searchBar()
             // Custom pages never scroll, so the edge fade only dimmed their first row and their page dots.
-            Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(nested).then(if (!isSearching && pages == DrawerMode.Custom) Modifier else fade)) {
+            Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(nested).then(if (!isSearching && (pages == DrawerMode.Custom || pages in FIELD_MODES)) Modifier else fade)) {
                 val progress = { controller.value }
                 // One list slot holds all of these, so they must stack or they'd draw over each other.
                 val header: @Composable () -> Unit = { Column(Modifier.fillMaxWidth()) {
@@ -348,6 +351,7 @@ fun AppDrawer(
                 when {
                     !isSearching && pages == DrawerMode.Custom -> CustomPages(apps.shownOn(visibility, Surface.AppPages) { it.key }, settings, dots, iconColors, controller, if (searchTop) 0.dp else statusPad.calculateTopPadding(), onLaunch, onMenu, bottom = if (searchTop) navBottom else 0.dp)
                     !isSearching && pages == DrawerMode.Groups -> GroupsPage(apps.shownOn(visibility, Surface.AppPages) { it.key }, settings, dots, iconColors, contentPad, header, onLaunch, onMenu, closes = closes)
+                    !isSearching && pages in FIELD_MODES -> AppField(pages, rows.map { it.app }, settings, dots, iconColors, onLaunch, onMenu)
                     listLike -> TextList(rows, listState, settings, dots, touched, contentPad, progress, onLaunch, onMenu, header, searching = isSearching)
                     else -> IconGrid(rows, gridState, settings, dots, touched, iconColors, contentPad, onLaunch, onMenu, header)
                 }

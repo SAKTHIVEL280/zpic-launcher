@@ -42,6 +42,7 @@ internal object Shown {
     val DockBackground = ShownWhen("the dock is on and has a background") { Dock(it) && it.dockStyle != DockStyle.Plain }
     val HomeLabels = ShownWhen("App labels is on") { it.homeLabels }
     val PinnedBoth = ShownWhen("Show as is Both") { it.favStyle == FavStyle.IconText }
+    val PinnedIcons = ShownWhen("Show as is Icons") { it.favStyle == FavStyle.Icons }
     val Pinned = ShownWhen("you have pinned apps") { it.favorites.isNotEmpty() }
 
     // Clock

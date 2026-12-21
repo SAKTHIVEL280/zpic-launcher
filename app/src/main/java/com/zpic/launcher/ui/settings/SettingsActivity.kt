@@ -553,6 +553,10 @@ private fun Welcome(s: Settings, up: Up) {
                 DrawerMode.Icons -> "Icons with labels"
                 DrawerMode.Custom -> "Custom pages"
                 DrawerMode.Groups -> "Smart groups"
+                DrawerMode.Orbit -> "Orbit: two rings you spin, A to Z from the middle"
+                DrawerMode.Cloud -> "Cloud: pan an endless field"
+                DrawerMode.Globe -> "Globe: roll a sphere of apps"
+                DrawerMode.Current -> "Current: a wave of apps flowing past"
             }
         }, onPick = { v -> up { it.copy(drawerMode = v) } })
     }
@@ -1358,6 +1362,8 @@ private fun HomePage(s: Settings, up: Up) {
         if (Shown.PinnedBoth(s)) Choice("Icon side", com.zpic.launcher.data.IconSide.entries, s.favIconSide, { it.title },
             hint = if (s.favIconSide == com.zpic.launcher.data.IconSide.Auto) "On the side the list is aligned to, so the icons line up along its edge" else null,
             onPick = { v -> up { it.copy(favIconSide = v) } })
+        if (Shown.PinnedIcons(s)) Choice("Direction", com.zpic.launcher.data.FavFlow.entries, s.favFlow, { it.title },
+            hint = "A row of icons across, or a column of them down the side", onPick = { v -> up { it.copy(favFlow = v) } })
         Note("Size follows the area", "Hold the pinned apps on your home screen and pull a corner. To pin an app, hold it anywhere and choose Add to pinned list.")
     }
     PinnedOrder(s, up)
@@ -1456,6 +1462,10 @@ private fun AppsPage(s: Settings, up: Up) {
                 DrawerMode.Icons -> "Icons with labels"
                 DrawerMode.Custom -> "Custom pages: drag apps anywhere"
                 DrawerMode.Groups -> "Smart groups"
+                DrawerMode.Orbit -> "Orbit: two rings you spin, A to Z from the middle"
+                DrawerMode.Cloud -> "Cloud: pan an endless field"
+                DrawerMode.Globe -> "Globe: roll a sphere of apps"
+                DrawerMode.Current -> "Current: a wave of apps flowing past"
             }
         }, onPick = { v -> up { it.copy(drawerMode = v) } })
         if (Shown.Rail(s)) {
@@ -2186,9 +2196,12 @@ private fun NotificationsPage(s: Settings, up: Up) {
         Toggle("Show on home screen", "Apps with notifications waiting sit in a small shelf you can move and resize", shelf) { v ->
             app.home.setShelf(v)
         }
-        if (shelf) {
+        if (shelf) Choice("Look", com.zpic.launcher.data.ShelfLook.entries, s.shelfLook, { it.title },
+            hint = if (s.shelfLook == com.zpic.launcher.data.ShelfLook.Deck) "Each notification is a card: flick the stack to go through it, tap it to fan the deck out" else null,
+            onPick = { v -> up { it.copy(shelfLook = v) } })
+        if (shelf) Choice("Order", listOf(true, false), s.shelfNewestFirst, { if (it) "Newest first" else "Oldest first" }, onPick = { v -> up { it.copy(shelfNewestFirst = v) } })
+        if (shelf && s.shelfLook == com.zpic.launcher.data.ShelfLook.Pill) {
             Choice("Tapping an app", ShelfTap.entries, s.shelfTap, { when (it) { ShelfTap.Peek -> "Notifications"; ShelfTap.Open -> "Open app" } }, onPick = { v -> up { it.copy(shelfTap = v) } })
-            Choice("Order", listOf(true, false), s.shelfNewestFirst, { if (it) "Newest first" else "Oldest first" }, onPick = { v -> up { it.copy(shelfNewestFirst = v) } })
             Choice("Layout", com.zpic.launcher.data.ShelfLayout.entries, s.shelfLayout, { it.title }, hint = "Size the shelf to as little as half a row on home", onPick = { v -> up { it.copy(shelfLayout = v) } })
             Toggle("Join the screen edge", "Placed against the left or right side, the shelf reaches the edge of the screen and flows into it", s.shelfJoinEdge) { v -> up { it.copy(shelfJoinEdge = v) } }
             ShelfShapeRow(s, up)

@@ -97,9 +97,19 @@ fun PinnedApps(
         return
     }
     if (settings.favStyle == FavStyle.Icons) {
-        val icon = min(box.width.value / favorites.size * .8f, box.height.value * .8f).toInt().coerceAtLeast(24)
-        Row(Modifier.fillMaxSize(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-            favorites.forEach { PinnedRow(it, settings, settings.dots && it.dotKey in dots, ink, colors, 0f, icon, Arrangement.Center, onLaunch) }
+        val n = favorites.size
+        if (settings.favFlow == com.zpic.launcher.data.FavFlow.Down) {
+            // A column down the item, each icon on the side the list is aligned to.
+            val icon = min(box.height.value / n * .8f, box.width.value * .8f).toInt().coerceAtLeast(24)
+            val side = when (settings.align) { HomeAlign.Start -> Alignment.Start; HomeAlign.Center -> Alignment.CenterHorizontally; HomeAlign.End -> Alignment.End }
+            androidx.compose.foundation.layout.Column(Modifier.fillMaxSize(), Arrangement.SpaceEvenly, side) {
+                favorites.forEach { PinnedRow(it, settings, settings.dots && it.dotKey in dots, ink, colors, 0f, icon, Arrangement.Center, onLaunch) }
+            }
+        } else {
+            val icon = min(box.width.value / n * .8f, box.height.value * .8f).toInt().coerceAtLeast(24)
+            Row(Modifier.fillMaxSize(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
+                favorites.forEach { PinnedRow(it, settings, settings.dots && it.dotKey in dots, ink, colors, 0f, icon, Arrangement.Center, onLaunch) }
+            }
         }
         return
     }
