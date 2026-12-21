@@ -42,6 +42,9 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -182,7 +185,9 @@ fun GroupsPage(
     )
 
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), state, listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        var listBox by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+        androidx.compose.runtime.CompositionLocalProvider(LocalGroupList provides (state to { listBox })) {
+        LazyColumn(Modifier.fillMaxSize().onPlaced { listBox = it }, state, listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item(key = "header") { Dimmed(arranging != null) { header() } }
             if (s.groupChips && groups.size > 1) item(key = "chips") {
                 Dimmed(arranging != null) { GroupChips(groups, only) { id -> only = id; scope.launch { state.animateScrollToItem(0) } } }
@@ -225,6 +230,7 @@ fun GroupsPage(
                 }
                 }
             }
+        }
         }
         if (arranging == null && only == null) GroupScrollbar(state, groups, firstGroupItem = if (s.groupChips && groups.size > 1) 2 else 1, Modifier.fillMaxSize().padding(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding()))
     }
@@ -417,7 +423,7 @@ private fun GroupScrollbar(state: LazyListState, groups: List<GroupView>, firstG
         // The grab area is the whole edge, wider than the thumb, so the bar is easy to catch.
         Box(
             // Keyed on the track too, so after a resize the thumb still follows the finger to the last group.
-            Modifier.align(Alignment.TopEnd).fillMaxHeight().width(28.dp).pointerInput(groups.size, track, thumb) {
+            Modifier.align(Alignment.TopEnd).fillMaxHeight().width(28.dp).pointerInput(groups.size, track, thumb, firstGroupItem) {
                 fun jump(py: Float) {
                     dragAt = ((py - thumb / 2) / (track - thumb).coerceAtLeast(1f)).coerceIn(0f, 1f)
                     val group = (dragAt * (groups.size - 1)).roundToInt()
@@ -461,6 +467,9 @@ private fun NameDialog(title: String, initial: String, onDone: (String?) -> Unit
     )
 }
 
+/** The groups list and where it is on screen, for an app carried to its edge to scroll it (see [ArrangeGrid]). */
+private val LocalGroupList = androidx.compose.runtime.staticCompositionLocalOf<Pair<androidx.compose.foundation.lazy.LazyListState, () -> androidx.compose.ui.layout.LayoutCoordinates?>?> { null }
+
 /** Faded and deaf to taps while a group is being arranged; it still scrolls, so every part of the list is reachable. */
 @Composable
 private fun Dimmed(on: Boolean, content: @Composable () -> Unit) {
@@ -487,7 +496,9 @@ private fun ArrangeGrid(order: androidx.compose.runtime.snapshots.SnapshotStateL
     var finger by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var grab by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val rowsShown = (order.size + cols - 1) / cols
-    BoxWithConstraints(Modifier.fillMaxWidth().height(cellH * rowsShown.coerceAtLeast(1))) {
+    val list = LocalGroupList.current
+    var gridBox by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+    BoxWithConstraints(Modifier.fillMaxWidth().height(cellH * rowsShown.coerceAtLeast(1)).onPlaced { gridBox = it }) {
         val cw = constraints.maxWidth.toFloat() / cols
         val ch = with(density) { cellH.toPx() }
         fun slot(i: Int) = androidx.compose.ui.geometry.Offset((i % cols) * cw, (i / cols) * ch)
@@ -495,6 +506,26 @@ private fun ArrangeGrid(order: androidx.compose.runtime.snapshots.SnapshotStateL
             val r = (p.y / ch).toInt().coerceIn(0, ((order.size - 1) / cols).coerceAtLeast(0))
             val c = (p.x / cw).toInt().coerceIn(0, cols - 1)
             return (r * cols + c).coerceIn(0, (order.size - 1).coerceAtLeast(0))
+        }
+        // Carried near the top or bottom of the list, an app scrolls it, faster the closer it gets, so a long group can
+        // be arranged end to end.
+        LaunchedEffect(dragKey) {
+            val (state, box) = list ?: return@LaunchedEffect
+            val edge = with(density) { 72.dp.toPx() }
+            while (dragKey != null) {
+                androidx.compose.runtime.withFrameNanos { }
+                val g = gridBox; val v = box()
+                if (g == null || v == null || !g.isAttached || !v.isAttached) continue
+                val y = g.localToRoot(finger).y - v.localToRoot(androidx.compose.ui.geometry.Offset.Zero).y
+                val h = v.size.height
+                val speed = when { y < edge -> -(edge - y) / edge * 18f; y > h - edge -> (y - (h - edge)) / edge * 18f; else -> 0f }
+                if (speed == 0f) continue
+                val moved = state.scrollBy(speed)
+                finger += androidx.compose.ui.geometry.Offset(0f, moved)
+                val key = dragKey ?: break
+                val from = order.indexOf(key); val to = indexAt(finger)
+                if (from >= 0 && to != from) { order.add(to, order.removeAt(from)); haptics?.tick() }
+            }
         }
         // The whole grid takes the touch, not each app: an app that moved under the finger would feed its own movement back.
         Box(

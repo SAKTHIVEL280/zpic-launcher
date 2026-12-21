@@ -456,7 +456,15 @@ internal fun AppField(
                             val k = spot.d / basePx
                             scaleX = k; scaleY = k
                             alpha = spot.alpha * (1f - dialIn * .82f)
-                        },
+                        }
+                            // An app all but faded out (handing over at the top of a ring, at the field's edge) can't be
+                            // opened by a tap meant for the one appearing in its place.
+                            .pointerInput(index) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                    if ((frame.first.firstOrNull { it.index == index }?.alpha ?: 0f) < .3f) down.consume()
+                                }
+                            },
                         onLaunch, onMenu,
                     )
                 }
