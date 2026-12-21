@@ -1,0 +1,11 @@
+2.5.0 beta 4: a refresh of the whole launcher
+- Compact app pages: they rise only part way, home staying in view above. Drag the handle up for the full screen; tap home or pull down to put them away. Automatic (the default) is compact for Orbit, Cloud, Globe and Current. App pages, Height.
+- The moving pages show your recent apps in a slim strip, close with a pull down from their top edge, let TalkBack step through every app, and say where Orbit's A to Z dial starts.
+- Notification deck: a tap around the cards closes it, swipes no longer reach home under it, Dismiss works again at once, and one card no longer blocks swiping up.
+- Back closes the app pages first; folders, previews and dock panels left open are put away when you leave home.
+- Arranging a group scrolls the list as you carry an app to its edge.
+- Timer: resuming no longer starts a second Clock timer; timer, stopwatch and the seconds hand use far less battery.
+- Agenda opens the right day of a repeating event; Glance asks for the calendar itself; countdowns keep what you typed.
+- Asked first: Restore and Sort A to Z. Voice notes get a proper delete button.
+- Clearer wording for daily opens and the accessibility permission (now "Zpic gestures and island").
+- TalkBack can play the games and use the colour sliders. Many smaller fixes throughout.
