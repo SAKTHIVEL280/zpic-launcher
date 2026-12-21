@@ -713,7 +713,7 @@ class MainActivity : ComponentActivity() {
             title = { androidx.compose.material3.Text("Allow this gesture?") },
             text = {
                 androidx.compose.material3.Text(
-                    "Turn on \"Zpic screen lock\" in Accessibility. It only locks, shows recent apps or takes a screenshot when you ask, and reads nothing. Or choose another gesture for this." +
+                    "Turn on \"Zpic gestures and island\" in Accessibility. It only locks, shows recent apps or takes a screenshot when you ask, and never reads what's in your apps. Or choose another gesture for this." +
                         // Installed from outside the Play Store, Android 13 and later grey the switch out until allowed in App info.
                         if (android.os.Build.VERSION.SDK_INT >= 33) "\n\nIf its switch is greyed out: open App info, tap ⋮ (top right), choose Allow restricted settings, then come back and turn it on." else "",
                 )

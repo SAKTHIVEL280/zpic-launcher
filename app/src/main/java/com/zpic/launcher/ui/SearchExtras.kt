@@ -135,5 +135,6 @@ fun SearchExtras(query: String, s: Settings) {
                 .putExtra(com.zpic.launcher.ui.settings.SettingsActivity.ROUTE, e.page).putExtra(com.zpic.launcher.ui.settings.SettingsActivity.ROW, e.row))
         }
     }
-    searchSettings(query).forEach { l -> ExtraRow(Icons.Outlined.Settings, l.title, "Settings") { SystemActions.start(context, Intent(l.action)) } }
+    // Not every phone has every settings page: say so, rather than a tap that does nothing.
+    searchSettings(query).forEach { l -> ExtraRow(Icons.Outlined.Settings, l.title, "Settings") { if (SystemActions.start(context, Intent(l.action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) opened() else SystemActions.toast(context, "That page isn't on this phone") } }
 }

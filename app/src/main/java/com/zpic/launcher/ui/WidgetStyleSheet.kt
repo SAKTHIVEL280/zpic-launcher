@@ -293,7 +293,12 @@ private fun KindOptions(cell: HomeCell, s: Settings, save: (HomeCell) -> Unit, o
         HomeKind.Timer -> if (cell.timerStyle() == TimerStyle.Timer) {
             SectionTitle("Timer")
             val mins = (cell.opts["dur"]?.toLongOrNull() ?: 300_000L) / 60_000f
-            LabeledSlider("Length", mins, 1f..120f, { "${it.roundToInt()} min" }, onLive = {}) { save(cell.withOpt("dur", "${it.roundToInt() * 60_000L}").withOpt("end", null).withOpt("rem", null)) }
+            val ticking = cell.opts["end"]?.toLongOrNull()?.let { it > System.currentTimeMillis() } == true
+            LabeledSlider("Length", mins, 1f..120f, { "${it.roundToInt()} min" }, onLive = {}) {
+                // A new length starts over; the Clock app's copy of a running timer can't be stopped from here, so say so.
+                if (ticking && cell.opts["ring"] != "0") SystemActions.toast(context, "Your Clock app is running the old timer too: stop it there")
+                save(cell.withOpt("dur", "${it.roundToInt() * 60_000L}").withOpt("end", null).withOpt("rem", null))
+            }
             Row(Modifier.fillMaxWidth().clickable { save(cell.withOpt("ring", if (cell.opts["ring"] == "0") null else "0")) }.padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Ring with the Clock app", style = MaterialTheme.typography.bodyLarge)
@@ -410,16 +415,19 @@ fun CountdownEditor(cell: HomeCell, onDismiss: () -> Unit, onSave: (HomeCell) ->
     val initial = cell.opts["date"]?.toLongOrNull()?.let { it * 86_400_000L }
     val state = rememberDatePickerState(initialSelectedDateMillis = initial ?: (System.currentTimeMillis() + 30L * 86_400_000L))
     val day = state.selectedDateMillis?.div(86_400_000L)
-    ModalBottomSheet(onDismiss, sheetState = rememberFullSheetState()) {
+    val save = {
+        val today = (System.currentTimeMillis() + TimeZone.getDefault().getOffset(System.currentTimeMillis())) / 86_400_000L
+        // The ring measures from when it was set, so it fills as the day comes closer.
+        onSave(cell.withOpt("title", title.trim().ifEmpty { null }).withOpt("date", day?.toString()).withOpt("from", if (day != null && "$day" != cell.opts["date"]) "$today" else cell.opts["from"]))
+    }
+    // Swiped away, what was typed is kept, as the note editor does: it used to be lost unless Save was pressed.
+    val keep = { if (day != null && (title.trim() != cell.opts["title"].orEmpty() || "$day" != cell.opts["date"])) save() else onDismiss() }
+    ModalBottomSheet(keep, sheetState = rememberFullSheetState()) {
         Column(Modifier.navigationBarsPadding().imePadding().padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Countdown", style = MaterialTheme.typography.headlineSmall)
             OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("What's coming") }, placeholder = { Text("Holiday, birthday, launch…") }, shape = RoundedCornerShape(20.dp))
             SettingRow("Day", day?.let { java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(java.util.Date(it * 86_400_000L)) } ?: "Choose a day", "Choose") { choosing = true }
-            Button({
-                val today = (System.currentTimeMillis() + TimeZone.getDefault().getOffset(System.currentTimeMillis())) / 86_400_000L
-                // The ring measures from when it was set, so it fills as the day comes closer.
-                onSave(cell.withOpt("title", title.trim().ifEmpty { null }).withOpt("date", day?.toString()).withOpt("from", if (day != null && "$day" != cell.opts["date"]) "$today" else cell.opts["from"]))
-            }, Modifier.fillMaxWidth(), enabled = day != null) { Text("Save") }
+            Button({ save() }, Modifier.fillMaxWidth(), enabled = day != null) { Text("Save") }
         }
     }
     if (choosing) DatePickerDialog({ choosing = false }, confirmButton = { TextButton({ choosing = false }) { Text("OK") } }) { DatePicker(state) }

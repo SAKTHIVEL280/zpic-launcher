@@ -381,7 +381,9 @@ fun AgendaWidget(cell: HomeCell, ink: Color) {
                 Column(rowMod) {
                     if (header != null) Text(header, Modifier.padding(top = 4.dp, bottom = 2.dp), color = colors.accent, fontSize = line * .85f, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Row(Modifier.fillMaxWidth().height(rowH).clip(RoundedCornerShape(12.dp)).widgetTap {
-                        SystemActions.start(context, Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, e.id)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        // With its own start and end, so a repeating event opens on this day's meeting, not the series' first.
+                        SystemActions.start(context, Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, e.id))
+                            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, e.begin).putExtra(CalendarContract.EXTRA_EVENT_END_TIME, e.end).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }, verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.width(4.dp).fillMaxHeight(.72f).clip(CircleShape).background(Color(e.color).copy(alpha = 1f)))
                         Column(Modifier.padding(start = 10.dp).weight(1f)) {
@@ -408,15 +410,21 @@ private fun clockText(ms: Long, tenths: Boolean = false): String {
     return if (tenths && h == 0L) base + ".${ms.coerceAtLeast(0) / 100 % 10}" else base
 }
 
-/** The time now, ticking every frame while something runs and home is on screen; read in draw blocks for smoothness. */
+/**
+ * The time now, ticking every [step] ms while something runs and home is on screen; read in draw blocks. Not every
+ * frame: a 25-minute ring moves a pixel every few seconds, and redrawing it at the screen's rate cost battery for nothing.
+ */
 @Composable
-private fun rememberTicking(running: Boolean, until: Long = Long.MAX_VALUE): androidx.compose.runtime.MutableLongState {
+private fun rememberTicking(running: Boolean, until: Long = Long.MAX_VALUE, step: Long = 16L): androidx.compose.runtime.MutableLongState {
     val now = remember { mutableLongStateOf(System.currentTimeMillis()) }
     val onScreen = rememberOnScreen()
     LaunchedEffect(running, onScreen, until) {
         now.longValue = System.currentTimeMillis()
         // Stops at [until]: a timer that's done needs no more frames.
-        if (running && onScreen) while (now.longValue < until) withFrameMillis { now.longValue = System.currentTimeMillis() }
+        if (running && onScreen) while (now.longValue < until) {
+            if (step <= 16L) withFrameMillis { now.longValue = System.currentTimeMillis() }
+            else { kotlinx.coroutines.delay(step); now.longValue = System.currentTimeMillis() }
+        }
     }
     return now
 }
@@ -440,7 +448,8 @@ fun TimerWidget(cell: HomeCell, ink: Color) {
     val rem = cell.opts["rem"]?.toLongOrNull()
     val rings = cell.opts["ring"] != "0"
     val running = end != null
-    val now = rememberTicking(running, until = end ?: Long.MAX_VALUE)
+    // Smooth enough for the ring at its length: a short timer moves quickly, a long one hardly at all.
+    val now = rememberTicking(running, until = end ?: Long.MAX_VALUE, step = (dur / 2000).coerceIn(16L, 1000L))
     // Read here only through derived states that change once a second at most: the ring reads the time itself, in draw.
     val done by remember(end) { derivedStateOf { end != null && end - now.longValue <= 0 } }
     val left = { when { end != null -> end - now.longValue; rem != null -> rem; else -> dur } }
@@ -449,9 +458,12 @@ fun TimerWidget(cell: HomeCell, ink: Color) {
     LaunchedEffect(done) { if (done && end != null && System.currentTimeMillis() - end < 3_000) haptics?.confirm() }
     fun set(f: (HomeCell) -> HomeCell) = update(cell.id, f)
     val start = {
+        val resuming = rem != null && rem > 0
         val ms = rem?.takeIf { it > 0 } ?: dur
         set { it.withOpt("end", "${System.currentTimeMillis() + ms}").withOpt("rem", null) }
-        if (rings && !ringWithClock(context, (ms / 1000).toInt())) SystemActions.toast(context, "No clock app to ring it, so it'll only show here")
+        // Resumed, the Clock app's own timer is still there (paused there, or still running): a second one would ring twice.
+        if (rings && resuming) SystemActions.toast(context, "Resume it in your Clock app too")
+        else if (rings && !ringWithClock(context, (ms / 1000).toInt())) SystemActions.toast(context, "No clock app to ring it, so it'll only show here")
     }
     val pause = {
         if (rings) SystemActions.toast(context, "Your Clock app is running it too: pause it there")
@@ -536,7 +548,8 @@ private fun StopwatchWidget(cell: HomeCell, ink: Color) {
     val startAt = cell.opts["start"]?.toLongOrNull()
     val acc = cell.opts["acc"]?.toLongOrNull() ?: 0L
     val running = startAt != null
-    val now = rememberTicking(running)
+    // Tenths of a second show, so ten or so updates a second, not one every frame.
+    val now = rememberTicking(running, step = 50L)
     val elapsed by remember(startAt, acc) { derivedStateOf { acc + (startAt?.let { now.longValue - it } ?: 0L) } }
     val tenths by remember(startAt, acc) { derivedStateOf { elapsed / 100 } }
     fun set(f: (HomeCell) -> HomeCell) = update(cell.id, f)
@@ -840,7 +853,7 @@ private fun rememberTorch(): Pair<Boolean, () -> Unit> {
         runCatching { manager.registerTorchCallback(cb, null) }
         onDispose { runCatching { manager.unregisterTorchCallback(cb) } }
     }
-    return on to { if (id == null) SystemActions.toast(context, "This phone has no torch") else runCatching { manager.setTorchMode(id, !on) } }
+    return on to { if (id == null) SystemActions.toast(context, "This phone has no torch") else runCatching { manager.setTorchMode(id, !on) }.onFailure { SystemActions.toast(context, "The torch is busy. Close the camera and try again") } }
 }
 
 /** The phone's switches as they are now. Each is read on its own: one that can't be read is left out, never guessed. */

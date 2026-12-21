@@ -135,7 +135,7 @@ private object Voice {
         version++
     }
 
-    fun play(clip: VoiceClip) {
+    fun play(clip: VoiceClip, context: Context) {
         stopPlaying()
         val p = MediaPlayer()
         runCatching {
@@ -143,7 +143,7 @@ private object Voice {
             p.setOnCompletionListener { stopPlaying() }
             p.prepare(); p.start()
             player = p; playing = clip.file
-        }.onFailure { runCatching { p.release() } }
+        }.onFailure { runCatching { p.release() }; com.zpic.launcher.system.SystemActions.toast(context, "That clip can't be played") }
     }
 
     fun stopPlaying() {
@@ -211,14 +211,15 @@ fun VoiceNoteWidget(cell: HomeCell, ink: Color) {
             val time = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
             clips.take(rows).forEach { c ->
                 val playingThis = Voice.playing == c.file
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.soft).widgetTap { if (playingThis) Voice.stopPlaying() else Voice.play(c) }.padding(horizontal = 8.dp, vertical = 5.dp),
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.soft).widgetTap { if (playingThis) Voice.stopPlaying() else Voice.play(c, context) }.padding(start = 8.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (playingThis) Icons.Outlined.Stop else Icons.Outlined.PlayArrow, if (playingThis) "Stop" else "Play", Modifier.size(18.dp), tint = colors.accent)
                     Text(time.format(Date(c.at)), Modifier.weight(1f).padding(start = 6.dp), color = colors.content, fontSize = ws.text(.06f, 10f, 14f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(clipLength(c.length), color = colors.muted, fontSize = ws.text(.055f, 9f, 13f))
                     val asking = confirming == c.file
-                    Box(Modifier.padding(start = 6.dp).clip(CircleShape).background(if (asking) colors.alert else Color.Transparent)
-                        .widgetTap { if (asking) { Voice.delete(c); confirming = null } else confirming = c.file }.padding(3.dp)) {
+                    // A full finger's width, so a tap meant for delete doesn't play the clip instead.
+                    Box(Modifier.padding(start = 4.dp).size(36.dp).clip(CircleShape).background(if (asking) colors.alert else Color.Transparent)
+                        .widgetTap { if (asking) { Voice.delete(c); confirming = null } else confirming = c.file }, Alignment.Center) {
                         Icon(Icons.Outlined.Delete, if (asking) "Tap again to delete" else "Delete", Modifier.size(16.dp), tint = if (asking) Color.White else colors.muted)
                     }
                 }

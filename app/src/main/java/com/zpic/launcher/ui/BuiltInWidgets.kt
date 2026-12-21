@@ -398,6 +398,7 @@ fun MusicWidget(cell: HomeCell, ink: Color, s: Settings, preview: Boolean = fals
     val music = rememberMusic(refresh)
     val latest by rememberUpdatedState(music)
     var picking by remember { mutableStateOf(false) }
+    val liveShown = androidx.compose.runtime.rememberUpdatedState(rememberOnScreen())
     val fixed = s.musicApp
     val now = music.now
     val fixedLabel = remember(fixed) { fixed?.let { MusicControl.label(context, it) } }
@@ -406,7 +407,8 @@ fun MusicWidget(cell: HomeCell, ink: Color, s: Settings, preview: Boolean = fals
         MusicControl.resume(context, pkg)
         refresh++
         // Some apps won't start from the background. If nothing is playing a moment later, open the app instead.
-        scope.launch { delay(4000); if (latest.now?.playing != true) MusicControl.open(context, pkg) }
+        // Not if home has been left meanwhile: the music app jumped in front of whatever was opened.
+        scope.launch { delay(4000); if (latest.now?.playing != true && liveShown.value) MusicControl.open(context, pkg) }
     }
 
     // Looked up once per playing app, not on every refresh: it's a package manager call.
@@ -911,7 +913,9 @@ fun DateWidget(cell: HomeCell, ink: Color) {
     val colors = rememberWidgetColors(cell, ink)
     val today = rememberToday()
     var asked by remember { mutableIntStateOf(0) }
-    val event by produceState<String?>(null, today.get(Calendar.MINUTE), asked) { value = withContext(Dispatchers.IO) { nextEvent(context) } }
+    // Only the Agenda style shows the next event: the others needn't read the calendar every minute.
+    val agenda = cell.dateStyle() == DateStyle.Agenda
+    val event by produceState<String?>(null, today.get(Calendar.MINUTE), asked, agenda) { value = if (agenda) withContext(Dispatchers.IO) { nextEvent(context) } else null }
     val ask = rememberPermissionAsk(Manifest.permission.READ_CALENDAR) { asked++ }
     val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
@@ -1060,12 +1064,15 @@ fun GlanceWidget(cell: HomeCell, ink: Color, s: Settings) {
     val today = rememberToday()
     val music = rememberMusic(0)
     val (level, charging) = rememberBattery()
-    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    // Asked from the card itself, and read again the moment it's allowed.
+    var asked by remember { mutableIntStateOf(0) }
+    val ask = rememberPermissionAsk(Manifest.permission.READ_CALENDAR) { asked++ }
+    val granted = remember(asked) { ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED }
     val events by produceState(emptyList<Event>(), today.get(Calendar.MINUTE), granted) { value = withContext(Dispatchers.IO) { upcomingEvents(context, 1, 8) } }
     val time = remember { android.text.format.DateFormat.getTimeFormat(context) }
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val now = today.timeInMillis
-    val items = remember(music.now, level, charging, events, today.get(Calendar.MINUTE)) {
+    val items = remember(music.now, level, charging, events, today.get(Calendar.MINUTE), granted) {
         buildList {
             music.now?.let { m ->
                 add(Glimpse("music", if (m.playing) 90 else 30, Icons.Outlined.MusicNote, m.title.ifBlank { "Music" }, if (m.playing) m.artist.ifBlank { "Playing" } else "Paused · ${m.artist}".trimEnd(' ', '·'), m.art) {
@@ -1082,12 +1089,12 @@ fun GlanceWidget(cell: HomeCell, ink: Color, s: Settings) {
                 // Time to yourself before it, when there's a real stretch of it.
                 if (on == null && e.begin - now >= 3_600_000L) add(Glimpse("free", 40, Icons.Outlined.SelfImprovement, "Free until ${time.format(java.util.Date(e.begin))}", "Nothing planned before ${e.title}") { openCalendar(context, now) })
             }
-            if (next == null && on == null && granted) add(Glimpse("clear", 20, Icons.Outlined.SelfImprovement, "Nothing else today", events.firstOrNull { it.allDay }?.title?.let { "All day: $it" } ?: "Your day is clear"))
+            if (next == null && on == null && granted) add(Glimpse("clear", 20, Icons.Outlined.SelfImprovement, "Nothing else today", events.firstOrNull { it.allDay }?.title?.let { "All day: $it" } ?: "Your day is clear") { openCalendar(context) })
             if (level in 0..20 && !charging) add(Glimpse("battery", 88, Icons.Outlined.BatteryAlert, "Battery low", "$level% left") { SystemActions.start(context, Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) })
             else if (charging && level in 0..99) add(Glimpse("battery", 25, Icons.Outlined.Bolt, "Charging", "$level%"))
-            if (!granted) add(Glimpse("ask", 10, Icons.Outlined.Event, "See your day here", "Allow calendar in Settings, Permissions"))
+            if (!granted) add(Glimpse("ask", 10, Icons.Outlined.Event, "See your day here", "Tap to allow calendar") { ask() })
             // Always something: the greeting and the date.
-            add(Glimpse("hello", 15, Icons.Outlined.AutoAwesome, greeting(today), SimpleDateFormat("EEEE, MMMM d", locale).format(today.time)))
+            add(Glimpse("hello", 15, Icons.Outlined.AutoAwesome, greeting(today), SimpleDateFormat("EEEE, MMMM d", locale).format(today.time)) { openCalendar(context) })
         }.sortedByDescending { it.weight }
     }
     val intro = LocalWidgetIntro.current

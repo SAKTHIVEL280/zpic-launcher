@@ -57,6 +57,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -254,7 +256,12 @@ private fun GradientBar(label: String, value: Float, brush: Brush, onChange: (Fl
         Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Box(
             Modifier.fillMaxWidth().height(32.dp).clip(CircleShape).background(brush).border(1.dp, Color.Gray.copy(alpha = .3f), CircleShape)
-                .semantics { contentDescription = "$label ${(value * 100).toInt()}%" }
+                // A slider to TalkBack, which can set it as well as read it.
+                .semantics {
+                    contentDescription = label
+                    progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(value, 0f..1f, 0)
+                    setProgress { v -> latest(v.coerceIn(0f, 1f)); true }
+                }
                 // The thumb's centre runs from half its height in from each end, so a touch maps onto that same span.
                 .pointerInput(Unit) { detectTapGestures { latest(((it.x - size.height / 2f) / (size.width - size.height).coerceAtLeast(1)).coerceIn(0f, 1f)) } }
                 .pointerInput(Unit) { detectHorizontalDragGestures { change, _ -> change.consume(); latest(((change.position.x - size.height / 2f) / (size.width - size.height).coerceAtLeast(1)).coerceIn(0f, 1f)) } },

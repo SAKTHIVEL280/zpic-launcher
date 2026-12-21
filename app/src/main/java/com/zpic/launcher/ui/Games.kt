@@ -1,5 +1,7 @@
 package com.zpic.launcher.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
@@ -120,7 +122,9 @@ private fun Noughts(cell: HomeCell, colors: WidgetColors, ws: WidgetSize) {
                     for (r in 0..2) Row(Modifier.weight(1f).fillMaxWidth()) {
                         for (c in 0..2) {
                             val i = r * 3 + c
-                            Box(Modifier.weight(1f).fillMaxSize().widgetTap {
+                            // Said for TalkBack: where it is and what's in it.
+                            val what = when (board[i]) { 'X' -> "X"; 'O' -> "O"; else -> "empty" }
+                            Box(Modifier.weight(1f).fillMaxSize().semantics { contentDescription = "Row ${r + 1}, column ${c + 1}, $what" }.widgetTap {
                                 update(cell.id) { cur ->
                                     val b = cur.opts["board"]?.takeIf { it.length == 9 } ?: EMPTY_BOARD
                                     cur.withOpt("board", if (gameOver(b)) EMPTY_BOARD else playAt(b, i, skill))
@@ -187,6 +191,7 @@ private fun PairsGame(cell: HomeCell, colors: WidgetColors, ws: WidgetSize) {
                         val turn by animateFloatAsState(if (up) 1f else 0f, LocalMotion.current.settle(), label = "card")
                         Box(Modifier.weight(1f).aspectRatio(1f).graphicsLayer { rotationY = 180f * (1f - turn); cameraDistance = 12f * density }
                             .clip(RoundedCornerShape(side * .05f)).background(if (turn > .5f) (if (i in game.found) colors.accent.copy(alpha = .22f) else colors.accent) else colors.soft)
+                            .semantics { contentDescription = if (up) "Card ${i + 1}, " + SYMBOLS[game.deck[i] % SYMBOLS.size].name.substringAfterLast('.') + (if (i in game.found) ", matched" else "") else "Card ${i + 1}, face down" }
                             .widgetTap { tap(i) }, Alignment.Center) {
                             if (turn > .5f) Icon(SYMBOLS[game.deck[i] % SYMBOLS.size], null, Modifier.fillMaxSize(.6f), tint = if (i in game.found) colors.accent else colors.onAccent)
                         }
@@ -220,7 +225,7 @@ private fun Dice(cell: HomeCell, colors: WidgetColors, ws: WidgetSize) {
         }
         Unit
     }
-    Column(Modifier.fillMaxSize().widgetTap(roll), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxSize().semantics { contentDescription = (if (shown.size > 1) "Dice: " + shown.joinToString(" and ") + ", total ${shown.sum()}" else "Die: ${shown.firstOrNull() ?: ""}") + ". Tap to roll" }.widgetTap(roll), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
             val gap = 10.dp
             val side = min((maxWidth - gap * (count - 1)) / count, maxHeight).coerceAtLeast(16.dp)

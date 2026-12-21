@@ -606,7 +606,9 @@ private fun AnalogFace(now: Calendar, size: Dp, ink: Color, accent: Color, weigh
     // The second hand sweeps smoothly, frame by frame, only while seconds are shown.
     val sweep = remember { mutableFloatStateOf(0f) }
     // At most 30 times a second: smooth to the eye, half the redraws of running at the display's rate all day.
-    if (seconds) LaunchedEffect(Unit) {
+    // And only while home is on screen: under the app pages or behind an app, nothing needs the hand to move.
+    val shown = rememberOnScreen()
+    if (seconds && shown) LaunchedEffect(Unit) {
         var last = 0L
         while (true) withFrameMillis { t ->
             if (t - last >= 33L) { last = t; sweep.floatValue = (clockNow() % 60_000L) / 1000f }

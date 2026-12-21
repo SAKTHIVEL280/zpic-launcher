@@ -835,7 +835,7 @@ private val accesses = listOf(
     Access(
         "Screen lock (Accessibility)",
         listOf("Lock the screen with a gesture, such as double-tap"),
-        "Find Zpic screen lock in the list and turn it on. It only locks the screen and reads nothing.",
+        "Find Zpic gestures and island in the list and turn it on. It only locks the screen and never reads what's in your apps.",
         { SystemActions.isLockServiceOn(it) },
         page = { c -> Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS).putExtra(":settings:fragment_args_key", ComponentName(c, com.zpic.launcher.system.LockService::class.java).flattenToString()) },
     ),
@@ -1959,7 +1959,7 @@ private fun GesturesPage(s: Settings, up: Up) {
     }
     val uses = GestureKind.entries.any { s.binding(it)?.action in serviceGestures }
     if (uses && !SystemActions.isLockServiceOn(context)) Group("Permission") {
-        Note("Needs one permission", "Turn on Zpic screen lock in Accessibility. It only locks, shows recent apps or takes a screenshot when you ask, and reads nothing.") {
+        Note("Needs one permission", "Turn on Zpic gestures and island in Accessibility. It only locks, shows recent apps or takes a screenshot when you ask, and never reads what's in your apps.") {
             FilledTonalButton({ SystemActions.start(context, Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Accessibility") }
         }
     }
@@ -2013,7 +2013,7 @@ private fun GestureRow(title: String, kind: GestureKind, binding: GestureBinding
             Column(Modifier.weight(1f).padding(start = 18.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    fixed ?: binding.action.title(appName) + if (needsLock) ". Needs Zpic screen lock: allow it below" else "",
+                    fixed ?: binding.action.title(appName) + if (needsLock) ". Needs Zpic gestures and island: allow it below" else "",
                     style = MaterialTheme.typography.bodyMedium, color = if (fixed == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (note != null) Text(note, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2064,6 +2064,8 @@ private fun FocusPage(s: Settings, up: Up) {
         Range("Length", s.pauseSeconds.toFloat(), com.zpic.launcher.data.SettingBounds.pauseSeconds.floats, 16, { "${it.roundToInt()} s" }) { v -> up { it.copy(pauseSeconds = v.roundToInt()) } }
     }
     Group("Daily opens") {
+        // Every app, not only the distracting ones above: said, so Phone or Messages pausing isn't a surprise.
+        Note("Counts every app", "Any app opened more times than this in a day pauses first, Phone and Messages included.")
         Range("Pause after this many opens a day", s.openNudge.toFloat(), com.zpic.launcher.data.SettingBounds.openNudge.floats, 29, { if (it.roundToInt() < 1) "Off" else "${it.roundToInt()}" }) { v -> up { it.copy(openNudge = v.roundToInt()) } }
     }
     Group("Focus modes") {
@@ -2168,7 +2170,7 @@ private fun IslandPage(s: Settings, up: Up) {
     Group("Dynamic island") {
         Toggle("Show the dynamic island", "Around your camera, in every app: what's playing, new notifications, charging and more. Tucked away when there's nothing to show", s.island) { v -> up { it.copy(island = v) } }
         if (Shown.Island(s)) Toggle("Follow Zpic's theme", "Takes your theme's colours, light or dark, like the rest of Zpic. Off, it's black with your phone's colours. Round the camera it always stays dark", s.islandTheme) { v -> up { it.copy(islandTheme = v) } }
-        if (s.island && !service) Note("Needs one permission", "Turn on Zpic screen lock in Accessibility: it draws the island over other apps. It reads nothing on your screen.") {
+        if (s.island && !service) Note("Needs one permission", "Turn on Zpic gestures and island in Accessibility: it draws the island over other apps. It notes which windows are showing, so the island can step aside for full-screen apps, and never reads what's in them.") {
             FilledTonalButton({ SystemActions.start(context, Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Accessibility") }
         }
         if (s.island && (s.islandMusic || s.islandAlerts) && !SystemActions.isDotsOn(context)) Note("Music and notifications need notification access") {
@@ -2180,7 +2182,7 @@ private fun IslandPage(s: Settings, up: Up) {
             @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((kind, label) in listOf("note" to "Notification", "music" to "Music", "timer" to "Timer", "charge" to "Charging")) {
-                    FilledTonalButton({ if (!com.zpic.launcher.system.LockService.islandDemo(kind)) SystemActions.toast(context, "Turn on Zpic screen lock in Accessibility first") }) { Text(label) }
+                    FilledTonalButton({ if (!com.zpic.launcher.system.LockService.islandDemo(kind)) SystemActions.toast(context, "Turn on Zpic gestures and island in Accessibility first") }) { Text(label) }
                 }
             }
         }
@@ -2477,6 +2479,7 @@ private fun BackupPage() {
             SystemActions.toast(context, if (ok) "Setup saved" else "Couldn't save")
         }
     }
+    var restoring by remember { mutableStateOf(false) }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             val before = app.home.widgetIds()
@@ -2500,8 +2503,16 @@ private fun BackupPage() {
         Note("Includes all customization, pinned and hidden apps", "Widgets need adding again.") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton({ save.launch("zpic-setup.json") }) { Text("Save setup") }
-                FilledTonalButton({ load.launch(arrayOf("application/json", "*/*")) }) { Text("Restore") }
+                FilledTonalButton({ restoring = true }) { Text("Restore") }
             }
+            // Asked first: a restore replaces the whole setup at once, with no way back.
+            if (restoring) androidx.compose.material3.AlertDialog(
+                onDismissRequest = { restoring = false },
+                title = { Text("Replace your setup?") },
+                text = { Text("Everything you've set up now is replaced by the file you pick. Save your setup first if you might want it back.") },
+                confirmButton = { TextButton({ restoring = false; load.launch(arrayOf("application/json", "*/*")) }) { Text("Choose file") } },
+                dismissButton = { TextButton({ restoring = false }) { Text("Cancel") } },
+            )
         }
     }
 }
