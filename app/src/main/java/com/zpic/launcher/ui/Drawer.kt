@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.draggable
 
 import androidx.compose.animation.animateColorAsState
@@ -618,7 +619,7 @@ private fun PagesHandle(tall: Boolean, onHandle: (Int) -> Unit) {
                 detectTapGestures { onHandle(0) }
             }
             .pointerInput(tall) {
-                androidx.compose.foundation.gestures.detectVerticalDragGestures(
+                detectVerticalDragGestures(
                     onDragStart = { pulled = 0f },
                     onDragEnd = { val t = 24.dp.toPx(); if (pulled < -t) onHandle(1) else if (pulled > t) onHandle(-1); pulled = 0f },
                     onDragCancel = { pulled = 0f },

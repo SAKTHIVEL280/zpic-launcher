@@ -28,6 +28,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -634,7 +635,7 @@ class MainActivity : ComponentActivity() {
                     .drawBehind { drawRect(Color.Black.copy(alpha = .22f * drawer.value.coerceIn(0f, 1f) * (1f - raised()))) }
                     .pointerInput(Unit) { detectTapGestures { drawer.close() } }
                     .pointerInput(Unit) {
-                        androidx.compose.foundation.gestures.detectVerticalDragGestures(
+                        detectVerticalDragGestures(
                             onDragEnd = { drawer.settle(0f) }, onDragCancel = { drawer.settle(0f) },
                         ) { change, dy -> change.consume(); drawer.drag(-dy) }
                     },
