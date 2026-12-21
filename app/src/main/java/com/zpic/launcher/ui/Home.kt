@@ -62,16 +62,29 @@ import com.zpic.launcher.data.label
 import com.zpic.launcher.icons.IconColors
 import kotlin.math.min
 
-/** Whether light text on the wallpaper gets its soft shadow (a setting). */
-internal val LocalHomeShadow = androidx.compose.runtime.staticCompositionLocalOf { true }
+/** What helps text on the wallpaper read (a setting). */
+internal val LocalHomeShadow = androidx.compose.runtime.staticCompositionLocalOf { com.zpic.launcher.data.WallText.Shadow }
 
-/** Text drawn straight on the wallpaper: light text gets a soft shadow so it reads over busy pictures, if wanted. */
+/** How hard the wallpaper right behind this item makes text to read, 0 (easy) to 1, as measured there. */
+internal val LocalInkHelp = androidx.compose.runtime.compositionLocalOf { 0f }
+
+/**
+ * The shadow that helps [ink] read, hugging the letters themselves: nothing is drawn on the wallpaper around them.
+ * Glow is a halo of the opposite tone that grows with [need]; Shadow, the soft shadow under light text.
+ */
+internal fun inkShadow(ink: Color, help: com.zpic.launcher.data.WallText, need: Float): Shadow? = when (help) {
+    com.zpic.launcher.data.WallText.Plain -> null
+    com.zpic.launcher.data.WallText.Shadow -> if (ink.luminance() > .6f) Shadow(Color(0x40000000), blurRadius = 12f) else null
+    com.zpic.launcher.data.WallText.Glow -> {
+        val k = need.coerceIn(0f, 1f)
+        Shadow((if (ink.luminance() > .5f) Color.Black else Color.White).copy(alpha = .22f + .5f * k), blurRadius = 6f + 12f * k)
+    }
+}
+
+/** Text drawn straight on the wallpaper, with whatever helps it read there. */
 @Composable
 @androidx.compose.runtime.ReadOnlyComposable
-internal fun inkStyle(ink: Color) = TextStyle(
-    color = ink,
-    shadow = if (LocalHomeShadow.current && ink.luminance() > .6f) Shadow(Color(0x40000000), blurRadius = 12f) else null,
-)
+internal fun inkStyle(ink: Color) = TextStyle(color = ink, shadow = inkShadow(ink, LocalHomeShadow.current, LocalInkHelp.current))
 
 @Composable
 fun Intention(settings: Settings, ink: Color) {

@@ -167,6 +167,7 @@ import com.zpic.launcher.data.ClockTint
 import com.zpic.launcher.data.ClockWeight
 import com.zpic.launcher.data.DateStyle
 import com.zpic.launcher.data.DrawerMode
+import com.zpic.launcher.data.wallTextHelp
 
 import com.zpic.launcher.data.FavStyle
 import com.zpic.launcher.data.FontChoice
@@ -994,7 +995,13 @@ private fun Look(s: Settings, up: Up) {
         }
         if (s.darkColours != null) Choice("Editing colours for", listOf(false, true), editingDark, { if (it) "Dark theme" else "Light theme" }, onPick = { editingDark = it })
         ColorRow("Text on the wallpaper", shown.homeTextColor, autoText = "Automatic: white or dark to suit the wallpaper") { c -> set(ColourSlot.HomeText, c) }
-        Toggle("Text shadow", "A soft shadow under light text, for busy wallpapers", s.homeShadow) { v -> up { it.copy(homeShadow = v) } }
+        Choice("Readability", com.zpic.launcher.data.WallText.entries, s.wallTextHelp, { it.title },
+            hint = when (s.wallTextHelp) {
+                com.zpic.launcher.data.WallText.Plain -> "Text sits on the wallpaper with nothing to help it"
+                com.zpic.launcher.data.WallText.Shadow -> "A soft shadow under light text"
+                com.zpic.launcher.data.WallText.Glow -> "A halo around the letters themselves, stronger only where the wallpaper is busy. Nothing is drawn on the wallpaper"
+            },
+            onPick = { v -> up { it.copy(homeShadow = v != com.zpic.launcher.data.WallText.Plain, wallText = if (v == com.zpic.launcher.data.WallText.Plain) it.wallText else v) } })
         More(listOf("Clock colour", "Date and info lines", "Icon background", "Icon symbol", "Dock background", "App pages background")) {
         ColorRow("Clock colour", shown.colourOf(ColourSlot.Clock), autoText = "Wallpaper or theme colour, as set on the Clock page", inUse = s.clockColor) { c -> set(ColourSlot.Clock, c) }
         ColorRow("Date and info lines", shown.dateColor, autoText = "Same as the text on the wallpaper") { c -> set(ColourSlot.Date, c) }
@@ -1471,6 +1478,19 @@ private fun AppsPage(s: Settings, up: Up) {
         if (Shown.Rail(s)) {
             Choice("A to Z rail", RailSide.entries, s.rail, { when (it) { RailSide.End -> "Right"; RailSide.Start -> "Left"; RailSide.Off -> "Off" } }, onPick = { v -> up { it.copy(rail = v) } })
         }
+        if (Shown.Field(s)) Choice("Placement", com.zpic.launcher.data.FieldPlace.entries, s.fieldPlace, { it.title },
+            hint = "Low keeps the apps in reach of your thumb", onPick = { v -> up { it.copy(fieldPlace = v) } })
+        if (Shown.Field(s)) Note(when (s.drawerMode) {
+            DrawerMode.Orbit -> "Spin either ring"
+            DrawerMode.Cloud -> "Pan in any direction"
+            DrawerMode.Globe -> "Roll in any direction"
+            else -> "Drag up or down"
+        }, when (s.drawerMode) {
+            DrawerMode.Orbit -> "Tap the middle to open the app at the bottom. Drag out from the middle to a letter to jump there."
+            DrawerMode.Cloud -> "The field wraps at every edge, and apps near the middle grow. Icon size sets how big they are."
+            DrawerMode.Globe -> "Apps grow as they turn toward you. Icon size sets how big they are."
+            else -> "Each app grows as the wave lifts it into the middle. Icon size sets how big they are."
+        })
         if (Shown.Groups(s)) Note("Grouped by what apps are for", "Always in the same order. Long-press an app to move it to another group.")
         if (Shown.Groups(s)) Toggle("Category chips", "A row of chips above the groups: tap one to see only that group", s.groupChips) { v -> up { it.copy(groupChips = v) } }
         if (Shown.CustomPages(s)) Note("Hold and drag an app to any cell", "Hold at the edge to change page.") {

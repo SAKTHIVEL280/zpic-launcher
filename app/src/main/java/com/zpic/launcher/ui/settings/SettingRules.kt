@@ -53,6 +53,7 @@ internal object Shown {
     // App pages
     val Rail = ShownWhen("App page is names or icons") { it.drawerMode == DrawerMode.Text || it.drawerMode == DrawerMode.Icons }
     val Groups = ShownWhen("App page is Smart groups") { it.drawerMode == DrawerMode.Groups }
+    val Field = ShownWhen("App page is Orbit, Cloud, Globe or Current") { it.drawerMode == DrawerMode.Orbit || it.drawerMode == DrawerMode.Cloud || it.drawerMode == DrawerMode.Globe || it.drawerMode == DrawerMode.Current }
     val CustomPages = ShownWhen("App page is Custom pages") { it.drawerMode == DrawerMode.Custom }
     val NamesOnly = ShownWhen("App page is names only") { it.drawerMode == DrawerMode.Text }
     val PagesShowIcons = ShownWhen("the pages show icons") { it.drawerMode != DrawerMode.Text }

@@ -40,6 +40,25 @@ class AppFieldsTest {
         assertEquals(7, bottom.index)
     }
 
+    @Test fun placementMovesTheFieldWithinReach() {
+        val high = FieldShape(DrawerMode.Orbit, 50, 392f, 640f, 1f, -1)
+        val low = FieldShape(DrawerMode.Orbit, 50, 392f, 640f, 1f, 1)
+        assertTrue(high.cy < 320f && low.cy > 320f)
+        for (shape in listOf(high, low)) for (spot in shape.spots(FieldPose()).first) {
+            assertTrue(spot.y - spot.d / 2 >= 0f && spot.y + spot.d / 2 <= 640f)
+        }
+    }
+
+    @Test fun glowHugsTheLettersAndGrowsWithNeed() {
+        val white = androidx.compose.ui.graphics.Color.White
+        assertEquals(null, com.zpic.launcher.ui.inkShadow(white, com.zpic.launcher.data.WallText.Plain, 1f))
+        val calm = com.zpic.launcher.ui.inkShadow(white, com.zpic.launcher.data.WallText.Glow, 0f)!!
+        val busy = com.zpic.launcher.ui.inkShadow(white, com.zpic.launcher.data.WallText.Glow, 1f)!!
+        assertTrue(busy.blurRadius > calm.blurRadius && busy.color.alpha > calm.color.alpha)
+        // Dark text gets a light halo, never a dark one.
+        assertTrue(com.zpic.launcher.ui.inkShadow(androidx.compose.ui.graphics.Color.Black, com.zpic.launcher.data.WallText.Glow, .5f)!!.color.red > .9f)
+    }
+
     @Test fun movingWrapsAroundTheList() {
         val shape = FieldShape(DrawerMode.Current, 10, 392f, 640f, 1f)
         assertEquals(9.5f, shape.shift(FieldPose(), -.5f, 0f).cursor, 1e-4f)

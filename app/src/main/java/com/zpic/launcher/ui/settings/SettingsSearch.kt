@@ -42,7 +42,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Pure black", "Look and feel", "amoled oled dark black theme"),
     SettingEntry("My colour", "Look and feel", "accent custom color pick any colour", shownWhen = Shown.OwnColour),
     SettingEntry("Text on the wallpaper", "Look and feel", "home text colour color labels pinned"),
-    SettingEntry("Text shadow", "Look and feel", "shadow readable busy wallpaper"),
+    SettingEntry("Readability", "Look and feel", "text shadow glow halo readable busy wallpaper eclipse shade behind none", choices = com.zpic.launcher.data.WallText.entries.map { it.title }),
     SettingEntry("Clock colour", "Look and feel", "clock color custom own"),
     SettingEntry("Date and info lines", "Look and feel", "date alarm battery colour color"),
     SettingEntry("Icon background", "Look and feel", "icon colour color tonal surface"),
@@ -132,6 +132,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Pinned order", "Home screen", "pinned apps favourites favorites order reorder", shownWhen = Shown.Pinned),
     SettingEntry("Reset home screen", "Home screen", "start over default layout", row = "Start over"),
     // App pages
+    SettingEntry("Placement", "App pages", "orbit cloud globe current position high middle low thumb reach", shownWhen = Shown.Field, choices = com.zpic.launcher.data.FieldPlace.entries.map { it.title }),
     SettingEntry("App page", "App pages", "drawer app list smart groups custom pages icons names orbit rings cloud globe sphere current wave"),
     SettingEntry("A to Z rail", "App pages", "alphabet scroll letters", shownWhen = Shown.Rail),
     SettingEntry("Sort custom pages A to Z", "App pages", "custom pages drag", shownWhen = Shown.CustomPages, row = "Hold and drag an app to any cell"),

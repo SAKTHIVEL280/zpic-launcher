@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.core.graphics.ColorUtils
+import com.zpic.launcher.data.wallTextHelp
 import com.zpic.launcher.data.FontChoice
 import com.zpic.launcher.data.MotionLevel
 import com.zpic.launcher.data.PageEffect
@@ -233,7 +234,7 @@ fun ZpicTheme(settings: Settings, content: @Composable () -> Unit) {
     val motionScheme = remember(settings.motion) { if (settings.motion == MotionLevel.Expressive) MotionScheme.expressive() else MotionScheme.standard() }
     MaterialExpressiveTheme(colorScheme = scheme, typography = type, motionScheme = motionScheme) {
         val haptics = remember(settings.haptics, settings.hapticStrength) { Haptics(context.applicationContext, settings.haptics, settings.hapticStrength) }
-        CompositionLocalProvider(LocalMotion provides motion, LocalHaptics provides haptics, LocalWidgetBaseLook provides settings.baseWidgetLook(), LocalGlowStrength provides settings.glowStrength.coerceIn(.2f, 1f), LocalWallpaperSeed provides seed, LocalHomeShadow provides settings.homeShadow, content = content)
+        CompositionLocalProvider(LocalMotion provides motion, LocalHaptics provides haptics, LocalWidgetBaseLook provides settings.baseWidgetLook(), LocalGlowStrength provides settings.glowStrength.coerceIn(.2f, 1f), LocalWallpaperSeed provides seed, LocalHomeShadow provides settings.wallTextHelp, content = content)
     }
 }
 

@@ -976,10 +976,19 @@ private fun PageCanvas(
                 // An item's own text colour, when it has one, wins over the colour picked for the wallpaper behind it.
                 val itemInk = cell.tint?.let { Color(it) } ?: s.homeTextColor?.let { Color(it) } ?: region?.ink ?: ink
                 // No shade behind it: "None" means nothing at all between the item and the wallpaper. The oval shade
-                // drawn here once showed as a coloured eclipse behind clear widgets, pinned apps and the clock.
+                // drawn here once showed as a coloured eclipse behind clear widgets, pinned apps and the clock. What
+                // helps the text read instead hugs its letters (Look and feel > Text on the wallpaper), as strong as the
+                // picture right behind this item needs.
+                val need = region?.protect ?: 0f
+                val wallStyle = androidx.compose.material3.LocalTextStyle.current.let { t ->
+                    if (onWallpaper) t.copy(shadow = inkShadow(itemInk, LocalHomeShadow.current, need)) else t
+                }
                 Box(Modifier.padding(horizontal = pad.width, vertical = pad.height)) {
                     // The grid is placed left to right in every language; what's in each item reads in the phone's own direction.
-                    CompositionLocalProvider(LocalLayoutDirection provides LocalContentDirection.current, LocalShelfReach provides (HOME_SIDE_MARGIN + pad.width)) {
+                    CompositionLocalProvider(
+                        LocalLayoutDirection provides LocalContentDirection.current, LocalShelfReach provides (HOME_SIDE_MARGIN + pad.width),
+                        LocalInkHelp provides need, androidx.compose.material3.LocalTextStyle provides wallStyle,
+                    ) {
                         if (cell.kind.isBuiltInWidget) CappedText { CellContent(cell, DpSize(size.width - pad.width * 2, size.height - pad.height * 2), env, itemInk, homeIconSize(s, cell.spanX, cell.spanY, cw, ch)) { w, h -> editor.natural[cell.id] = w to h } }
                         else CellContent(cell, DpSize(size.width - pad.width * 2, size.height - pad.height * 2), env, itemInk, homeIconSize(s, cell.spanX, cell.spanY, cw, ch)) { w, h -> editor.natural[cell.id] = w to h }
                     }

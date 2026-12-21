@@ -40,6 +40,14 @@ enum class HourFormat { System, H12, H24 }
 enum class DateStyle { Short, Long, Numeric }
 enum class HomeAlign { Start, Center, End }
 enum class ShelfTap { Peek, Open }
+/**
+ * What helps text read on the wallpaper. Nothing is ever drawn on the wallpaper itself: Shadow puts a soft shadow
+ * under light text; Glow wraps the letters in a halo of the opposite tone, stronger only where the picture behind
+ * them is busy.
+ */
+enum class WallText(val title: String) { Plain("None"), Shadow("Soft shadow"), Glow("Adaptive glow") }
+/** Where a moving app page (Orbit, Cloud, Globe, Current) sits in its space. */
+enum class FieldPlace(val title: String) { High("High"), Middle("Middle"), Low("Low") }
 /** How the shelf shows what's waiting: app icons in a pill, or each notification as a card in a stack. */
 enum class ShelfLook(val title: String) { Pill("Icons"), Deck("Card stack") }
 /** How the shelf lays out its apps: by its shape, or always in a row or a column. */
@@ -181,6 +189,8 @@ data class Settings(
     val homeTextColor: Int? = null,
     /** A soft shadow under light text on the wallpaper, for reading over busy pictures. */
     val homeShadow: Boolean = true,
+    /** How text on the wallpaper is helped to read; only while [homeShadow] is on (see [wallTextHelp]). */
+    val wallText: WallText = WallText.Shadow,
     /** App and folder labels on home, in sp. */
     val homeLabelSize: Int = 12,
     val pageDots: PageDots = PageDots.Dots,
@@ -344,6 +354,7 @@ data class Settings(
     @Personal val shelfExcluded: Set<String> = emptySet(),
     val shelfTap: ShelfTap = ShelfTap.Peek,
     val shelfLook: ShelfLook = ShelfLook.Pill,
+    val fieldPlace: FieldPlace = FieldPlace.Middle,
     val shelfNewestFirst: Boolean = true,
     val shelfLayout: ShelfLayout = ShelfLayout.Auto,
     /** Against the left or right side of home, the shelf reaches the screen's edge and flows into it. */
@@ -519,3 +530,6 @@ fun Settings.withColours(colours: Map<String, Int>): Settings =
 
 /** The settings as the theme shows them: in the dark theme, its own colours when it has them. */
 fun Settings.forTheme(dark: Boolean): Settings = darkColours?.takeIf { dark }?.let { withColours(it) } ?: this
+
+/** What helps text read on the wallpaper: none once the shadow is turned off, as it was before there was a choice. */
+val Settings.wallTextHelp: WallText get() = if (!homeShadow) WallText.Plain else wallText

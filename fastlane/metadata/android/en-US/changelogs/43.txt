@@ -1,0 +1,7 @@
+2.5.0 beta 3
+- Nothing behind "None": widgets with no background, pinned apps, the clock and your intention no longer get a coloured oval shade behind them.
+- Readability, in Look and feel: None, Soft shadow, or Adaptive glow, a halo around the letters themselves that grows only where the wallpaper behind is busy. It reaches widgets with no background too, and nothing is drawn on the wallpaper.
+- Four new app pages: Orbit (two rings you spin; drag out from the middle for A to Z), Cloud (an endless field you pan), Globe (a sphere you roll) and Current (a wave of apps flowing past). Placement puts them high, in the middle or low, in reach of your thumb.
+- Notification shelf as a card stack: flick through your notifications on home, tap to fan the deck out, scrub along the right edge, then open or dismiss.
+- Pinned apps shown as icons can run down the side as well as across.
+- Cleaner logos in tonal and two-tone icons: smoother edges, solid parts kept whole, panels cut out cleanly.

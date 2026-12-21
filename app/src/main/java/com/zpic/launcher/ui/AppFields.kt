@@ -100,10 +100,11 @@ internal fun wrapAround(x: Float, n: Float) = mod(x + n / 2f, n) - n / 2f
 internal fun smooth(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * (3f - 2f * t) }
 
 /** A field of [n] apps in a [w] by [h] dp space, its icons scaled by [unit]. Shapes that take work are made once here. */
-internal class FieldShape(val mode: DrawerMode, val n: Int, val w: Float, val h: Float, val unit: Float) {
+internal class FieldShape(val mode: DrawerMode, val n: Int, val w: Float, val h: Float, val unit: Float, place: Int = 0) {
     val s = min(w, h)
     val cx = w / 2f
-    val cy = h / 2f
+    /** The middle of the field: raised or lowered by [place] (-1 high, 1 low) into the room a tall screen leaves. */
+    val cy = h / 2f + place.coerceIn(-1, 1) * max(0f, (h - s * .95f) / 2f) * .86f
 
     // Orbit: how many apps each ring holds. Fewer than a ring's worth sit on one ring; more spill onto a second inside it.
     val outer: Int
@@ -283,7 +284,8 @@ internal fun AppField(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = maxWidth.value; val h = maxHeight.value
         val unit = (settings.iconSize / 56f).coerceIn(.84f, 1.18f)
-        val shape = remember(mode, apps.size, w, h, unit) { FieldShape(mode, apps.size, w, h, unit) }
+        val place = when (settings.fieldPlace) { com.zpic.launcher.data.FieldPlace.High -> -1; com.zpic.launcher.data.FieldPlace.Middle -> 0; com.zpic.launcher.data.FieldPlace.Low -> 1 }
+        val shape = remember(mode, apps.size, w, h, unit, place) { FieldShape(mode, apps.size, w, h, unit, place) }
         var pose by remember(mode) { mutableStateOf(FieldPose()) }
         // Kept in place when the list changes under it (an app installed), but never past its end.
         LaunchedEffect(apps.size) { if (apps.isNotEmpty() && pose.cursor >= apps.size) pose = pose.copy(cursor = 0f) }
