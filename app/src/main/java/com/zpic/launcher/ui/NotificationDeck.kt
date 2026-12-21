@@ -58,6 +58,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -164,9 +165,15 @@ internal fun NotificationStack(notes: List<DeckNote>, s: Settings, colors: IconC
     val cardPx = with(density) { cardH.toPx() }
     val peekPx = with(density) { peek.toPx() }
     val deep = scheme.surfaceContainerLowest
+    // The latest list, for a tap that lands after it has changed (one notification replaced by another).
+    val latest by androidx.compose.runtime.rememberUpdatedState(notes)
+    // Which cards are drawn changes only as the stack passes a whole card; where each sits is worked out in its layer,
+    // so a flick moves the cards without rebuilding them.
+    val base by remember { androidx.compose.runtime.derivedStateOf { floor(pos.value).toInt() } }
     Box(
         Modifier.fillMaxSize()
-            .then(if (editing) Modifier else Modifier.pointerInput(n) {
+            // One card has nothing to flick through, so a swipe on it is home's (up for the app pages, say).
+            .then(if (editing || n < 2) Modifier else Modifier.pointerInput(n) {
                 val tracker = VelocityTracker()
                 detectVerticalDragGestures(
                     onDragStart = { tracker.resetTracking() },
@@ -193,31 +200,31 @@ internal fun NotificationStack(notes: List<DeckNote>, s: Settings, colors: IconC
                     scope.launch { pos.snapTo(next.coerceIn(-.4f, n - 1 + .4f)) }
                 }
             })
-            .pointerInput(n, editing) { if (!editing) detectTapGestures { open(notes[nearest(pos.value, n)].note.key) } },
+            .pointerInput(editing) { if (!editing) detectTapGestures { val l = latest; if (l.isNotEmpty()) open(l[nearest(pos.value, l.size)].note.key) } },
     ) {
-        val p = pos.value
-        val lo = (floor(p).toInt() - 1).coerceAtLeast(0)
-        val hi = (floor(p).toInt() + 3).coerceAtMost(n - 1)
+        val lo = (base - 1).coerceAtLeast(0)
+        val hi = (base + 3).coerceAtMost(n - 1)
+        // Back to front: the card leaving at the top is drawn last, over the one now in front.
         for (i in hi downTo lo) {
-            val t = i - p
-            if (t < -1f || t > 2.9f) continue
             val note = notes[i]
             key(note.note.key) {
-                val behind = t.coerceIn(0f, 2f)
-                val scale = if (t < 0) 1f + t * .04f else 1f - behind * .05f
-                // Cards behind sit lower, so their bottom edges show under the front card's.
-                val y = if (t < 0) t * cardPx * .55f else behind * peekPx + cardPx * (1f - scale) / 2f
-                val alpha = if (t < 0) (1f + t * 1.8f).coerceIn(0f, 1f) else (2.9f - t).coerceIn(0f, 1f)
-                val face = (1f - abs(t) * 1.6f).coerceIn(0f, 1f)
                 Box(
-                    Modifier.zIndex(-abs(t)).fillMaxWidth().height(cardH)
-                        .graphicsLayer { translationY = y; scaleX = scale; scaleY = scale; this.alpha = alpha }
+                    Modifier.fillMaxWidth().height(cardH)
+                        .graphicsLayer {
+                            val t = i - pos.value
+                            val behind = t.coerceIn(0f, 2f)
+                            val scale = if (t < 0) 1f + t * .04f else 1f - behind * .05f
+                            // Cards behind sit lower, so their bottom edges show under the front card's.
+                            translationY = if (t < 0) t * cardPx * .55f else behind * peekPx + cardPx * (1f - scale) / 2f
+                            scaleX = scale; scaleY = scale
+                            alpha = if (t < -1f || t > 2.9f) 0f else if (t < 0) (1f + t * 1.8f).coerceIn(0f, 1f) else (2.9f - t).coerceIn(0f, 1f)
+                        }
                         .clip(RoundedCornerShape(24.dp))
                         // Cards further back are a shade deeper, so the stack reads as layers without any outline.
-                        .background(lerp(fill, deep, behind * .3f))
+                        .drawBehind { drawRect(lerp(fill, deep, (i - pos.value).coerceIn(0f, 2f) * .3f)) }
                         .semantics { contentDescription = "${note.app.label(s)}, ${note.note.title}. ${i + 1} of $n" },
                 ) {
-                    StackFace(note, s, colors, i, n, cardH, Modifier.graphicsLayer { this.alpha = face })
+                    StackFace(note, s, colors, i, n, cardH, Modifier.graphicsLayer { alpha = (1f - abs(i - pos.value) * 1.6f).coerceIn(0f, 1f) })
                 }
             }
         }
@@ -265,8 +272,20 @@ internal fun NotificationFan(notes: List<DeckNote>, startKey: String, s: Setting
         if (n == 0) onClose()
         else if (deck.value > n - 1) deck.snapTo((n - 1).toFloat())
     }
-    // A card that flew off comes back if its notification wasn't cleared after all (an app that won't let it go).
-    LaunchedEffect(leaving, n) { if (leaving.isNotEmpty()) { delay(900); leaving = emptySet(); fly.snapTo(0f) } }
+    // Cleared: the cards that flew off are gone, and the next Dismiss works straight away.
+    LaunchedEffect(notes) {
+        val still = leaving.filterTo(HashSet()) { k -> notes.any { it.note.key == k } }
+        if (still.size != leaving.size) { leaving = still; if (still.isEmpty()) fly.snapTo(0f) }
+    }
+    // One that comes back after all belongs to an app that won't let it go: it returns, and says why.
+    LaunchedEffect(leaving) {
+        if (leaving.isEmpty()) return@LaunchedEffect
+        delay(900)
+        if (leaving.isNotEmpty()) {
+            android.widget.Toast.makeText(context, "This notification can't be dismissed here", android.widget.Toast.LENGTH_SHORT).show()
+            leaving = emptySet(); fly.snapTo(0f)
+        }
+    }
     if (n == 0) return
     val front = nearest(deck.value, n)
     val tones = deckTones()
@@ -287,8 +306,10 @@ internal fun NotificationFan(notes: List<DeckNote>, startKey: String, s: Setting
 
     Box(
         Modifier.fillMaxSize().graphicsLayer { alpha = appear.value }.background(Color.Black.copy(alpha = .55f))
-            // A swipe here is the deck's: it mustn't reach home and open the app pages, or pull the shade, under it.
-            .pointerInput(Unit) { detectTapGestures { } }
+            // A tap around the cards puts the deck away; a swipe here is the deck's: it mustn't reach home and open the
+            // app pages, or pull the shade, under it.
+            .pointerInput(Unit) { detectTapGestures { onClose() } }
+            .pointerInput(Unit) { detectDragGestures { change, _ -> change.consume() } }
             .statusBarsPadding().navigationBarsPadding(),
     ) {
         Column(Modifier.fillMaxSize()) {

@@ -567,9 +567,10 @@ private fun ChooseApps(g: GroupView, apps: List<AppEntry>, s: Settings, onDismis
         onDismissRequest = onDismiss,
         title = { Text(g.title) },
         text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                if (!canRemove) Text("To move an app out of Other, pick its group from the app's long-press menu.", Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                sorted.forEach { a ->
+            // Built as it scrolls: with a couple of hundred apps, every row at once stalled the dialog's opening.
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                if (!canRemove) item { Text("To move an app out of Other, pick its group from the app's long-press menu.", Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                items(sorted.size, key = { sorted[it].key }) { i -> val a = sorted[i]
                     val on = a.key in picked
                     val locked = on && !canRemove && a.key in g.keys
                     Row(Modifier.fillMaxWidth().toggleable(on, enabled = !locked, role = androidx.compose.ui.semantics.Role.Checkbox) { if (on) picked.remove(a.key) else picked.add(a.key) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -202,7 +202,7 @@ fun AppMenu(app: AppEntry, settings: Settings, repo: SettingsRepo, onPlace: ((Ap
                 }
             },
             confirmButton = {
-                TextButton({
+                TextButton(enabled = name.isNotBlank(), onClick = {
                     val t = name.trim()
                     if (t.isNotEmpty()) repo.update { s -> s.copy(drawerFolders = s.drawerFolders.map { it.copy(apps = it.apps - app.key) }.filter { it.apps.isNotEmpty() } + DrawerFolder(newId("d"), t, listOf(app.key))) }
                     foldering = false; done()

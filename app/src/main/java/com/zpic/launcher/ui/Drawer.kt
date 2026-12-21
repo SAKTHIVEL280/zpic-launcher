@@ -2,6 +2,8 @@ package com.zpic.launcher.ui
 
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 import androidx.compose.foundation.rememberScrollState
 
@@ -153,6 +155,11 @@ fun AppDrawer(
     onSearchFocused: () -> Unit,
     /** False when the sheet around it paints the background (so the sheet can fade in before its contents). */
     backdrop: Boolean = true,
+    /** Opened part way up the screen, under home (see PagesHeight); [tall] once its handle has raised it all the way. */
+    compact: Boolean = false,
+    tall: Boolean = false,
+    /** The handle was pulled: up (1) to raise the pages, down (-1) to lower or close them, or tapped (0). */
+    onHandle: (Int) -> Unit = {},
 ) = DrawerColours(settings) {
     val colors = MaterialTheme.colorScheme
     // Glyph icons here sit on the drawer surface, not the wallpaper, so they take its ink.
@@ -189,7 +196,7 @@ fun AppDrawer(
     val listLike = pages == DrawerMode.Text
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
-    val currentLetter by remember(rows) {
+    val currentLetter by remember(rows, settings.drawerMode) {
         derivedStateOf {
             // The first row actually in view: the one tucked under the top padding isn't what the eye reads as "here".
             val first = if (settings.drawerMode != DrawerMode.Text) gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.offset.y >= -it.size.height / 2 }?.index ?: gridState.firstVisibleItemIndex
@@ -273,7 +280,9 @@ fun AppDrawer(
     }
     // The status bar, or the camera cutout when the bar is hidden: with it hidden the bar's inset is nothing, and the
     // search bar and first row went under the punch-hole.
-    val statusPad = WindowInsets.statusBars.union(WindowInsets.displayCutout.only(androidx.compose.foundation.layout.WindowInsetsSides.Top)).asPaddingValues()
+    // Compact, the sheet's top is nowhere near the status bar, so it keeps no room for it.
+    val underBar = !compact || tall
+    val statusPad = if (underBar) WindowInsets.statusBars.union(WindowInsets.displayCutout.only(androidx.compose.foundation.layout.WindowInsetsSides.Top)).asPaddingValues() else PaddingValues(0.dp)
     val railOn = settings.rail != RailSide.Off && !isSearching && (pages == DrawerMode.Text || pages == DrawerMode.Icons)
     val railEnd = settings.rail != RailSide.Start
     val searchTop = settings.searchPosition == SearchPosition.Top
@@ -327,7 +336,7 @@ fun AppDrawer(
             val dim by animateFloatAsState(if (arrangingGroup) .28f else 1f, LocalMotion.current.effects(), label = "searchDim")
             Box(Modifier.graphicsLayer { alpha = dim }.then(if (arrangingGroup) Modifier.pointerInput(Unit) { detectTapGestures { } } else Modifier)) {
             SearchBar(
-                query, { query = it }, focus, searchTop,
+                query, { query = it }, focus, searchTop, underBar,
                 onSubmit = { results.firstOrNull()?.let { onLaunch(it.app, null) } ?: if (query.isNotBlank()) onSearchWeb(query) else Unit },
                 onSettings = onSettings,
             )
@@ -335,6 +344,7 @@ fun AppDrawer(
             }
         }
         Column(Modifier.fillMaxSize().imePadding()) {
+            if (compact) PagesHandle(tall, onHandle)
             if (searchTop) searchBar()
             // Custom pages never scroll, so the edge fade only dimmed their first row and their page dots.
             Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(nested).then(if (!isSearching && (pages == DrawerMode.Custom || pages in FIELD_MODES)) Modifier else fade)) {
@@ -351,7 +361,11 @@ fun AppDrawer(
                 when {
                     !isSearching && pages == DrawerMode.Custom -> CustomPages(apps.shownOn(visibility, Surface.AppPages) { it.key }, settings, dots, iconColors, controller, if (searchTop) 0.dp else statusPad.calculateTopPadding(), onLaunch, onMenu, bottom = if (searchTop) navBottom else 0.dp)
                     !isSearching && pages == DrawerMode.Groups -> GroupsPage(apps.shownOn(visibility, Surface.AppPages) { it.key }, settings, dots, iconColors, contentPad, header, onLaunch, onMenu, closes = closes)
-                    !isSearching && pages in FIELD_MODES -> AppField(pages, rows.map { it.app }, settings, dots, iconColors, onLaunch, onMenu)
+                    !isSearching && pages in FIELD_MODES -> Column(Modifier.fillMaxSize().padding(top = if (searchTop) 0.dp else statusPad.calculateTopPadding())) {
+                        // Recent apps first, as on the lists: the field is for finding, the row for what you just used.
+                        if (settings.suggestions) RecentsRow(recent, settings, iconColors, onLaunch, onMenu, slim = true)
+                        Box(Modifier.weight(1f).fillMaxWidth()) { AppField(pages, rows.map { it.app }, settings, dots, iconColors, onLaunch, onMenu, onPull = { controller.drag(-it) }, onPullEnd = { controller.settle(-it) }) }
+                    }
                     listLike -> TextList(rows, listState, settings, dots, touched, contentPad, progress, onLaunch, onMenu, header, searching = isSearching)
                     else -> IconGrid(rows, gridState, settings, dots, touched, iconColors, contentPad, onLaunch, onMenu, header)
                 }
@@ -535,10 +549,10 @@ private fun NoResults(query: String, onSearchWeb: (String) -> Unit) {
 }
 
 @Composable
-private fun SearchBar(query: String, onChange: (String) -> Unit, focus: FocusRequester, top: Boolean, onSubmit: () -> Unit, onSettings: () -> Unit) {
+private fun SearchBar(query: String, onChange: (String) -> Unit, focus: FocusRequester, top: Boolean, underBar: Boolean, onSubmit: () -> Unit, onSettings: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.then(if (top) Modifier.windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout.only(androidx.compose.foundation.layout.WindowInsetsSides.Top))) else Modifier.navigationBarsPadding()).padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().height(56.dp)
+        Modifier.then(if (top && !underBar) Modifier else if (top) Modifier.windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout.only(androidx.compose.foundation.layout.WindowInsetsSides.Top))) else Modifier.navigationBarsPadding()).padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().height(56.dp)
             .clip(CircleShape).background(colors.surfaceContainerHigh)
             // A tap anywhere on the bar starts typing, rather than falling through to what's behind it.
             .pointerInput(Unit) { detectTapGestures { runCatching { focus.requestFocus() } } }
@@ -585,4 +599,33 @@ private fun DrawerColours(settings: Settings, content: @Composable () -> Unit) {
         )
     }
     MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes, content = content)
+}
+
+/**
+ * The grip along the top of compact app pages: drag it up to raise them to full height, down to lower them again or
+ * put them away; a tap does the same as dragging it the way it isn't already.
+ */
+@Composable
+private fun PagesHandle(tall: Boolean, onHandle: (Int) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    var pulled by remember { mutableStateOf(0f) }
+    Box(
+        Modifier.fillMaxWidth()
+            // Below the status bar once raised to the top, so a pull on it isn't taken for the notification shade.
+            .then(if (tall) Modifier.windowInsetsPadding(WindowInsets.statusBars) else Modifier).height(28.dp)
+            .semantics { contentDescription = if (tall) "Lower the app pages" else "Raise the app pages to full height" }
+            .pointerInput(tall) {
+                detectTapGestures { onHandle(0) }
+            }
+            .pointerInput(tall) {
+                androidx.compose.foundation.gestures.detectVerticalDragGestures(
+                    onDragStart = { pulled = 0f },
+                    onDragEnd = { val t = 24.dp.toPx(); if (pulled < -t) onHandle(1) else if (pulled > t) onHandle(-1); pulled = 0f },
+                    onDragCancel = { pulled = 0f },
+                ) { change, dy -> change.consume(); pulled += dy }
+            },
+        Alignment.Center,
+    ) {
+        Box(Modifier.graphicsLayer { translationY = (pulled * .25f).coerceIn(-6.dp.toPx(), 6.dp.toPx()) }.size(40.dp, 4.dp).clip(CircleShape).background(scheme.onSurfaceVariant.copy(alpha = .4f)))
+    }
 }

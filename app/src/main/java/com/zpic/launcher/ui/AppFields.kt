@@ -51,6 +51,8 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -275,20 +277,28 @@ internal fun letterStops(labels: List<String>): List<Pair<Char, Int>> {
 internal fun AppField(
     mode: DrawerMode, apps: List<AppEntry>, settings: Settings, dots: Set<String>, colors: IconColors,
     onLaunch: Launch, onMenu: (AppEntry) -> Unit,
+    /** A pull down from the top edge moves the sheet instead (px, down positive), and its release with its speed (px/s). */
+    onPull: (Float) -> Unit = {}, onPullEnd: (Float) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val motion = LocalMotion.current
     val haptics = LocalHaptics.current
+    if (apps.isEmpty()) {
+        // Still loading, or every app hidden by a focus mode: say so, rather than show an empty space that does nothing.
+        Box(Modifier.fillMaxSize(), Alignment.Center) { Text("No apps to show", color = scheme.onSurfaceVariant, fontSize = 14.sp) }
+        return
+    }
     val labels = remember(apps, settings.renamed) { apps.map { it.label(settings) } }
     val stops = remember(labels) { letterStops(labels) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val w = maxWidth.value; val h = maxHeight.value
+        // In steps, so the keyboard sliding up or the sheet being raised doesn't rebuild the field on every frame.
+        val w = maxWidth.value; val h = (maxHeight.value / 24f).roundToInt() * 24f
         val unit = (settings.iconSize / 56f).coerceIn(.84f, 1.18f)
         val place = when (settings.fieldPlace) { com.zpic.launcher.data.FieldPlace.High -> -1; com.zpic.launcher.data.FieldPlace.Middle -> 0; com.zpic.launcher.data.FieldPlace.Low -> 1 }
         val shape = remember(mode, apps.size, w, h, unit, place) { FieldShape(mode, apps.size, w, h, unit, place) }
         var pose by remember(mode) { mutableStateOf(FieldPose()) }
         // Kept in place when the list changes under it (an app installed), but never past its end.
-        LaunchedEffect(apps.size) { if (apps.isNotEmpty() && pose.cursor >= apps.size) pose = pose.copy(cursor = 0f) }
+        LaunchedEffect(apps.size) { if (!pose.cursor.isFinite() || pose.cursor >= apps.size) pose = pose.copy(cursor = 0f) }
         val frame by remember(shape) { derivedStateOf { shape.spots(pose) } }
         // Which apps are on the field: icons are composed only as they come on, and moving them is all in their layers.
         val shown by remember(shape) { derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) { frame.first.map { it.index }.distinct() } }
@@ -300,11 +310,14 @@ internal fun AppField(
         var pick by remember { mutableIntStateOf(-1) }
         val dialIn by animateFloatAsState(if (dial) 1f else 0f, motion.fastSpatial(), label = "dial")
 
-        // A light tick as each app comes into focus, never more than one a frame or so.
-        LaunchedEffect(shape) {
-            var last = 0L
-            snapshotFlow { focus }.collect { if (shape.snaps) { val now = System.nanoTime(); if (now - last > 45_000_000L) haptics?.tick(); last = now } }
+        // A light tick as each app comes into focus, never more than one a frame or so; none as the page opens.
+        val snaps = shape.snaps
+        LaunchedEffect(mode) {
+            var last = System.nanoTime()
+            snapshotFlow { focus }.drop(1).collect { if (snaps) { val now = System.nanoTime(); if (now - last > 45_000_000L) haptics?.tick(); last = now } }
         }
+        // Gestures keep running while the shape changes under them (the keyboard, the sheet's height): they read it live.
+        val liveShape by androidx.compose.runtime.rememberUpdatedState(shape)
 
         fun snapTo(target: Float) {
             glide?.cancel()
@@ -318,7 +331,7 @@ internal fun AppField(
         }
         fun coast(vu: Float, vv: Float) {
             glide?.cancel()
-            if (motion.reduced) { if (shape.snaps) snapTo(pose.cursor.roundToInt().toFloat()); return }
+            if (motion.reduced) { if (liveShape.snaps) snapTo(pose.cursor.roundToInt().toFloat()); return }
             glide = scope.launch {
                 // Per millisecond, easing off as momentum does; Orbit and Current then settle on the nearest app.
                 val limit = when (mode) { DrawerMode.Cloud -> 2f; DrawerMode.Globe -> .014f; else -> .056f }
@@ -329,9 +342,9 @@ internal fun AppField(
                     val dt = ((now - then) / 1e6f).coerceIn(1f, 35f); then = now
                     val decay = exp(-dt / 162f)
                     u *= decay; v *= decay
-                    pose = shape.shift(pose, u * dt, v * dt)
+                    pose = liveShape.shift(pose, u * dt, v * dt)
                 }
-                if (shape.snaps) snapTo(pose.cursor.roundToInt().toFloat())
+                if (liveShape.snaps) snapTo(pose.cursor.roundToInt().toFloat())
             }
         }
 
@@ -339,18 +352,30 @@ internal fun AppField(
         Box(
             Modifier.fillMaxSize()
                 // A finger coming down stops the field where it is, as a hand on a spinning wheel would.
-                .pointerInput(shape) {
+                .pointerInput(mode) {
                     awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); glide?.cancel() }
                 }
-                .pointerInput(shape, stops) {
+                // For TalkBack, which can't spin a ring: step through the apps one by one, and open the one in focus.
+                .semantics {
+                    customActions = listOf(
+                        androidx.compose.ui.semantics.CustomAccessibilityAction("Next app") { if (snaps) snapTo(pose.cursor.roundToInt() + 1f); true },
+                        androidx.compose.ui.semantics.CustomAccessibilityAction("Previous app") { if (snaps) snapTo(pose.cursor.roundToInt() - 1f); true },
+                        androidx.compose.ui.semantics.CustomAccessibilityAction("Open " + labels.getOrElse(focus) { "" }) { apps.getOrNull(focus)?.let { onLaunch(it, null) }; true },
+                    )
+                }
+                .pointerInput(mode, stops) {
                     var tracker = VelocityTracker()
+                    // Whether this drag is a pull down from the top edge, for the sheet; decided on its first move.
+                    var pull: Boolean? = null
+                    var startY = 0f
                     var angle = 0f
                     var ring = 1
                     var last = 0L
                     var vel = Offset.Zero
                     detectDragGestures(
                         onDragStart = { at ->
-                            tracker = VelocityTracker(); vel = Offset.Zero; last = System.nanoTime()
+                            val shape = liveShape
+                            tracker = VelocityTracker(); vel = Offset.Zero; last = System.nanoTime(); pull = null; startY = at.y
                             val x = at.x / density - shape.cx; val y = at.y / density - shape.cy
                             angle = atan2(y, x)
                             ring = if (shape.inner > 0 && hypot(x, y) < shape.s * .32f) shape.inner else shape.outer.coerceAtLeast(1)
@@ -359,7 +384,8 @@ internal fun AppField(
                             if (dial) haptics?.tick()
                         },
                         onDragEnd = {
-                            if (dial) {
+                            if (pull == true) { pull = null; onPullEnd(tracker.calculateVelocity().y) }
+                            else if (dial) {
                                 dial = false
                                 if (pick >= 0) { haptics?.confirm(); snapTo(stops[pick].second.toFloat()) } else snapTo(pose.cursor.roundToInt().toFloat())
                             } else {
@@ -368,9 +394,14 @@ internal fun AppField(
                                 if (idle) coast(0f, 0f) else coast(vel.x, vel.y)
                             }
                         },
-                        onDragCancel = { dial = false; if (shape.snaps) snapTo(pose.cursor.roundToInt().toFloat()) },
+                        onDragCancel = { if (pull == true) onPullEnd(0f); pull = null; dial = false; if (liveShape.snaps) snapTo(pose.cursor.roundToInt().toFloat()) },
                     ) { change, amount ->
                         change.consume()
+                        val shape = liveShape
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        // Started along the top edge and heading down: the sheet's, as a swipe down closes every app page.
+                        if (pull == null) pull = !dial && startY < 56.dp.toPx() && amount.y > 0f && abs(amount.y) > abs(amount.x) * 1.2f
+                        if (pull == true) { onPull(amount.y); return@detectDragGestures }
                         val now = System.nanoTime()
                         val dt = ((now - last) / 1e6f).coerceIn(5f, 64f); last = now
                         val x = change.position.x / density - shape.cx; val y = change.position.y / density - shape.cy
@@ -441,12 +472,15 @@ internal fun AppField(
                         .then(if (app != null) Modifier.semantics { contentDescription = "Open " + app.label(settings) }.combinedClickable(onLongClick = { onMenu(app) }) { onLaunch(app, null) } else Modifier),
                     Alignment.Center,
                 ) {
-                    AnimatedContent(focus, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "focus") { f ->
+                    // Capped, so large text still fits inside the circle instead of being cut by it.
+                    CappedText(1.1f) { AnimatedContent(focus, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "focus") { f ->
                         Column(Modifier.padding(horizontal = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(labels.getOrElse(f) { "" }, color = scheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, lineHeight = 18.sp)
+                            Text(labels.getOrElse(f) { "" }, color = scheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = if (shape.inner > 0) 1 else 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, lineHeight = 18.sp)
                             Text("${f + 1} / ${apps.size}", Modifier.padding(top = 2.dp), color = scheme.onSurfaceVariant, fontSize = 11.sp, letterSpacing = .4.sp)
+                            // The A to Z dial, said where it starts: drag out from here.
+                            if (stops.size > 1) Text("drag out · A–Z", Modifier.padding(top = 3.dp), color = scheme.primary.copy(alpha = .8f), fontSize = 10.sp, letterSpacing = .3.sp, maxLines = 1)
                         }
-                    }
+                    } }
                 }
             }
             // A to Z: letters around the ring, the one pointed at lit, and its first app named in the middle.
@@ -475,11 +509,11 @@ internal fun AppField(
             }
             // The app in focus, by name, along the bottom; Orbit names it in its middle instead.
             if (mode != DrawerMode.Orbit && apps.isNotEmpty()) {
-                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)) {
+                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp, start = 24.dp, end = 24.dp)) {
                     AnimatedContent(focus, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "cue") { f ->
                         Text(
                             if (f in labels.indices) "${labels[f]}   ·   ${f + 1} / ${apps.size}" else "",
-                            color = scheme.onSurfaceVariant, fontSize = 13.sp, letterSpacing = .2.sp, maxLines = 1,
+                            color = scheme.onSurfaceVariant, fontSize = 13.sp, letterSpacing = .2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

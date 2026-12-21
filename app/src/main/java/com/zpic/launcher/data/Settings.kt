@@ -64,6 +64,13 @@ enum class IconSide(val title: String) { Auto("Automatic"), Left("Left"), Right(
  * sphere you roll (Globe) and a wave that flows past (Current); see AppFields.kt.
  */
 enum class DrawerMode { Text, Icons, Custom, Groups, Orbit, Cloud, Globe, Current }
+/** The app pages that move as a field of apps rather than scroll as a list. */
+val DrawerMode.moves: Boolean get() = this == DrawerMode.Orbit || this == DrawerMode.Cloud || this == DrawerMode.Globe || this == DrawerMode.Current
+/**
+ * How tall the app pages open. Compact rises only part way, home staying in view above it: drag its handle up for
+ * the full height. Automatic is compact for the moving pages, which need little room, and full for the lists.
+ */
+enum class PagesHeight(val title: String) { Auto("Automatic"), Full("Full screen"), Compact("Compact") }
 enum class RailSide { End, Start, Off }
 enum class IconStyle { System, Tonal, Surface, TwoTone, Ghost, Monogram }
 /** How home pages move past each other when swiped. */
@@ -355,6 +362,7 @@ data class Settings(
     val shelfTap: ShelfTap = ShelfTap.Peek,
     val shelfLook: ShelfLook = ShelfLook.Pill,
     val fieldPlace: FieldPlace = FieldPlace.Middle,
+    val pagesHeight: PagesHeight = PagesHeight.Auto,
     val shelfNewestFirst: Boolean = true,
     val shelfLayout: ShelfLayout = ShelfLayout.Auto,
     /** Against the left or right side of home, the shelf reaches the screen's edge and flows into it. */
@@ -533,3 +541,9 @@ fun Settings.forTheme(dark: Boolean): Settings = darkColours?.takeIf { dark }?.l
 
 /** What helps text read on the wallpaper: none once the shadow is turned off, as it was before there was a choice. */
 val Settings.wallTextHelp: WallText get() = if (!homeShadow) WallText.Plain else wallText
+
+/** Whether the app pages open compact, part way up the screen (see [PagesHeight]). */
+val Settings.pagesCompact: Boolean get() = when (pagesHeight) { PagesHeight.Auto -> drawerMode.moves; PagesHeight.Full -> false; PagesHeight.Compact -> true }
+
+/** How much of the screen compact app pages take. */
+const val COMPACT_PAGES = .6f

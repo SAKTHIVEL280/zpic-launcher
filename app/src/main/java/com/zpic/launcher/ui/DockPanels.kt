@@ -118,7 +118,14 @@ private fun CalendarPanel() {
     Column {
         PanelTitle("Coming up", "Open calendar") { SystemActions.openCalendar(context) }
         when {
-            !allowed -> Text("Allow calendar access in Customize, Permissions to see your events here.", color = scheme.onSurfaceVariant, fontSize = 14.sp)
+            !allowed -> Column {
+                Text("Allow calendar access to see your events here.", color = scheme.onSurfaceVariant, fontSize = 14.sp)
+                // Straight to the page that asks, rather than directions to find it.
+                androidx.compose.material3.FilledTonalButton({
+                    SystemActions.start(context, android.content.Intent(context, com.zpic.launcher.ui.settings.SettingsActivity::class.java)
+                        .putExtra(com.zpic.launcher.ui.settings.SettingsActivity.ROUTE, "Permissions").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }, Modifier.padding(top = 8.dp)) { Text("Allow") }
+            }
             events.isEmpty() -> Text("Nothing today or tomorrow.", color = scheme.onSurfaceVariant, fontSize = 14.sp)
             else -> {
                 val time = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }

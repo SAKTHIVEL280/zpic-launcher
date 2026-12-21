@@ -168,6 +168,7 @@ import com.zpic.launcher.data.ClockWeight
 import com.zpic.launcher.data.DateStyle
 import com.zpic.launcher.data.DrawerMode
 import com.zpic.launcher.data.wallTextHelp
+import com.zpic.launcher.data.moves
 
 import com.zpic.launcher.data.FavStyle
 import com.zpic.launcher.data.FontChoice
@@ -1475,6 +1476,13 @@ private fun AppsPage(s: Settings, up: Up) {
                 DrawerMode.Current -> "Current: a wave of apps flowing past"
             }
         }, onPick = { v -> up { it.copy(drawerMode = v) } })
+        Choice("Height", com.zpic.launcher.data.PagesHeight.entries, s.pagesHeight, { it.title },
+            hint = when (s.pagesHeight) {
+                com.zpic.launcher.data.PagesHeight.Auto -> if (s.drawerMode.moves) "Compact for this page: it rises part way, home staying in view. Drag its handle up for the full screen" else "Full screen for lists; compact for Orbit, Cloud, Globe and Current"
+                com.zpic.launcher.data.PagesHeight.Full -> "The app pages cover the whole screen"
+                com.zpic.launcher.data.PagesHeight.Compact -> "They rise part way, home staying in view above. Drag the handle up for the full screen; tap home to put them away"
+            },
+            onPick = { v -> up { it.copy(pagesHeight = v) } })
         if (Shown.Rail(s)) {
             Choice("A to Z rail", RailSide.entries, s.rail, { when (it) { RailSide.End -> "Right"; RailSide.Start -> "Left"; RailSide.Off -> "Off" } }, onPick = { v -> up { it.copy(rail = v) } })
         }
@@ -1494,7 +1502,16 @@ private fun AppsPage(s: Settings, up: Up) {
         if (Shown.Groups(s)) Note("Grouped by what apps are for", "Always in the same order. Long-press an app to move it to another group.")
         if (Shown.Groups(s)) Toggle("Category chips", "A row of chips above the groups: tap one to see only that group", s.groupChips) { v -> up { it.copy(groupChips = v) } }
         if (Shown.CustomPages(s)) Note("Hold and drag an app to any cell", "Hold at the edge to change page.") {
-            FilledTonalButton({ up { it.copy(customSlots = emptyMap()) } }) { Text("Sort A to Z") }
+            // Asked first: one tap used to wipe a hand-made arrangement for good.
+            var sorting by remember { mutableStateOf(false) }
+            FilledTonalButton({ sorting = true }) { Text("Sort A to Z") }
+            if (sorting) androidx.compose.material3.AlertDialog(
+                onDismissRequest = { sorting = false },
+                title = { Text("Sort A to Z?") },
+                text = { Text("Every app goes back into A to Z order. The way you've arranged your custom pages will be lost.") },
+                confirmButton = { TextButton({ sorting = false; up { it.copy(customSlots = emptyMap()) } }) { Text("Sort") } },
+                dismissButton = { TextButton({ sorting = false }) { Text("Cancel") } },
+            )
         }
     }
     Group("Size") {

@@ -1321,7 +1321,10 @@ fun HomePages(
     var colouring by remember { mutableStateOf<HomeCell?>(null) }
     var clockColouring by remember { mutableStateOf(false) }
     // Home closes every sheet and question on home, not only some of them.
-    LaunchedEffect(home) { if (home > 0) { quick = null; colouring = null; clockColouring = false; deleting = null } }
+    LaunchedEffect(home) { if (home > 0) { quick = null; colouring = null; clockColouring = false; deleting = null; noting = null; counting = null; gridOpen = false } }
+    // The app pages coming up over home put away what was open on it, so Back goes to the pages, not to something hidden.
+    val covered = LocalHomeCovered.current
+    LaunchedEffect(covered) { if (covered) { folder = null; peeking = null; fanAt = null } }
     // Done on an empty page goes back to the main one, rather than leave home showing nothing.
     LaunchedEffect(editor.editing) {
         if (!editor.editing && items.none { it.page == pager.currentPage } && pager.currentPage != s.homeMain) {
@@ -1331,7 +1334,8 @@ fun HomePages(
     // Leaving home (an app opened, the screen off) ends arranging, as the system launcher does.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(lifecycle) {
-        val watch = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) editor.close() }
+        // What was open over home goes too, so home is plain to come back to.
+        val watch = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) { editor.close(); folder = null; peeking = null; fanAt = null } }
         lifecycle.lifecycle.addObserver(watch)
         onDispose { lifecycle.lifecycle.removeObserver(watch) }
     }
@@ -1974,8 +1978,16 @@ private fun Dock(
     if (docked.isEmpty() && !s.dockSearch && panels.isEmpty() && !s.dockMusic) return
     val openSearch = LocalOpenSearch.current
     var panel by remember { mutableStateOf<DockPanel?>(null) }
-    if (editing && panel != null) panel = null
-    BackHandler(enabled = panel != null) { panel = null }
+    // Put away while arranging, under the app pages and once home is left, so it's never found open later.
+    val covered = LocalHomeCovered.current
+    if ((editing || covered) && panel != null) panel = null
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val watch = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) panel = null }
+        owner.lifecycle.addObserver(watch)
+        onDispose { owner.lifecycle.removeObserver(watch) }
+    }
+    BackHandler(enabled = panel != null && !covered) { panel = null }
     // What's playing and the music player, kept as one item for the dock: it isn't on home's grid.
     val musicCell = remember { HomeCell("dock-music", HomeKind.Media, col = 0, row = 0, style = MusicStyle.Bar.name) }
     val background = when (s.dockStyle) {

@@ -133,6 +133,7 @@ internal val settingsIndex: List<SettingEntry> = listOf(
     SettingEntry("Reset home screen", "Home screen", "start over default layout", row = "Start over"),
     // App pages
     SettingEntry("Placement", "App pages", "orbit cloud globe current position high middle low thumb reach", shownWhen = Shown.Field, choices = com.zpic.launcher.data.FieldPlace.entries.map { it.title }),
+    SettingEntry("Height", "App pages", "compact half sheet partial full screen size less space peek handle", choices = com.zpic.launcher.data.PagesHeight.entries.map { it.title }),
     SettingEntry("App page", "App pages", "drawer app list smart groups custom pages icons names orbit rings cloud globe sphere current wave"),
     SettingEntry("A to Z rail", "App pages", "alphabet scroll letters", shownWhen = Shown.Rail),
     SettingEntry("Sort custom pages A to Z", "App pages", "custom pages drag", shownWhen = Shown.CustomPages, row = "Hold and drag an app to any cell"),

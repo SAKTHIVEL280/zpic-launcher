@@ -142,9 +142,26 @@ private fun ago(at: Long): String {
 
 /** Set apart on its own tonal sheet, so it reads as history and not as more of the list. */
 @Composable
-fun RecentsRow(recent: List<RecentApp>, s: Settings, colors: IconColors, onLaunch: Launch, onMenu: (AppEntry) -> Unit) {
+fun RecentsRow(recent: List<RecentApp>, s: Settings, colors: IconColors, onLaunch: Launch, onMenu: (AppEntry) -> Unit, slim: Boolean = false) {
     if (recent.isEmpty()) return
     val scheme = MaterialTheme.colorScheme
+    // Slim, over the moving pages, where room is short: just the icons in a quiet strip, named for TalkBack.
+    if (slim) {
+        LazyRow(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(CircleShape).background(scheme.surfaceContainerHigh),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(recent, key = { it.app.key }) { r ->
+                val source = remember { MutableInteractionSource() }
+                val pressed by source.collectIsPressedAsState()
+                val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+                Box(Modifier.animateItem().onPlaced { coords[0] = it }.combinedClickable(source, null, onLongClick = { onMenu(r.app) }) { onLaunch(r.app, coords[0]?.toRect()) }) {
+                    AppIcon(r.app, s, 40, colors, pressed = pressed, named = true)
+                }
+            }
+        }
+        return
+    }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 16.dp)
             .clip(RoundedCornerShape(28.dp)).background(scheme.surfaceContainerHigh).padding(vertical = 14.dp),
@@ -194,7 +211,9 @@ fun CustomPages(
     val slots = remember(sorted, s.customSlots) { placeApps(sorted.map { it.key }, s.customSlots) }
     val used = (slots.values.maxOrNull() ?: 0) / perPage + 1
     var dragging by remember { mutableStateOf<String?>(null) }
-    val pageCount = if (dragging != null) used + 1 else used
+    // A spare page to carry an app onto, only once it's really being carried: a hold that opens the menu adds none.
+    var carried by remember { mutableStateOf(false) }
+    val pageCount = if (dragging != null && carried) used + 1 else used
     val pager = rememberPagerState { pageCount }
     var pointer by remember { mutableStateOf(Offset.Zero) }
     var gridOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -256,7 +275,7 @@ fun CustomPages(
                                         detectDragGesturesAfterLongPress(
                                             onDragStart = { o ->
                                                 haptics?.longPress()
-                                                dragging = a.key; moved = false; travel = 0f; fling.resetTracking()
+                                                dragging = a.key; moved = false; carried = false; travel = 0f; fling.resetTracking()
                                                 pointer = (coords[0]?.positionInRoot() ?: Offset.Zero) + o
                                             },
                                             onDragEnd = {
@@ -286,7 +305,7 @@ fun CustomPages(
                                             pointer += delta
                                             // Moved only once past the touch slop, so a held finger's tremble still opens the menu.
                                             travel += delta.getDistance()
-                                            if (travel > viewConfiguration.touchSlop) moved = true
+                                            if (travel > viewConfiguration.touchSlop) { moved = true; carried = true }
                                         }
                                     }
                                     .clickable(source, null, enabled = dragging == null) { onLaunch(a, coords[0]?.toRect()) },

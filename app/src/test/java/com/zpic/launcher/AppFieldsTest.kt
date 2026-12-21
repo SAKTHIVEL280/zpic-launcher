@@ -1,6 +1,7 @@
 package com.zpic.launcher
 
 import com.zpic.launcher.data.DrawerMode
+import com.zpic.launcher.data.pagesCompact
 import com.zpic.launcher.ui.FieldPose
 import com.zpic.launcher.ui.FieldShape
 import com.zpic.launcher.ui.letterStops
@@ -57,6 +58,14 @@ class AppFieldsTest {
         assertTrue(busy.blurRadius > calm.blurRadius && busy.color.alpha > calm.color.alpha)
         // Dark text gets a light halo, never a dark one.
         assertTrue(com.zpic.launcher.ui.inkShadow(androidx.compose.ui.graphics.Color.Black, com.zpic.launcher.data.WallText.Glow, .5f)!!.color.red > .9f)
+    }
+
+    @Test fun movingPagesOpenCompactUnlessAskedOtherwise() {
+        val s = com.zpic.launcher.data.Settings()
+        assertTrue(!s.copy(drawerMode = DrawerMode.Text).pagesCompact)
+        assertTrue(s.copy(drawerMode = DrawerMode.Orbit).pagesCompact)
+        assertTrue(!s.copy(drawerMode = DrawerMode.Orbit, pagesHeight = com.zpic.launcher.data.PagesHeight.Full).pagesCompact)
+        assertTrue(s.copy(drawerMode = DrawerMode.Icons, pagesHeight = com.zpic.launcher.data.PagesHeight.Compact).pagesCompact)
     }
 
     @Test fun movingWrapsAroundTheList() {
