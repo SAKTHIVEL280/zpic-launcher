@@ -57,7 +57,7 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash -c 'set -o pipefail; ./gradlew :app:connectedDebugAndroidTest --continue 2>&1 | tee device.log; s=$?; adb pull /data/local/tmp/icon-sheet.png icon-sheet.png || true; exit $s'
+          script: bash -c 'set -o pipefail; ./gradlew :app:connectedDebugAndroidTest --continue 2>&1 | tee device.log; s=$?; adb pull /data/local/tmp/icon-sheet.png icon-sheet.png || true; mkdir -p shots; for f in compact-orbit compact-cloud compact-globe compact-current compact-raised compact-text full-icons; do adb pull /data/local/tmp/$f.png shots/$f.png || true; done; exit $s'
       - name: Report what failed
         if: failure()
         run: cat build.log device.log > all.log 2>/dev/null || true; .github/report-failures.sh all.log
@@ -75,6 +75,12 @@ jobs:
           git -C /tmp/previews add -A
           git -C /tmp/previews commit -q -m "Icon sheet for $short"
           git -C /tmp/previews push -q origin HEAD:icon-previews
+      # What the compact app pages look like on the emulator, as the device tests left them.
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('shots/*.png') != ''
+        with:
+          name: compact-pages-screens
+          path: shots/
       - uses: actions/upload-artifact@v4
         if: always()
         with:
