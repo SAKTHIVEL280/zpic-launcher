@@ -1,0 +1,4 @@
+2.5.0 beta 5
+- Compact app pages look right in every style: Names only, Icons with labels and Smart groups show recent apps as a slim strip instead of a big card, and Custom pages always open full screen.
+- Typing in search, compact app pages rise to the full screen so the results aren't squeezed under the keyboard, and settle back when it closes.
+- Compact app pages are now tried on an Android emulator with every change.

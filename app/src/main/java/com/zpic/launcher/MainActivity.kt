@@ -52,6 +52,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import com.zpic.launcher.data.pagesCompact
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.onPlaced
@@ -359,7 +361,10 @@ class MainActivity : ComponentActivity() {
         val compactPages = settings.pagesCompact
         var pagesTall by remember { mutableStateOf(false) }
         LaunchedEffect(drawerShown) { if (!drawerShown) pagesTall = false }
-        val tallness by androidx.compose.animation.core.animateFloatAsState(if (!compactPages || pagesTall) 1f else com.zpic.launcher.data.COMPACT_PAGES, motion.settle(), label = "pagesHeight")
+        // Typing, they rise all the way: under the keyboard, part of the screen left only a sliver for the results.
+        val typing = WindowInsets.isImeVisible
+        val raisedNow = pagesTall || typing
+        val tallness by androidx.compose.animation.core.animateFloatAsState(if (!compactPages || raisedNow) 1f else com.zpic.launcher.data.COMPACT_PAGES, motion.settle(), label = "pagesHeight")
         // 0 while compact, 1 at full height: how far home has given way to the pages.
         val raised = { ((tallness - com.zpic.launcher.data.COMPACT_PAGES) / (1f - com.zpic.launcher.data.COMPACT_PAGES)).coerceIn(0f, 1f) }
         LaunchedEffect(light, drawerUp, settings.themeMode, settings.pureBlack, settings.drawerColor, settings.drawerOpacity) {
@@ -686,7 +691,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 // The sheet arrives first and its contents follow, so the list never floats over home's widgets mid-pull.
                 Box(Modifier.graphicsLayer { alpha = ((drawer.value - .28f) / .32f).coerceIn(0f, 1f) }) {
-                    AppDrawer(backdrop = false, compact = compactPages, tall = pagesTall,
+                    AppDrawer(backdrop = false, compact = compactPages, tall = raisedNow,
                         onHandle = { d -> when { d > 0 -> pagesTall = true; d < 0 && pagesTall -> pagesTall = false; d < 0 -> drawer.close(); else -> pagesTall = !pagesTall } },
                         apps = apps, settings = settings, visibility = visibility, dots = dots, controller = drawer, haptics = haptics, onLaunch = open,
                         onMenu = { haptics.longPress(); menu = it },
