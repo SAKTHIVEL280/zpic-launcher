@@ -66,6 +66,7 @@ class AppFieldsTest {
         assertTrue(s.copy(drawerMode = DrawerMode.Orbit).pagesCompact)
         assertTrue(!s.copy(drawerMode = DrawerMode.Orbit, pagesHeight = com.zpic.launcher.data.PagesHeight.Full).pagesCompact)
         assertTrue(s.copy(drawerMode = DrawerMode.Icons, pagesHeight = com.zpic.launcher.data.PagesHeight.Compact).pagesCompact)
+        assertTrue(!s.copy(drawerMode = DrawerMode.Custom, pagesHeight = com.zpic.launcher.data.PagesHeight.Compact).pagesCompact)
     }
 
     @Test fun movingWrapsAroundTheList() {

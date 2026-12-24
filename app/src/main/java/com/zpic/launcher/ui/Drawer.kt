@@ -352,7 +352,7 @@ fun AppDrawer(
                 val progress = { controller.value }
                 // One list slot holds all of these, so they must stack or they'd draw over each other.
                 val header: @Composable () -> Unit = { Column(Modifier.fillMaxWidth()) {
-                    if (settings.suggestions && !isSearching) RecentsRow(recent, settings, iconColors, onLaunch, onMenu)
+                    if (settings.suggestions && !isSearching) RecentsRow(recent, settings, iconColors, onLaunch, onMenu, slim = compact && !tall)
                     if (isSearching) evalMath(query)?.let { MathRow(formatNumber(it)) }
                     if (isSearching) SearchExtras(query, settings)
                     if (!isSearching && settings.drawerFolders.isNotEmpty()) FolderRow(settings, remember(apps, visibility) { apps.shownOn(visibility, Surface.AppPages) { it.key }.mapTo(HashSet()) { it.key } }) { openFolder = it }

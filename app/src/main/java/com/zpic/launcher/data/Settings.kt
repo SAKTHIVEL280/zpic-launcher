@@ -561,7 +561,8 @@ fun Settings.forTheme(dark: Boolean): Settings = darkColours?.takeIf { dark }?.l
 val Settings.wallTextHelp: WallText get() = if (!homeShadow) WallText.Plain else wallText
 
 /** Whether the app pages open compact, part way up the screen (see [PagesHeight]). */
-val Settings.pagesCompact: Boolean get() = when (pagesHeight) { PagesHeight.Auto -> drawerMode.moves; PagesHeight.Full -> false; PagesHeight.Compact -> true }
+// Custom pages are a fixed grid of whole pages: squeezed into part of the screen, their apps crowded together.
+val Settings.pagesCompact: Boolean get() = drawerMode != DrawerMode.Custom && when (pagesHeight) { PagesHeight.Auto -> drawerMode.moves; PagesHeight.Full -> false; PagesHeight.Compact -> true }
 
 /** How much of the screen compact app pages take. */
 const val COMPACT_PAGES = .6f

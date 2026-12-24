@@ -1480,7 +1480,7 @@ private fun AppsPage(s: Settings, up: Up) {
             hint = when (s.pagesHeight) {
                 com.zpic.launcher.data.PagesHeight.Auto -> if (s.drawerMode.moves) "Compact for this page: it rises part way, home staying in view. Drag its handle up for the full screen" else "Full screen for lists; compact for Orbit, Cloud, Globe and Current"
                 com.zpic.launcher.data.PagesHeight.Full -> "The app pages cover the whole screen"
-                com.zpic.launcher.data.PagesHeight.Compact -> "They rise part way, home staying in view above. Drag the handle up for the full screen; tap home to put them away"
+                com.zpic.launcher.data.PagesHeight.Compact -> "They rise part way, home staying in view above. Drag the handle up for the full screen; tap home to put them away. Custom pages always open full screen"
             },
             onPick = { v -> up { it.copy(pagesHeight = v) } })
         if (Shown.Rail(s)) {
