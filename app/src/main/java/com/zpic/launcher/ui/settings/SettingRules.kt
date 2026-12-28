@@ -12,6 +12,7 @@ import com.zpic.launcher.data.Palette
 import com.zpic.launcher.data.Settings
 import com.zpic.launcher.data.colours
 import com.zpic.launcher.data.gridOf
+import com.zpic.launcher.data.pagesCompact
 
 /**
  * What makes a settings row show, written once: the check its page makes ([invoke]) and the words search says it in
@@ -54,6 +55,7 @@ internal object Shown {
     val Rail = ShownWhen("App page is names or icons") { it.drawerMode == DrawerMode.Text || it.drawerMode == DrawerMode.Icons }
     val Groups = ShownWhen("App page is Smart groups") { it.drawerMode == DrawerMode.Groups }
     val Field = ShownWhen("App page is Orbit, Cloud, Globe or Current") { it.drawerMode == DrawerMode.Orbit || it.drawerMode == DrawerMode.Cloud || it.drawerMode == DrawerMode.Globe || it.drawerMode == DrawerMode.Current }
+    val CompactPages = ShownWhen("the app pages open compact") { it.pagesCompact }
     val CustomPages = ShownWhen("App page is Custom pages") { it.drawerMode == DrawerMode.Custom }
     val NamesOnly = ShownWhen("App page is names only") { it.drawerMode == DrawerMode.Text }
     val PagesShowIcons = ShownWhen("the pages show icons") { it.drawerMode != DrawerMode.Text }

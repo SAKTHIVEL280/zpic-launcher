@@ -135,6 +135,8 @@ fun GroupsPage(
     header: @Composable () -> Unit, onLaunch: Launch, onMenu: (AppEntry) -> Unit,
     /** Counts the app pages closing: arranging a group ends with them. */
     closes: Int = 0,
+    /** The list's scroll, held by the app pages so their edge fades know when there's more above or below. */
+    state: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
 ) {
     val repo = (LocalContext.current.applicationContext as ZpicApp).settings
     val byKey = remember(apps) { apps.associateBy { it.key } }
@@ -145,7 +147,6 @@ fun GroupsPage(
     }
     val groups = remember(inputs, s.groupOverrides, s.customGroups, s.groupOrder, s.groupSort, s.groupAppOrder) { groupsFor(inputs, s) }
     val closed = closedGroups
-    val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var naming by remember { mutableStateOf<GroupView?>(null) }
     var creating by remember { mutableStateOf(false) }
@@ -393,20 +394,9 @@ private fun GroupScrollbar(state: LazyListState, groups: List<GroupView>, firstG
     var dragAt by remember { mutableFloatStateOf(0f) }
     var target by remember { mutableIntStateOf(-1) }
     val scrollable by remember { derivedStateOf { state.canScrollForward || state.canScrollBackward } }
-    // How far down the list is, from its own layout: whole items passed plus the part of the first one shown.
-    val position by remember {
-        derivedStateOf {
-            val info = state.layoutInfo
-            val first = info.visibleItemsInfo.firstOrNull()
-            val total = info.totalItemsCount
-            if (first == null || total <= 1) 0f
-            else {
-                val visible = info.visibleItemsInfo.size.coerceAtLeast(1)
-                val passed = first.index + (-first.offset).toFloat() / first.size.coerceAtLeast(1)
-                (passed / (total - visible).coerceAtLeast(1)).coerceIn(0f, 1f)
-            }
-        }
-    }
+    // How far down the list is, from the pixels above and below the viewport. Counted in items before, the cards'
+    // very different heights made the thumb jump about near the end and stop short of the bottom, or hit it early.
+    val position by remember { derivedStateOf { scrolledShare(state) } }
     if (!scrollable || groups.isEmpty()) return
     val shown by animateFloatAsState(if (dragging || state.isScrollInProgress) 1f else .4f, motion.effects(), label = "bar")
     val thumbWidth by animateDpAsState(if (dragging) 8.dp else 4.dp, motion.fastSpatial(), label = "thumb")

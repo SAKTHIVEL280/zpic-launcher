@@ -71,6 +71,9 @@ val DrawerMode.moves: Boolean get() = this == DrawerMode.Orbit || this == Drawer
  * the full height. Automatic is compact for the moving pages, which need little room, and full for the lists.
  */
 enum class PagesHeight(val title: String) { Auto("Automatic"), Full("Full screen"), Compact("Compact") }
+
+/** What shows in the space above compact app pages: home just as it is, or a large clock in place of it. */
+enum class PagesAbove(val title: String) { Home("Home"), Clock("Clock") }
 enum class RailSide { End, Start, Off }
 enum class IconStyle { System, Tonal, Surface, TwoTone, Ghost, Monogram }
 /** How home pages move past each other when swiped. */
@@ -363,6 +366,7 @@ data class Settings(
     val shelfLook: ShelfLook = ShelfLook.Pill,
     val fieldPlace: FieldPlace = FieldPlace.Middle,
     val pagesHeight: PagesHeight = PagesHeight.Auto,
+    val pagesAbove: PagesAbove = PagesAbove.Home,
     val shelfNewestFirst: Boolean = true,
     val shelfLayout: ShelfLayout = ShelfLayout.Auto,
     /** Against the left or right side of home, the shelf reaches the screen's edge and flows into it. */

@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -666,6 +667,25 @@ private fun words(h: Int, m: Int, spoken: Boolean): List<String> {
         m == 45 -> listOf("quarter to", next)
         m < 30 -> listOf("${if (m == 1) "one minute" else numberWords(m).removePrefix("oh ") + " minutes"} past", ones[h % 12])
         else -> listOf("${(60 - m).let { if (it == 1) "one minute" else numberWords(it).removePrefix("oh ") + " minutes" }} to", next)
+    }
+}
+
+// ---------------------------------------------------------------- Above compact app pages
+
+/**
+ * The clock that can take home's place above compact app pages (PagesAbove.Clock): your own clock face with its
+ * date, as large as the space allows, centred under the status bar.
+ */
+@Composable
+fun PagesClock(s: Settings, ink: Color, resumeTick: Int, modifier: Modifier = Modifier) {
+    val face = remember(s) { s.copy(showDate = true) }
+    Box(
+        modifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.statusBars)
+            .padding(horizontal = 32.dp).padding(top = 12.dp, bottom = 28.dp),
+    ) {
+        FitBox(Modifier.matchParentSize(), maxScale = 2.4f, alignX = .5f, alignY = .5f) {
+            ClockFace(face, ink, resumeTick, Alignment.CenterHorizontally)
+        }
     }
 }
 

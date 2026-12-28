@@ -183,11 +183,14 @@ private fun RailBubble(visible: Boolean, letter: Char?, index: Int, y: Float?, a
     if (appear <= 0.01f) return
     val scallop = remember { MaterialShapes.Cookie12Sided.normalized() }
     val shape = remember(scallop) { MorphShape(androidx.graphics.shapes.Morph(scallop, scallop), 0f) }
-    Box(Modifier.fillMaxSize()) {
+    var room by remember { mutableIntStateOf(0) }
+    Box(Modifier.fillMaxSize().onSizeChanged { room = it.height }) {
         Box(
             Modifier
                 .align(if (atEnd) Alignment.TopEnd else Alignment.TopStart)
-                .offset { IntOffset(0, (yAnim.value - sizePx / 2).roundToInt().coerceAtLeast(0)) }
+                // Kept inside at both ends: at the last letters it ran off the bottom, cut in half (worst on the short
+                // compact pages).
+                .offset { IntOffset(0, (yAnim.value - sizePx / 2).roundToInt().coerceIn(0, (room - sizePx.roundToInt()).coerceAtLeast(0))) }
                 .padding(start = if (atEnd) 0.dp else 96.dp, end = if (atEnd) 96.dp else 0.dp)
                 .size(size)
                 .graphicsLayer {

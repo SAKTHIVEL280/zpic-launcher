@@ -85,4 +85,21 @@ class AppFieldsTest {
         assertEquals("2h", shortAge(now - 2 * 3_600_000, now))
         assertEquals("3d", shortAge(now - 3 * 86_400_000L, now))
     }
+
+    /** The scroll bar and the A to Z rail read where a list is from this: exact at both ends, so they reach them. */
+    @Test fun scrollShareReachesBothEnds() {
+        assertEquals(0f, com.zpic.launcher.ui.shareOf(0f, 900f), 0f)
+        assertEquals(1f, com.zpic.launcher.ui.shareOf(900f, 0f), 0f)
+        assertEquals(.25f, com.zpic.launcher.ui.shareOf(100f, 300f), 1e-6f)
+        // Overscroll past an end, or a list too short to scroll, never leaves 0..1.
+        assertEquals(1f, com.zpic.launcher.ui.shareOf(500f, -20f), 0f)
+        assertEquals(0f, com.zpic.launcher.ui.shareOf(0f, 0f), 0f)
+        assertEquals(0, com.zpic.launcher.ui.probeLine(1200, 0f))
+        assertEquals(1200, com.zpic.launcher.ui.probeLine(1200, 1f))
+    }
+
+    @Test fun nothingAbovePagesByDefault() {
+        // Home stays just as it was above compact pages unless the clock is chosen.
+        assertEquals(com.zpic.launcher.data.PagesAbove.Home, com.zpic.launcher.data.Settings().pagesAbove)
+    }
 }

@@ -199,10 +199,14 @@ fun AppDrawer(
     val gridState = rememberLazyGridState()
     val currentLetter by remember(rows, settings.drawerMode) {
         derivedStateOf {
-            // The first row actually in view: the one tucked under the top padding isn't what the eye reads as "here".
-            val first = if (settings.drawerMode != DrawerMode.Text) gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.offset.y >= -it.size.height / 2 }?.index ?: gridState.firstVisibleItemIndex
-            else listState.layoutInfo.visibleItemsInfo.firstOrNull { it.offset >= -it.size / 2 }?.index ?: listState.firstVisibleItemIndex
-            rows.getOrNull((first - FIRST_ROW).coerceAtLeast(0))?.letter
+            // The row at a line that runs from the top of the list down to its bottom as it's scrolled to the end:
+            // read at the top only, the last few letters could never be reached, as the list stops before they do.
+            val grid = settings.drawerMode != DrawerMode.Text
+            val probe = if (grid) probeLine(gridState.layoutInfo.viewportEndOffset - gridState.layoutInfo.afterContentPadding, scrolledShare(gridState))
+                else probeLine(listState.layoutInfo.viewportEndOffset - listState.layoutInfo.afterContentPadding, scrolledShare(listState))
+            val at = if (grid) gridState.layoutInfo.visibleItemsInfo.lastOrNull { it.offset.y <= probe }?.index ?: gridState.firstVisibleItemIndex
+                else listState.layoutInfo.visibleItemsInfo.lastOrNull { it.offset <= probe }?.index ?: listState.firstVisibleItemIndex
+            rows.getOrNull((at - FIRST_ROW).coerceAtLeast(0))?.letter
         }
     }
 
@@ -290,9 +294,11 @@ fun AppDrawer(
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // The bar takes the status bar inset when it sits on top, so the list only needs a little air there.
     val listTop = if (searchTop) 8.dp else statusPad.calculateTopPadding() + 16.dp
+    // With the search bar below the list, the list ends just above it: the old 96dp left the last row floating in an
+    // empty band, under a fade, at the end of the list.
     val contentPad = PaddingValues(
         top = listTop,
-        bottom = if (searchTop) navBottom + 24.dp else 96.dp,
+        bottom = if (searchTop) navBottom + 24.dp else 16.dp,
         start = if (railOn && !railEnd) 44.dp else 8.dp,
         end = if (railOn && railEnd) 44.dp else 8.dp,
     )
@@ -301,24 +307,44 @@ fun AppDrawer(
     // masked it on every frame of a scroll, two extra full-screen passes. Only a see-through sheet (the Blur style, or
     // a low opacity), where a coloured edge would show, still masks.
     val sheetAlpha = settings.drawerOpacity * if (settings.surfaceStyle == com.zpic.launcher.data.SurfaceStyle.Blur) .86f else 1f
+    // Each edge fades only while there's more of the list past it: at rest at the top, nothing covers the first row,
+    // and at the end nothing covers the last. Before, both bands always showed, a dark bar over the first and last
+    // rows (on a dark sheet) that had nothing behind it to hint at.
+    val groupState = rememberLazyListState()
+    val scroller: androidx.compose.foundation.gestures.ScrollableState = when {
+        !isSearching && pages == DrawerMode.Groups -> groupState
+        listLike -> listState
+        else -> gridState
+    }
+    val moreAbove by remember(scroller) { derivedStateOf { scroller.canScrollBackward } }
+    val moreBelow by remember(scroller) { derivedStateOf { scroller.canScrollForward } }
+    val edgeMotion = LocalMotion.current.effects<Float>()
+    val topFade by animateFloatAsState(if (moreAbove) 1f else 0f, edgeMotion, label = "topFade")
+    val bottomFade by animateFloatAsState(if (moreBelow) 1f else 0f, edgeMotion, label = "bottomFade")
+    // A shorter band on the compact sheet, where 48dp was a large share of the list.
+    val edgeDp = if (compact && !tall) 32.dp else 48.dp
     val fade = if (sheetAlpha >= .9f) {
         val sheet = colors.surface.copy(alpha = sheetAlpha)
         Modifier.drawWithContent {
             drawContent()
-            val edge = 48.dp.toPx()
+            val edge = edgeDp.toPx()
             val top = if (searchTop) 0f else statusPad.calculateTopPadding().toPx()
             if (top > 0f) drawRect(sheet, size = androidx.compose.ui.geometry.Size(size.width, top))
-            drawRect(Brush.verticalGradient(0f to sheet, 1f to sheet.copy(alpha = 0f), startY = top, endY = top + edge), androidx.compose.ui.geometry.Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, edge))
-            drawRect(Brush.verticalGradient(0f to sheet.copy(alpha = 0f), 1f to sheet, startY = size.height - edge, endY = size.height), androidx.compose.ui.geometry.Offset(0f, size.height - edge), androidx.compose.ui.geometry.Size(size.width, edge))
+            if (topFade > 0f) drawRect(Brush.verticalGradient(0f to sheet, 1f to sheet.copy(alpha = 0f), startY = top, endY = top + edge), androidx.compose.ui.geometry.Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, edge), alpha = topFade)
+            if (bottomFade > 0f) drawRect(Brush.verticalGradient(0f to sheet.copy(alpha = 0f), 1f to sheet, startY = size.height - edge, endY = size.height), androidx.compose.ui.geometry.Offset(0f, size.height - edge), androidx.compose.ui.geometry.Size(size.width, edge), alpha = bottomFade)
         }
     } else Modifier
         .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
         .drawWithContent {
             drawContent()
-            val edge = 48.dp.toPx()
+            val edge = edgeDp.toPx()
             val top = if (searchTop) 0f else statusPad.calculateTopPadding().toPx()
-            drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = top, endY = top + edge), blendMode = BlendMode.DstIn)
-            drawRect(Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = size.height - edge, endY = size.height), blendMode = BlendMode.DstIn)
+            // Masks: transparent hides, so a faded-out edge masks with black all the way (shows everything).
+            val hideTop = Color.Black.copy(alpha = 1f - topFade)
+            val hideBottom = Color.Black.copy(alpha = 1f - bottomFade)
+            if (top > 0f) drawRect(hideTop, size = androidx.compose.ui.geometry.Size(size.width, top), blendMode = BlendMode.DstIn)
+            drawRect(Brush.verticalGradient(0f to hideTop, 1f to Color.Black, startY = top, endY = top + edge), androidx.compose.ui.geometry.Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, edge), blendMode = BlendMode.DstIn)
+            drawRect(Brush.verticalGradient(0f to Color.Black, 1f to hideBottom, startY = size.height - edge, endY = size.height), androidx.compose.ui.geometry.Offset(0f, size.height - edge), androidx.compose.ui.geometry.Size(size.width, edge), blendMode = BlendMode.DstIn)
         }
 
     // The sheet owns every touch on it: taps in its gaps used to reach the faded home screen and dock below.
@@ -361,7 +387,7 @@ fun AppDrawer(
                                 } }
                 when {
                     !isSearching && pages == DrawerMode.Custom -> CustomPages(apps.shownOn(visibility, Surface.AppPages) { it.key }, settings, dots, iconColors, controller, if (searchTop) 0.dp else statusPad.calculateTopPadding(), onLaunch, onMenu, bottom = if (searchTop) navBottom else 0.dp)
-                    !isSearching && pages == DrawerMode.Groups -> GroupsPage(apps.shownOn(visibility, Surface.AppPages) { it.key }, settings, dots, iconColors, contentPad, header, onLaunch, onMenu, closes = closes)
+                    !isSearching && pages == DrawerMode.Groups -> GroupsPage(apps.shownOn(visibility, Surface.AppPages) { it.key }, settings, dots, iconColors, contentPad, header, onLaunch, onMenu, closes = closes, state = groupState)
                     !isSearching && pages in FIELD_MODES -> Column(Modifier.fillMaxSize().padding(top = if (searchTop) 0.dp else statusPad.calculateTopPadding())) {
                         // Recent apps first, as on the lists: the field is for finding, the row for what you just used.
                         if (settings.suggestions) RecentsRow(recent, settings, iconColors, onLaunch, onMenu, slim = true)
@@ -630,3 +656,41 @@ private fun PagesHandle(tall: Boolean, onHandle: (Int) -> Unit) {
         Box(Modifier.graphicsLayer { translationY = (pulled * .25f).coerceIn(-6.dp.toPx(), 6.dp.toPx()) }.size(40.dp, 4.dp).clip(CircleShape).background(scheme.onSurfaceVariant.copy(alpha = .4f)))
     }
 }
+
+/**
+ * How far through its scroll a list is, 0 at the top to 1 at the end, from what's laid out: the rows passed above
+ * the viewport and the rows still to come below it, both from the average row seen. Exact at both ends.
+ */
+internal fun scrolledShare(state: androidx.compose.foundation.lazy.LazyListState): Float {
+    val info = state.layoutInfo
+    val seen = info.visibleItemsInfo
+    if (seen.isEmpty()) return 0f
+    val step = seen.sumOf { it.size }.toFloat() / seen.size + info.mainAxisItemSpacing
+    val first = seen.first(); val last = seen.last()
+    val above = first.index * step - first.offset
+    val below = (last.offset + last.size - (info.viewportEndOffset - info.afterContentPadding)) + (info.totalItemsCount - 1 - last.index) * step
+    return shareOf(above, below)
+}
+
+internal fun scrolledShare(state: androidx.compose.foundation.lazy.grid.LazyGridState): Float {
+    val info = state.layoutInfo
+    val seen = info.visibleItemsInfo
+    if (seen.isEmpty()) return 0f
+    // Rows, not items: a grid places several items on one line.
+    val lines = seen.groupBy { it.offset.y }
+    val step = lines.keys.zipWithNext { a, b -> (b - a).toFloat() }.average().takeIf { !it.isNaN() }?.toFloat() ?: seen.first().size.height.toFloat()
+    val perLine = lines.values.maxOf { it.size }.coerceAtLeast(1)
+    val first = seen.first(); val last = seen.last()
+    val above = first.index / perLine * step - first.offset.y
+    val below = (last.offset.y + last.size.height - (info.viewportEndOffset - info.afterContentPadding)) + ((info.totalItemsCount - 1 - last.index) / perLine) * step
+    return shareOf(above, below)
+}
+
+/** [above] over all there is to scroll, kept in 0..1; 0 when nothing scrolls. */
+internal fun shareOf(above: Float, below: Float): Float {
+    val a = above.coerceAtLeast(0f); val b = below.coerceAtLeast(0f)
+    return if (a + b <= 0f) 0f else a / (a + b)
+}
+
+/** The line, in the list's own offsets, read as "here": at the top at the start, at the bottom ([end]) at the end. */
+internal fun probeLine(end: Int, share: Float): Int = (end * share).toInt()

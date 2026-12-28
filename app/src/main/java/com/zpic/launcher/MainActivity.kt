@@ -30,7 +30,9 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -355,7 +357,6 @@ class MainActivity : ComponentActivity() {
 
         // Yes/no views of the drawer's position: reading the position itself here would re-run this whole
         // screen on every frame of the swipe. These change only when the answer does.
-        val drawerUp by remember { derivedStateOf { drawer.value > .5f } }
         val drawerShown by remember { derivedStateOf { drawer.isShown } }
         // Compact app pages rise part way, home staying in view above; their handle raises them to full height.
         val compactPages = settings.pagesCompact
@@ -367,14 +368,23 @@ class MainActivity : ComponentActivity() {
         val tallness by androidx.compose.animation.core.animateFloatAsState(if (!compactPages || raisedNow) 1f else com.zpic.launcher.data.COMPACT_PAGES, motion.settle(), label = "pagesHeight")
         // 0 while compact, 1 at full height: how far home has given way to the pages.
         val raised = { ((tallness - com.zpic.launcher.data.COMPACT_PAGES) / (1f - com.zpic.launcher.data.COMPACT_PAGES)).coerceIn(0f, 1f) }
-        LaunchedEffect(light, drawerUp, settings.themeMode, settings.pureBlack, settings.drawerColor, settings.drawerOpacity) {
+        // Above compact pages: home just as it was, or a clock in its place (see PagesAbove).
+        val clockAbove = compactPages && settings.pagesAbove == com.zpic.launcher.data.PagesAbove.Clock
+        // Home is out of sight only once the pages take the whole screen, or the clock takes its place. Under compact
+        // pages it stays in view, so its clock and widgets keep going rather than freezing as if covered.
+        val homeHidden by remember(compactPages, clockAbove) { derivedStateOf { drawer.value > .5f && (!compactPages || clockAbove || tallness > .99f) } }
+        // The status bar is over the pages only once they reach the top; compact, it's over home or the wallpaper.
+        val barsOverPages by remember(compactPages) { derivedStateOf { drawer.value > .5f && (!compactPages || tallness > .99f) } }
+        val drawerUp by remember { derivedStateOf { drawer.value > .5f } }
+        LaunchedEffect(light, barsOverPages, drawerUp, settings.themeMode, settings.pureBlack, settings.drawerColor, settings.drawerOpacity) {
             val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
             // Over the app pages the icons follow the pages' colour: a colour of your own, when it's solid enough to
             // be what's behind them, or else the theme.
             val sheet = settings.drawerColor?.takeIf { settings.drawerOpacity >= .5f }?.let { Color(it).luminance() > .5f }
-            val lightBars = if (drawerUp) sheet ?: !isNightTheme(settings) else light
-            controller.isAppearanceLightStatusBars = lightBars
-            controller.isAppearanceLightNavigationBars = lightBars
+            val onPages = sheet ?: !isNightTheme(settings)
+            controller.isAppearanceLightStatusBars = if (barsOverPages) onPages else light
+            // The navigation bar is over the pages whenever they're up, compact or not.
+            controller.isAppearanceLightNavigationBars = if (drawerUp) onPages else light
         }
         // Android 10 reports the keyboard's height only to a window that resizes for it. Home mustn't (its pages would
         // jump), but the app pages' search sits at the bottom and has to rise above the keyboard, so while they're up
@@ -589,7 +599,7 @@ class MainActivity : ComponentActivity() {
             // shelves melt off the screen's edge for it, as they do for a page turn, rather than leaving a gap.
             val follows = motion.gestures
             val shifted = remember(follows) { { swipe.shiftsHome(follows) || drawer.value > .002f || leaving.value < .999f } }
-            androidx.compose.runtime.CompositionLocalProvider(com.zpic.launcher.ui.LocalOpenSearch provides openSearch, com.zpic.launcher.ui.LocalHomeCovered provides drawerUp, com.zpic.launcher.ui.LocalHomeShifted provides shifted) {
+            androidx.compose.runtime.CompositionLocalProvider(com.zpic.launcher.ui.LocalOpenSearch provides openSearch, com.zpic.launcher.ui.LocalHomeCovered provides homeHidden, com.zpic.launcher.ui.LocalHomeShifted provides shifted) {
             HomePages(
                 apps, settings, dots, waiting, ink, iconColors, resume, home, mode?.page ?: -1, editor,
                 onLaunch = open,
@@ -606,22 +616,22 @@ class MainActivity : ComponentActivity() {
                     // Clamped: the sheet's spring may pass 1, and home mustn't move on past where it rests.
                     val p = drawer.value.coerceIn(0f, 1f)
                     val full = when (effect) { com.zpic.launcher.data.DrawerEffect.Rise -> .08f; com.zpic.launcher.data.DrawerEffect.Fade -> .05f; com.zpic.launcher.data.DrawerEffect.Slide -> .03f; com.zpic.launcher.data.DrawerEffect.Grow -> .06f }
-                    // Under compact pages home stays in view, only dimmed and drawn back a little.
+                    // Under compact pages home stays exactly as it was: not dimmed, shrunk or moved. It gives way only
+                    // as the pages are raised to full height, or fades out for the clock that takes its place.
                     val k = if (compactPages) raised() else 1f
-                    val shrink = .03f + (full - .03f) * k
                     // A pinch draws home in a little, or spreads it, as the fingers move.
-                    val s = (1f - p * shrink) * leaving.value * swipe.shownPinchScale()
+                    val s = (1f - p * full * k) * leaving.value * swipe.shownPinchScale()
                     scaleX = s; scaleY = s
                     val fade = if (effect == com.zpic.launcher.data.DrawerEffect.Slide) 1.4f else 2.4f
-                    alpha = 1f - (p * (.4f + (fade - .4f) * k)).coerceIn(0f, 1f)
-                    translationY = if (effect == com.zpic.launcher.data.DrawerEffect.Rise) -p * (if (compactPages) 24.dp.toPx() + 40.dp.toPx() * k else 64.dp.toPx()) else 0f
+                    alpha = if (clockAbove) 1f - (p * 2.4f).coerceIn(0f, 1f) else 1f - (p * fade * k).coerceIn(0f, 1f)
+                    translationY = if (effect == com.zpic.launcher.data.DrawerEffect.Rise) -p * 64.dp.toPx() * k else 0f
                     // The pull of a swipe on home, eased so it gives a little and then resists.
                     translationX = swipe.shownPullX()
                     if (effect != com.zpic.launcher.data.DrawerEffect.Rise || p == 0f) translationY += swipe.shownPullY()
                     // Home blurs as the app pages come over it, a heavy frosted backdrop while it's moving. Only while
                     // home can still be seen: once it has faded out, the blur would cost a pass for nothing.
                     // Off unless chosen: a full-screen blur every frame of a pull was the heaviest thing on slower phones.
-                    renderEffect = if (settings.blurOn && p > .01f && p < .64f && k > .5f)
+                    renderEffect = if (settings.blurOn && !clockAbove && p > .01f && p < .64f && k > .5f)
                         androidx.compose.ui.graphics.BlurEffect(p * 36.dp.toPx(), p * 36.dp.toPx(), androidx.compose.ui.graphics.TileMode.Decal) else null
                     transformOrigin = TransformOrigin(.5f, .35f)
                 },
@@ -634,10 +644,14 @@ class MainActivity : ComponentActivity() {
             // was the hitch as they opened. While closed they're kept out of sight below the screen (see below).
             var drawerBuilt by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { kotlinx.coroutines.delay(1500); drawerBuilt = true }
-            // Above compact pages, home is still there to see: a tap on it, or a drag down, puts the pages away.
+            // Above compact pages, home (or the clock) is still there to see: a tap on it, or a drag down, puts the
+            // pages away. No shade over it: home looks just as it did.
+            if (clockAbove && drawerShown) com.zpic.launcher.ui.PagesClock(settings, ink, resume, Modifier.fillMaxWidth().fillMaxHeight(1f - com.zpic.launcher.data.COMPACT_PAGES).graphicsLayer {
+                alpha = ((drawer.value - .3f) / .5f).coerceIn(0f, 1f) * (1f - raised())
+                translationY = (1f - drawer.value.coerceIn(0f, 1f)) * 32.dp.toPx() - raised() * 48.dp.toPx()
+            })
             if (compactPages && drawerShown) Box(
                 Modifier.fillMaxSize()
-                    .drawBehind { drawRect(Color.Black.copy(alpha = .22f * drawer.value.coerceIn(0f, 1f) * (1f - raised()))) }
                     .pointerInput(Unit) { detectTapGestures { drawer.close() } }
                     .pointerInput(Unit) {
                         detectVerticalDragGestures(

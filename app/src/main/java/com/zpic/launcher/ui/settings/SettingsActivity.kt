@@ -1480,9 +1480,15 @@ private fun AppsPage(s: Settings, up: Up) {
             hint = when (s.pagesHeight) {
                 com.zpic.launcher.data.PagesHeight.Auto -> if (s.drawerMode.moves) "Compact for this page: it rises part way, home staying in view. Drag its handle up for the full screen" else "Full screen for lists; compact for Orbit, Cloud, Globe and Current"
                 com.zpic.launcher.data.PagesHeight.Full -> "The app pages cover the whole screen"
-                com.zpic.launcher.data.PagesHeight.Compact -> "They rise part way, home staying in view above. Drag the handle up for the full screen; tap home to put them away. Custom pages always open full screen"
+                com.zpic.launcher.data.PagesHeight.Compact -> "They rise part way, home or a clock in view above. Drag the handle up for the full screen; tap home to put them away. Custom pages always open full screen"
             },
             onPick = { v -> up { it.copy(pagesHeight = v) } })
+        if (Shown.CompactPages(s)) Choice("Above the pages", com.zpic.launcher.data.PagesAbove.entries, s.pagesAbove, { it.title },
+            hint = when (s.pagesAbove) {
+                com.zpic.launcher.data.PagesAbove.Home -> "Home stays just as it is above the pages, its clock and widgets still going"
+                com.zpic.launcher.data.PagesAbove.Clock -> "A large clock and the date take the space above the pages"
+            },
+            onPick = { v -> up { it.copy(pagesAbove = v) } })
         if (Shown.Rail(s)) {
             Choice("A to Z rail", RailSide.entries, s.rail, { when (it) { RailSide.End -> "Right"; RailSide.Start -> "Left"; RailSide.Off -> "Off" } }, onPick = { v -> up { it.copy(rail = v) } })
         }
