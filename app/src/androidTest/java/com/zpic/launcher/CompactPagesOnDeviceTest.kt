@@ -119,7 +119,7 @@ class CompactPagesOnDeviceTest {
     /** The A to Z bubble held on the last letter stays inside the sheet. */
     @Test fun theRailBubbleAtTheLastLetter() {
         openPages(DrawerMode.Text, PagesHeight.Compact).use {
-            rule.onRoot().performTouchInput { down(androidx.compose.ui.geometry.Offset(width - 18.dp.toPx(), height - 150.dp.toPx())) }
+            rule.onRoot().performTouchInput { down(androidx.compose.ui.geometry.Offset(width - 18.dp.toPx(), height * .845f)) }
             Thread.sleep(500)
             rule.waitForIdle()
             shot("compact-rail-end")
