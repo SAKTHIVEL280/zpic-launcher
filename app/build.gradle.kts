@@ -43,6 +43,19 @@ android {
         }
     }
     buildFeatures { compose = true }
+    // Zpic is in English only: the libraries' strings in eighty other languages were a third of resources.arsc.
+    androidResources { localeFilters += listOf("en") }
+    // Nothing reads these at run time: licence texts, Kotlin's reflection metadata (no kotlin-reflect here) and
+    // version files only made the APK bigger. The dependency list is Google Play's, and F-Droid asks for it gone.
+    packaging {
+        resources {
+            excludes += listOf(
+                "META-INF/**/LICENSE*", "META-INF/*.version", "META-INF/*.kotlin_module", "META-INF/**/*.properties",
+                "kotlin/**", "**/*.kotlin_builtins", "DebugProbesKt.bin",
+            )
+        }
+    }
+    dependenciesInfo { includeInApk = false; includeInBundle = false }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

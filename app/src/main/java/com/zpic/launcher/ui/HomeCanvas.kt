@@ -571,7 +571,10 @@ private fun FolderTile(cell: HomeCell, apps: List<AppEntry>, s: Settings, ink: C
 internal data class HomeItemEnv(
     val apps: List<AppEntry>, val s: Settings, val dots: Set<String>, val waiting: List<Pair<AppEntry, WaitingApp>>,
     val colors: IconColors, val resumeTick: Int, val onLaunch: Launch, val onMenu: (AppEntry) -> Unit, val onFolder: (HomeCell) -> Unit,
-)
+) {
+    /** Apps by key, built once for every item to share: each app cell searched the whole list on every redraw. */
+    val byKey: Map<String, AppEntry> by lazy(LazyThreadSafetyMode.NONE) { apps.associateBy { it.key } }
+}
 
 @Composable
 private fun CellContent(cell: HomeCell, box: DpSize, env: HomeItemEnv, ink: Color, icon: Int, onNatural: ((Int, Int) -> Unit)? = null) {
@@ -605,10 +608,10 @@ private fun CellContent(cell: HomeCell, box: DpSize, env: HomeItemEnv, ink: Colo
             PinnedApps(apps, s, dots, ink, own ?: colors, box, onLaunch, iconsFollowRows = own == null)
         }
         HomeKind.Widget -> WidgetCell(cell, box)
-        HomeKind.App -> apps.firstOrNull { it.key == cell.app }?.let { a ->
+        HomeKind.App -> env.byKey[cell.app]?.let { a ->
             // Its own icon colour: the background of tonal, surface and two-tone icons, the symbol of glyph-only ones.
             val own = remember(colors, cell.bg) { cell.bg?.let { b -> appIconColors(colors, b) } ?: colors }
-            SingleApp(a, s, s.dots && a.dotKey in dots, ink, own, icon, onLaunch, s.appDouble[a.key]?.let { k -> apps.firstOrNull { it.key == k } })
+            SingleApp(a, s, s.dots && a.dotKey in dots, ink, own, icon, onLaunch, s.appDouble[a.key]?.let { k -> env.byKey[k] })
         }
         in com.zpic.launcher.data.ZPIC_WIDGETS -> BuiltInWidget(cell, box, ink, s, resumeTick = resumeTick)
         HomeKind.Folder -> FolderTile(cell, apps, s, ink, colors, icon) { onFolder(cell) }

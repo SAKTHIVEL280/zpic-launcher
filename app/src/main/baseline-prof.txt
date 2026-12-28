@@ -5,3 +5,13 @@ HSPLandroidx/compose/ui/**->**(**)**
 HSPLandroidx/compose/foundation/**->**(**)**
 HSPLandroidx/compose/animation/**->**(**)**
 HSPLandroidx/compose/material3/**->**(**)**
+HSPLandroidx/compose/material/icons/**->**(**)**
+HSPLandroidx/graphics/shapes/**->**(**)**
+HSPLandroidx/activity/**->**(**)**
+HSPLandroidx/lifecycle/**->**(**)**
+HSPLandroidx/core/**->**(**)**
+HSPLandroidx/collection/**->**(**)**
+HSPLandroidx/datastore/**->**(**)**
+HSPLkotlinx/coroutines/**->**(**)**
+HSPLkotlinx/serialization/**->**(**)**
+HSPLkotlin/**->**(**)**

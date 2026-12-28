@@ -122,7 +122,7 @@ fun PinnedApps(
     /** Icons follow the ink each row finds behind it, unless the list has an icon colour of its own. */
     iconsFollowRows: Boolean = true,
 ) {
-    val favorites = remember(apps, settings.favorites) { settings.favorites.mapNotNull { k -> apps.firstOrNull { it.key == k } } }
+    val favorites = remember(apps, settings.favorites) { val byKey = apps.associateBy { it.key }; settings.favorites.mapNotNull { byKey[it] } }
     val horizontal = when (settings.align) {
         HomeAlign.Start -> Arrangement.Start
         HomeAlign.Center -> Arrangement.Center
