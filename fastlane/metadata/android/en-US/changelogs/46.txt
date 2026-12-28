@@ -1,0 +1,6 @@
+2.5.0 beta 6
+- Above compact app pages, home stays just as it is: no dimming or shade, and its clock and widgets keep going. Or choose App pages > Above the pages > Clock for a large clock and the date there.
+- Compact app pages: the fades at the top and bottom of the list show only when there's more to scroll, the group scroll bar reaches both ends smoothly, the A to Z rail reaches the last letters and its bubble no longer runs off the bottom.
+- Pinned apps: hold one and drag it to move it in the list. Each app's name and icon take the colour that reads on the wallpaper right behind it, so black and white wallpapers read everywhere, and the list's colours now include an icon colour.
+- More settings from the pinned apps opens right at their settings.
+- A smaller download and a quicker start.

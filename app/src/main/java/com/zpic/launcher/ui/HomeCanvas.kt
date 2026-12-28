@@ -380,10 +380,10 @@ private fun OneWidget(id: Int, box: DpSize) {
     )
 }
 
-/** The readable ink for a rectangle of the page (in page pixels), from the measured wallpaper; null if unknown. */
 /** Between a settings page and a row on it to open at, in a route given to onSettings. */
 const val ROUTE_ROW = "\u001F"
 
+/** The readable ink for a rectangle of the page (in page pixels), from the measured wallpaper; null if unknown. */
 internal val LocalInkAt = staticCompositionLocalOf<(Rect) -> com.zpic.launcher.system.RegionInk?> { { null } }
 
 /** The space between home's grid and the sides of the screen. */
