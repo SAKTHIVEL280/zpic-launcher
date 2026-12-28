@@ -57,7 +57,7 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash -c 'set -o pipefail; ./gradlew :app:connectedDebugAndroidTest --continue 2>&1 | tee device.log; s=$?; adb pull /data/local/tmp/icon-sheet.png icon-sheet.png || true; mkdir -p shots; for f in compact-orbit compact-cloud compact-globe compact-current compact-raised compact-text full-icons; do adb pull /data/local/tmp/$f.png shots/$f.png || true; done; exit $s'
+          script: bash -c 'set -o pipefail; ./gradlew :app:connectedDebugAndroidTest --continue 2>&1 | tee device.log; s=$?; adb pull /data/local/tmp/icon-sheet.png icon-sheet.png || true; mkdir -p shots; for f in compact-orbit compact-cloud compact-globe compact-current compact-raised compact-text full-icons compact-text-top compact-text-end compact-rail-end compact-groups-end compact-clock; do adb pull /data/local/tmp/$f.png shots/$f.png || true; done; exit $s'
       - name: Report what failed
         if: failure()
         run: cat build.log device.log > all.log 2>/dev/null || true; .github/report-failures.sh all.log
@@ -72,6 +72,8 @@ jobs:
           else git worktree add -q --detach /tmp/previews && git -C /tmp/previews switch -q --orphan icon-previews; fi
           cp icon-sheet.png "/tmp/previews/icon-sheet-$short.png"
           cp icon-sheet.png /tmp/previews/latest.png
+          # The compact pages' pictures too, so they can be looked at without signing in to download the artifact.
+          if [ -d shots ]; then mkdir -p "/tmp/previews/compact/$short"; cp shots/*.png "/tmp/previews/compact/$short/" || true; fi
           git -C /tmp/previews add -A
           git -C /tmp/previews commit -q -m "Icon sheet for $short"
           git -C /tmp/previews push -q origin HEAD:icon-previews

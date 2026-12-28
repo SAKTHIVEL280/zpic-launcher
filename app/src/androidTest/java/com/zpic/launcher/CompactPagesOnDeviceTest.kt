@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -35,8 +36,8 @@ class CompactPagesOnDeviceTest {
     private val lower = "Lower the app pages"
 
     /** Home with the app pages shown as [mode] at [pagesHeight], then a swipe up to open them. */
-    private fun openPages(mode: DrawerMode, pagesHeight: PagesHeight = PagesHeight.Auto): ActivityScenario<MainActivity> {
-        app.settings.update { it.copy(onboarded = true, homePages = 1, lockLayout = false, drawerMode = mode, pagesHeight = pagesHeight) }
+    private fun openPages(mode: DrawerMode, pagesHeight: PagesHeight = PagesHeight.Auto, above: com.zpic.launcher.data.PagesAbove = com.zpic.launcher.data.PagesAbove.Home): ActivityScenario<MainActivity> {
+        app.settings.update { it.copy(onboarded = true, homePages = 1, lockLayout = false, drawerMode = mode, pagesHeight = pagesHeight, pagesAbove = above, rail = com.zpic.launcher.data.RailSide.End) }
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         rule.waitForIdle()
         // The app pages are built a moment after home first shows.
@@ -93,6 +94,52 @@ class CompactPagesOnDeviceTest {
         openPages(DrawerMode.Text, PagesHeight.Compact).use {
             rule.onNodeWithContentDescription(raise).assertExists()
             shot("compact-text")
+        }
+    }
+
+    /** Flicks the list in the compact sheet up until it's at its end. */
+    private fun scrollToEnd() {
+        repeat(8) {
+            rule.onRoot().performTouchInput { swipeUp(startY = height * .82f, endY = height * .52f, durationMillis = 200) }
+            rule.waitForIdle()
+        }
+        Thread.sleep(600)
+        rule.waitForIdle()
+    }
+
+    /** The fades at the list's top and bottom: none at rest at the top, none at the end, the last rows fully shown. */
+    @Test fun aCompactListAtItsTopAndItsEnd() {
+        openPages(DrawerMode.Text, PagesHeight.Compact).use {
+            shot("compact-text-top")
+            scrollToEnd()
+            shot("compact-text-end")
+        }
+    }
+
+    /** The A to Z bubble held on the last letter stays inside the sheet. */
+    @Test fun theRailBubbleAtTheLastLetter() {
+        openPages(DrawerMode.Text, PagesHeight.Compact).use {
+            rule.onRoot().performTouchInput { down(androidx.compose.ui.geometry.Offset(width - 18.dp.toPx(), height - 150.dp.toPx())) }
+            Thread.sleep(500)
+            rule.waitForIdle()
+            shot("compact-rail-end")
+            rule.onRoot().performTouchInput { up() }
+            rule.waitForIdle()
+        }
+    }
+
+    /** Smart groups at their end: the scroll bar's thumb at the bottom of its track. */
+    @Test fun smartGroupsAtTheirEnd() {
+        openPages(DrawerMode.Groups, PagesHeight.Compact).use {
+            scrollToEnd()
+            shot("compact-groups-end")
+        }
+    }
+
+    /** Above the pages: Clock puts a large clock in the space above them. */
+    @Test fun aClockAboveThePages() {
+        openPages(DrawerMode.Orbit, above = com.zpic.launcher.data.PagesAbove.Clock).use {
+            shot("compact-clock")
         }
     }
 }
