@@ -997,7 +997,7 @@ private fun PageCanvas(
                 val inkAt = LocalInkAt.current
                 val rowInk: ((androidx.compose.ui.layout.LayoutCoordinates) -> com.zpic.launcher.system.RegionInk?)? =
                     if (onWallpaper && cell.kind == HomeKind.Pins && cell.tint == null && s.homeTextColor == null) remember(inkAt, at) {
-                        { c -> cellCoords[0]?.takeIf { it.isAttached && c.isAttached }?.let { box -> inkAt(box.localBoundingBoxOf(c, clipBounds = false).translate(at.x.toFloat(), at.y.toFloat())) } }
+                        { c: androidx.compose.ui.layout.LayoutCoordinates -> cellCoords[0]?.takeIf { it.isAttached && c.isAttached }?.let { box -> inkAt(box.localBoundingBoxOf(c, clipBounds = false).translate(at.x.toFloat(), at.y.toFloat())) } }
                     } else null
                 val wallStyle = androidx.compose.material3.LocalTextStyle.current.let { t ->
                     if (onWallpaper) t.copy(shadow = inkShadow(itemInk, LocalHomeShadow.current, need)) else t

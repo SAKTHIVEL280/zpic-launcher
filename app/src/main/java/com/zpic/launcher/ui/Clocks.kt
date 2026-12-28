@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -680,7 +682,7 @@ private fun words(h: Int, m: Int, spoken: Boolean): List<String> {
 fun PagesClock(s: Settings, ink: Color, resumeTick: Int, modifier: Modifier = Modifier) {
     val face = remember(s) { s.copy(showDate = true) }
     Box(
-        modifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.statusBars)
+        modifier.windowInsetsPadding(WindowInsets.statusBars)
             .padding(horizontal = 32.dp).padding(top = 12.dp, bottom = 28.dp),
     ) {
         FitBox(Modifier.matchParentSize(), maxScale = 2.4f, alignX = .5f, alignY = .5f) {
