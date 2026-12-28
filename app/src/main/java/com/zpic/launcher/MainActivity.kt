@@ -265,7 +265,9 @@ class MainActivity : ComponentActivity() {
     private fun openSettings(route: String? = null) {
         // A clean task, so a page left open earlier can't stand in for the one asked for.
         startActivity(
-            Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.ROUTE, route)
+            // A route may name a row to open at: "page" + ROUTE_ROW + "row".
+            Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.ROUTE, route?.substringBefore(com.zpic.launcher.ui.ROUTE_ROW))
+                .putExtra(SettingsActivity.ROW, route?.substringAfter(com.zpic.launcher.ui.ROUTE_ROW, "")?.takeIf { it.isNotEmpty() })
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
     }

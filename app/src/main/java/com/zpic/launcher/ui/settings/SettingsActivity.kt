@@ -1373,6 +1373,7 @@ private fun HomePage(s: Settings, up: Up) {
         if (Shown.PinnedIcons(s)) Choice("Direction", com.zpic.launcher.data.FavFlow.entries, s.favFlow, { it.title },
             hint = "A row of icons across, or a column of them down the side", onPick = { v -> up { it.copy(favFlow = v) } })
         Note("Size follows the area", "Hold the pinned apps on your home screen and pull a corner. To pin an app, hold it anywhere and choose Add to pinned list.")
+        Note("Order and colours", "Hold a pinned app and drag it up or down to move it. Left automatic, each app's name and icon take white or dark from the wallpaper right behind it, so a black and white wallpaper reads everywhere; to choose your own, hold the list, then Colour.")
     }
     PinnedOrder(s, up)
     Group("Layout") {

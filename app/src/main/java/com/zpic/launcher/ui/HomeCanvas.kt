@@ -381,6 +381,9 @@ private fun OneWidget(id: Int, box: DpSize) {
 }
 
 /** The readable ink for a rectangle of the page (in page pixels), from the measured wallpaper; null if unknown. */
+/** Between a settings page and a row on it to open at, in a route given to onSettings. */
+const val ROUTE_ROW = "\u001F"
+
 internal val LocalInkAt = staticCompositionLocalOf<(Rect) -> com.zpic.launcher.system.RegionInk?> { { null } }
 
 /** The space between home's grid and the sides of the screen. */
@@ -596,7 +599,11 @@ private fun CellContent(cell: HomeCell, box: DpSize, env: HomeItemEnv, ink: Colo
         }
         HomeKind.Intention -> if (s.intention.isNotBlank()) FitBox(maxScale = 2f, alignX = alignOf(s.align), wrap = true) { Intention(s, ink) }
         else if (editing) Text("Today's intention. Tap Edit to write it", color = ink.copy(alpha = .7f), fontSize = 13.sp)
-        HomeKind.Pins -> PinnedApps(apps, s, dots, ink, colors, box, onLaunch)
+        HomeKind.Pins -> {
+            // An icon colour of the list's own, set in its colours, for every icon in it.
+            val own = remember(colors, cell.bg) { cell.bg?.let { b -> appIconColors(colors, b) } }
+            PinnedApps(apps, s, dots, ink, own ?: colors, box, onLaunch, iconsFollowRows = own == null)
+        }
         HomeKind.Widget -> WidgetCell(cell, box)
         HomeKind.App -> apps.firstOrNull { it.key == cell.app }?.let { a ->
             // Its own icon colour: the background of tonal, surface and two-tone icons, the symbol of glyph-only ones.
@@ -940,8 +947,11 @@ private fun PageCanvas(
             val sizePx by androidx.compose.animation.core.animateIntSizeAsState(targetSize, if (resizingMe && !motion.reduced) motion.settle() else androidx.compose.animation.core.snap(), label = "size")
             val size = with(density) { DpSize(sizePx.width.toDp(), sizePx.height.toDp()) }
             val grabbed by rememberUpdatedState(base)
+            // A hold on a pinned app belongs to the pinned list (dragging reorders it); see PinsHold.
+            val pinsHold = remember(base.id) { if (cell.kind == HomeKind.Pins) PinsHold(BooleanArray(1)) { haptics?.longPress(); editor.open(base.id) } else null }
+            val cellCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
             Box(
-                Modifier.offset { at }.size(size)
+                Modifier.offset { at }.size(size).onPlaced { cellCoords[0] = it }
                     .graphicsLayer { alpha = if (isDragged) 0f else 1f }
                     .then(
                         if (s.lockLayout) Modifier else Modifier.pointerInput(base.id, cwPx, chPx) {
@@ -951,7 +961,7 @@ private fun PageCanvas(
                             try { detectDragGesturesAfterLongPress(
                                 onDragStart = { at ->
                                     // Already arranging: the overlay owns this touch, and two owners would double every move.
-                                    mine = !editor.editing && editor.pickUp(grabbed, at.x)
+                                    mine = !editor.editing && pinsHold?.taken?.get(0) != true && editor.pickUp(grabbed, at.x)
                                     if (mine) haptics?.longPress()
                                 },
                                 onDragEnd = { if (mine && editor.putDown() != null) haptics?.confirm() },
@@ -980,6 +990,12 @@ private fun PageCanvas(
                 // helps the text read instead hugs its letters (Look and feel > Text on the wallpaper), as strong as the
                 // picture right behind this item needs.
                 val need = region?.protect ?: 0f
+                // Pinned apps with an automatic colour read the wallpaper row by row, not as one block.
+                val inkAt = LocalInkAt.current
+                val rowInk: ((androidx.compose.ui.layout.LayoutCoordinates) -> com.zpic.launcher.system.RegionInk?)? =
+                    if (onWallpaper && cell.kind == HomeKind.Pins && cell.tint == null && s.homeTextColor == null) remember(inkAt, at) {
+                        { c -> cellCoords[0]?.takeIf { it.isAttached && c.isAttached }?.let { box -> inkAt(box.localBoundingBoxOf(c, clipBounds = false).translate(at.x.toFloat(), at.y.toFloat())) } }
+                    } else null
                 val wallStyle = androidx.compose.material3.LocalTextStyle.current.let { t ->
                     if (onWallpaper) t.copy(shadow = inkShadow(itemInk, LocalHomeShadow.current, need)) else t
                 }
@@ -988,6 +1004,7 @@ private fun PageCanvas(
                     CompositionLocalProvider(
                         LocalLayoutDirection provides LocalContentDirection.current, LocalShelfReach provides (HOME_SIDE_MARGIN + pad.width),
                         LocalInkHelp provides need, androidx.compose.material3.LocalTextStyle provides wallStyle,
+                        LocalPinsHold provides (if (s.lockLayout) null else pinsHold), LocalRowInk provides rowInk,
                     ) {
                         if (cell.kind.isBuiltInWidget) CappedText { CellContent(cell, DpSize(size.width - pad.width * 2, size.height - pad.height * 2), env, itemInk, homeIconSize(s, cell.spanX, cell.spanY, cw, ch)) { w, h -> editor.natural[cell.id] = w to h } }
                         else CellContent(cell, DpSize(size.width - pad.width * 2, size.height - pad.height * 2), env, itemInk, homeIconSize(s, cell.spanX, cell.spanY, cw, ch)) { w, h -> editor.natural[cell.id] = w to h }
@@ -1751,7 +1768,8 @@ fun HomePages(
         quick?.let { k ->
             QuickSheet(k, apps, s, onMore = {
                 quick = null; editor.close()
-                onSettings(when (k) { HomeKind.Clock -> "Clock"; HomeKind.Shelf -> "Notifications"; else -> "Home screen" })
+                // Opened at the item's own settings, not the top of the page: the pinned list's start at "Show as".
+                onSettings(when (k) { HomeKind.Clock -> "Clock"; HomeKind.Shelf -> "Notifications"; HomeKind.Pins -> "Home screen" + ROUTE_ROW + "Show as"; else -> "Home screen" })
             }) { quick = null }
         }
         if (addSheet) AddToHomeSheet(apps, s, items, pager.currentPage, { addSheet = false }, { dockSheet = true; addSheet = false }) { added ->
@@ -1933,6 +1951,7 @@ private fun ItemColorSheet(cell: HomeCell, onDismiss: () -> Unit, onChange: (Hom
             if (cell.kind != HomeKind.Shelf) row(if (cell.kind == HomeKind.App || cell.kind == HomeKind.Folder) "Label" else "Text", cell.tint, "tint")
             if (cell.kind == HomeKind.Folder) row("Tile", cell.bg, "bg")
             if (cell.kind == HomeKind.App) row("Icon", cell.bg, "bg")
+            if (cell.kind == HomeKind.Pins) row("Icons", cell.bg, "bg")
             if (cell.kind == HomeKind.App) Text("Full colour icons keep their own colours; every other icon style takes this one.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             if (cell.kind == HomeKind.Shelf) row("Background", cell.bg, "bg")
             Text("All of home's text can change colour at once under Settings, Look and feel, Your colours.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
@@ -1940,7 +1959,7 @@ private fun ItemColorSheet(cell: HomeCell, onDismiss: () -> Unit, onChange: (Hom
     }
     when (picking) {
         "tint" -> ColorPickerSheet("${if (cell.kind == HomeKind.App || cell.kind == HomeKind.Folder) "Label" else "Text"} colour", cell.tint, { picking = null }, live = { c -> onChange(cell.copy(tint = c)) }) { c -> picking = null; onChange(cell.copy(tint = c)) }
-        "bg" -> ColorPickerSheet(when (cell.kind) { HomeKind.Shelf -> "Shelf colour"; HomeKind.App -> "Icon colour"; else -> "Tile colour" }, cell.bg, { picking = null }, withAlpha = true, live = { c -> onChange(cell.copy(bg = c)) }) { c -> picking = null; onChange(cell.copy(bg = c)) }
+        "bg" -> ColorPickerSheet(when (cell.kind) { HomeKind.Shelf -> "Shelf colour"; HomeKind.App, HomeKind.Pins -> "Icon colour"; else -> "Tile colour" }, cell.bg, { picking = null }, withAlpha = true, live = { c -> onChange(cell.copy(bg = c)) }) { c -> picking = null; onChange(cell.copy(bg = c)) }
     }
 }
 
