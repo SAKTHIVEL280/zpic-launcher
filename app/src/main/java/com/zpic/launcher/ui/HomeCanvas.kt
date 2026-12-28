@@ -545,7 +545,7 @@ private fun NoteCard(n: com.zpic.launcher.system.ShelfNote, app: AppEntry, s: Se
 private fun FolderTile(cell: HomeCell, apps: List<AppEntry>, s: Settings, ink: Color, colors: IconColors, icon: Int, onOpen: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val editing = LocalHomeEditing.current
-    val inside = remember(cell.apps, apps) { cell.apps.mapNotNull { k -> apps.firstOrNull { it.key == k } }.take(4) }
+    val inside = remember(cell.apps, apps) { apps.associateBy { it.key }.let { m -> cell.apps.mapNotNull { m[it] } }.take(4) }
     val mini = (icon * .38f).toInt().coerceAtLeast(14)
     Column(
         Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, enabled = !editing, onClick = onOpen),
@@ -1206,7 +1206,7 @@ internal fun FolderPopup(
     var renaming by remember { mutableStateOf(false) }
     val appear by entrance(.9f, 1f)
     BackHandler(onBack = onClose)
-    val inside = remember(cell.apps, apps) { cell.apps.mapNotNull { k -> apps.firstOrNull { it.key == k } } }
+    val inside = remember(cell.apps, apps) { apps.associateBy { it.key }.let { m -> cell.apps.mapNotNull { m[it] } } }
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = .4f)).pointerInput(Unit) { detectTapGestures { onClose() } }
             // A swipe here is meant for this card: it mustn't reach home and open the app pages, or pull the shade, under it.
@@ -1558,10 +1558,14 @@ fun HomePages(
                                     if (editor.editing) Modifier.pointerInput(Unit) { detectTapGestures { editor.select(null) } } else Modifier,
                                 ),
                         ) {
-                            PageCanvas(
-                                page, items, editor, env, ink,
-                                pillFor = pillFor,
-                            )
+                            // Pages kept composed beside the one shown rest their clocks and widgets until they're in view.
+                            val inView by remember(page) { androidx.compose.runtime.derivedStateOf { kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - page) < 1f } }
+                            CompositionLocalProvider(LocalPageInView provides inView) {
+                                PageCanvas(
+                                    page, items, editor, env, ink,
+                                    pillFor = pillFor,
+                                )
+                            }
                         }
                     }
                     // The lifted copy floats above every page, so it can travel between them.
@@ -1994,7 +1998,7 @@ private fun Dock(
     apps: List<AppEntry>, s: Settings, colors: IconColors, onLaunch: Launch, onMenu: (AppEntry) -> Unit, editing: Boolean,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val docked = remember(apps, s.dock) { s.dock.mapNotNull { k -> apps.firstOrNull { it.key == k } }.take(DOCK_MAX) }
+    val docked = remember(apps, s.dock) { apps.associateBy { it.key }.let { m -> s.dock.mapNotNull { m[it] } }.take(DOCK_MAX) }
     val panels = s.dockPanelList
     val motion = LocalMotion.current
     if (docked.isEmpty() && !s.dockSearch && panels.isEmpty() && !s.dockMusic) return

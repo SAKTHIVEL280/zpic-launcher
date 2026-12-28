@@ -279,8 +279,14 @@ internal val LocalHomeCovered = androidx.compose.runtime.compositionLocalOf { fa
 internal fun rememberOnScreen(): Boolean {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val state by lifecycle.currentStateFlow.collectAsState()
-    return state.isAtLeast(Lifecycle.State.RESUMED) && !LocalHomeCovered.current
+    return state.isAtLeast(Lifecycle.State.RESUMED) && !LocalHomeCovered.current && LocalPageInView.current
 }
+
+/**
+ * False on a home page kept composed off to the side of the one shown: its clocks and widgets don't tick or spin
+ * there, asking for frames nobody sees. True anywhere else.
+ */
+internal val LocalPageInView = androidx.compose.runtime.compositionLocalOf { true }
 
 /**
  * A widget's card: it fills the whole cell, sinks a little under the finger (by the press setting) and lays its

@@ -286,7 +286,11 @@ class MainActivity : ComponentActivity() {
                 value++
             }
         }
-        val visibility = remember(settings.modes, settings.manualMode, settings.modeOff, settings.modeOffUntil, settings.hidden, settings.drawerFolders, resumeForMode, hourTick) { AppVisibility.now(settings) }
+        // Which focus mode is on is checked on every return and every hour, but the visibility (and every app list built
+        // from it) is made again only when that answer or the rules change: rebuilt on every return, each one re-sorted
+        // all the apps on the app pages during the animation back to home.
+        val modeNow = remember(settings.modes, settings.manualMode, settings.modeOff, settings.modeOffUntil, resumeForMode, hourTick) { AppVisibility.now(settings).mode }
+        val visibility = remember(settings.modes, settings.manualMode, settings.modeOff, settings.modeOffUntil, settings.hidden, settings.drawerFolders, modeNow) { AppVisibility.now(settings) }
         val mode = visibility.mode
         val apps = remember(allApps, visibility) { allApps.shownOn(visibility, Surface.Home) { it.key } }
         val waiting by DotsService.waiting.collectAsState()

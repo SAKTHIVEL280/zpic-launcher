@@ -772,7 +772,7 @@ fun ClockFace(
     // An outline about as thick as a thin weight's stroke, at any screen density.
     val px = androidx.compose.ui.platform.LocalDensity.current.density
     fun outline(style: TextStyle, size: Int) = style.copy(drawStyle = Stroke(width = size * .035f * px), shadow = null)
-    val condensed = FontFamily(android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.NORMAL))
+    val condensed = remember { FontFamily(android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.NORMAL)) }
     val motion = s.clockMotion
     val pattern = when (s.dateStyle) { DateStyle.Short -> "EEEMMMd"; DateStyle.Long -> "EEEEMMMMd"; DateStyle.Numeric -> "ddMMyyyy" }
     // The locale is read through the configuration, so changing the phone's language redraws the clock in it.

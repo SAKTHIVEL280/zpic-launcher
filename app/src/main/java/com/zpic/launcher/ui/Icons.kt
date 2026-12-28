@@ -221,6 +221,12 @@ fun AppIcon(
             (settings.iconPack != null && override == IconOverride.Auto && engine.peekCovers(settings.iconPack, app) == true),
         app.key, app.installPath, label, settings.iconStyle, settings.iconPack, sizeDp, colors, override, settings.tintPictureIcons, settings.iconDesign, if (override == IconOverride.Custom) custom else 0) {
         val pack = settings.iconPack
+        // Already found in the cache, and whether the pack covers it already known: nothing more to load. Each icon
+        // scrolling into view loaded it a second time on another thread.
+        // Peeked again with what's asked now: the state keeps its old value when these change, which may be another icon.
+        val covers = if (pack != null && override == IconOverride.Auto) engine.peekCovers(pack, app) else false
+        val cached = if (covers != null) engine.peek(app, label, settings.iconStyle, pack, engine.pxFor(sizeDp), colors, override, settings.tintPictureIcons, settings.iconDesign) else null
+        if (cached != null) { value = cached to (covers == true); return@produceState }
         val fromPack = pack != null && override == IconOverride.Auto && engine.packCovers(pack, app)
         value = engine.load(app, label, settings.iconStyle, settings.iconPack, engine.pxFor(sizeDp), colors, override, settings.tintPictureIcons, settings.iconDesign) to fromPack
     }

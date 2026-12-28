@@ -230,7 +230,8 @@ internal fun rememberWidgetColors(cell: HomeCell, ink: Color): WidgetColors {
 /** A value that loops 0 to 1 every [ms] while widgets may animate, as State read only in draw blocks; null when still. */
 @Composable
 internal fun rememberLoop(ms: Int, running: Boolean = true): State<Float>? {
-    if (!LocalWidgetAmbient.current || !running) return null
+    // Not on a page off to the side, behind the app pages or with the screen off: nobody sees it move there.
+    if (!LocalWidgetAmbient.current || !running || !rememberOnScreen()) return null
     return rememberInfiniteTransition(label = "loop").animateFloat(0f, 1f, infiniteRepeatable(tween(ms, easing = LinearEasing), RepeatMode.Restart), label = "t")
 }
 
@@ -568,7 +569,8 @@ private fun Art(ui: MusicUi, colors: WidgetColors, modifier: Modifier, shape: an
 private fun Disc(ui: MusicUi, colors: WidgetColors, onClick: () -> Unit, modifier: Modifier) {
     val turn = remember { mutableFloatStateOf(0f) }
     val speed = remember { Animatable(0f) }
-    val ambient = LocalWidgetAmbient.current
+    // Turning only where it can be seen: not on a page off to the side, under the app pages or behind an app.
+    val ambient = LocalWidgetAmbient.current && rememberOnScreen()
     LaunchedEffect(ui.playing, ambient) {
         val playing = ui.playing && ambient
         launch { speed.animateTo(if (playing) 1f else 0f, tween(if (playing) 700 else 1600, easing = FastOutSlowInEasing)) }

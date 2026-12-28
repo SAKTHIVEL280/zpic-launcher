@@ -301,6 +301,8 @@ internal fun AppField(
         LaunchedEffect(apps.size) { if (!pose.cursor.isFinite() || pose.cursor >= apps.size) pose = pose.copy(cursor = 0f) }
         val frame by remember(shape) { derivedStateOf { shape.spots(pose) } }
         // Which apps are on the field: icons are composed only as they come on, and moving them is all in their layers.
+        // Each app's spot by its index, once per frame: every icon used to search the whole list for its own spot.
+        val spotOf by remember(shape) { derivedStateOf { HashMap<Int, Spot>().also { m -> frame.first.forEach { m.putIfAbsent(it.index, it) } } } }
         val shown by remember(shape) { derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) { frame.first.map { it.index }.distinct() } }
         val focus by remember(shape) { derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) { frame.second } }
         val scope = rememberCoroutineScope()
@@ -449,7 +451,7 @@ internal fun AppField(
                     FieldIcon(
                         app, settings, colors, settings.dots && app.dotKey in dots, index == focus && mode != DrawerMode.Orbit,
                         Modifier.size(base).graphicsLayer {
-                            val spot = frame.first.firstOrNull { it.index == index }
+                            val spot = spotOf[index]
                             if (spot == null) { alpha = 0f; return@graphicsLayer }
                             translationX = (spot.x - basePx / 2f) * density
                             translationY = (spot.y - basePx / 2f) * density
@@ -462,7 +464,7 @@ internal fun AppField(
                             .pointerInput(index) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                    if ((frame.first.firstOrNull { it.index == index }?.alpha ?: 0f) < .3f) down.consume()
+                                    if ((spotOf[index]?.alpha ?: 0f) < .3f) down.consume()
                                 }
                             },
                         onLaunch, onMenu,
