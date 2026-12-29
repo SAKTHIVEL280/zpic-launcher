@@ -1,0 +1,3 @@
+2.5.2
+- A much smaller download: Zpic's code is now compressed in the APK, so updates download faster.
+- Smoother scrolling through the app pages.
