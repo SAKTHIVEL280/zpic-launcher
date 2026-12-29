@@ -108,4 +108,12 @@ for spec in "$@"; do
 done
 adb uninstall $pkg > /dev/null 2>&1
 cat phases.md >> "$out"
+# What each APK is made of: its size, and its ten biggest entries (compressed in the download).
+for spec in "$@"; do
+  label=${spec%%=*}; apk=${spec#*=}
+  [ -f "$apk" ] || continue
+  { echo; echo "**$label**: $(( $(stat -c%s "$apk") / 1024 )) KiB"; echo '```'
+    unzip -lv "$apk" | awk 'NR>3 && $1 ~ /^[0-9]+$/ {printf "%8d KiB packed %8d KiB raw  %s\n", $3/1024, $1/1024, $8}' | sort -rn | head -10
+    echo '```'; } >> "$out"
+done
 cat "$out"
