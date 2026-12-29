@@ -39,9 +39,15 @@ for spec in "$@"; do
   [ -f "$apk" ] || { echo "| $label | no APK | | | | | | | |" >> "$out"; continue; }
   adb uninstall $pkg > /dev/null 2>&1
   adb install -r -g "$apk" > /dev/null || { echo "| $label | install failed | | | | | | | |" >> "$out"; continue; }
-  # As Google Play does: compiled with the APK's own baseline profile.
-  adb shell cmd package compile -m speed-profile -f $pkg > /dev/null 2>&1
   adb shell am start -W -n $pkg/.MainActivity > /dev/null; sleep 8   # first run: settings, the app list and icons written
+  # As a phone ends up after its background compile: the APK's own baseline profile installed (by AndroidX's profile
+  # installer, the documented way) and compiled. Compiled before the first run, as this once was, there was no profile
+  # yet and nearly everything ran uncompiled.
+  adb shell am broadcast -a androidx.profileinstaller.action.INSTALL_PROFILE $pkg/androidx.profileinstaller.ProfileInstallReceiver > /dev/null 2>&1
+  sleep 2
+  adb shell am force-stop $pkg
+  adb shell cmd package compile -m speed-profile -f $pkg > /dev/null 2>&1
+  adb shell am start -W -n $pkg/.MainActivity > /dev/null; sleep 5
   starts=""; cpus=""
   for i in $(seq 1 $runs); do
     adb shell am force-stop $pkg; sleep 2

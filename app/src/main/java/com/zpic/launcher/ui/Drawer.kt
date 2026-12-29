@@ -478,8 +478,10 @@ private fun TextList(
     searching: Boolean = false,
 ) {
     LazyColumn(Modifier.fillMaxSize(), state, pad) {
-        item(key = "header") { header() }
-        itemsIndexed(rows, key = { _, r -> r.app.key }) { i, r ->
+        // Rows share a content type apart from the header, so a row scrolled away is reused for the next one coming in,
+        // never the header's composition rebuilt into a row.
+        item(key = "header", contentType = "header") { header() }
+        itemsIndexed(rows, key = { _, r -> r.app.key }, contentType = { _, _ -> "app" }) { i, r ->
             TextRow(r, settings, settings.dots && r.app.dotKey in dots, touched, i, progress, onLaunch, onMenu, letterColumn = searching.not())
         }
     }
@@ -491,8 +493,8 @@ private fun IconGrid(
     colors: IconColors, pad: PaddingValues, onLaunch: Launch, onMenu: (AppEntry) -> Unit, header: @Composable () -> Unit,
 ) {
     LazyVerticalGrid(GridCells.Fixed(settings.columns), Modifier.fillMaxSize(), state, pad) {
-        item(key = "header", span = { GridItemSpan(maxLineSpan) }) { header() }
-        itemsIndexed(rows, key = { _, r -> r.app.key }) { _, r ->
+        item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") { header() }
+        itemsIndexed(rows, key = { _, r -> r.app.key }, contentType = { _, _ -> "app" }) { _, r ->
             GridCell(r.app, r.label, settings, settings.dots && r.app.dotKey in dots, touched?.let { it == r.letter }, colors, onLaunch, onMenu)
         }
     }
