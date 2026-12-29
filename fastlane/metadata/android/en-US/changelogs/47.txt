@@ -1,0 +1,7 @@
+2.5.0: a refresh of the whole launcher
+- Arranging home: the zoomed-out page now shows your wallpaper zoomed out with it, so the card looks exactly like home will, and text keeps the colour that reads on the wallpaper right behind it.
+- Compact app pages: they rise only part way with home in view above, in every style, and go full screen for search.
+- Icon design: logo size, each app's own colours, flat, gradient or swirl fills, shine, shadow, edge and grain. New shape: Pebble.
+- Readability: nothing behind "None", and an adaptive glow around letters only where the wallpaper is busy.
+- Pinned apps: drag to reorder; each name and icon takes the colour that reads behind it.
+- Faster and lighter: quicker start, smaller download, smoother home.
