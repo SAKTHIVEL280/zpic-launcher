@@ -1,59 +1,13 @@
 Cmdline: /system/bin/simpleperf record --app com.zpic.launcher --add-meta-info app_type=profileable --in-app --tracepoint-events /data/local/tmp/tracepoint_events --out-fd 3 --stop-signal-fd 4 -g --duration 4 -f 2000
 Arch: x86_64
-Event: cpu-cycles (type 0, config 0)
-Samples: 1243
-Event count: 176573634
+Event: cpu-clock (type 1, config 0)
+Samples: 1337
+Event count: 668500000
 
-Overhead  Command            Symbol
-6.30%     RenderThread       [kernel.kallsyms][+ffffffffac5ecae2]
-5.15%     RenderThread       [kernel.kallsyms][+ffffffffac5ecb3d]
-4.28%     RenderThread       [kernel.kallsyms][+ffffffffac5ece88]
-4.10%     RenderThread       [kernel.kallsyms][+ffffffffac5ef67c]
-2.92%     RenderThread       [kernel.kallsyms][+ffffffffc066ed71]
-1.19%     RenderThread       [kernel.kallsyms][+ffffffffac5d50d0]
-1.02%     com.zpic.launcher  sm1.t
-1.01%     RenderThread       @plt
-0.89%     com.zpic.launcher  a30.f
-0.84%     com.zpic.launcher  scudo::Allocator<scudo::AndroidConfig, &(scudo_malloc_postinit)>::allocate(unsigned long, scudo::Chunk::Origin, unsigned long, bool)
-0.78%     RenderThread       scudo::HybridMutex::unlock()
-0.75%     com.zpic.launcher  artInstanceOfFromCode
-0.71%     RenderThread       [kernel.kallsyms][+ffffffffad2b2d6f]
-0.71%     RenderThread       [kernel.kallsyms][+ffffffffad40002b]
-0.69%     RenderThread       [kernel.kallsyms][+ffffffffad40018d]
-0.67%     RenderThread       [kernel.kallsyms][+ffffffffac5ece1f]
-0.64%     RenderThread       scudo::Allocator<scudo::AndroidConfig, &(scudo_malloc_postinit)>::allocate(unsigned long, scudo::Chunk::Origin, unsigned long, bool)
-0.64%     com.zpic.launcher  [DEDUPED]
-0.61%     RenderThread       read
-0.60%     RenderThread       [kernel.kallsyms][+ffffffffac5ec990]
-0.60%     com.zpic.launcher  x03.b
-0.59%     RenderThread       __vfprintf
-0.59%     RenderThread       [kernel.kallsyms][+ffffffffad400020]
-0.57%     RenderThread       [kernel.kallsyms][+ffffffffac5d50fe]
-0.54%     com.zpic.launcher  tn1.H
-0.54%     RenderThread       [kernel.kallsyms][+ffffffffac5ece79]
-0.54%     RenderThread       __errno
-0.52%     com.zpic.launcher  art::StackVisitor::GetVRegFromOptimizedCode(art::DexRegisterLocation, unsigned int*) const
-0.52%     com.zpic.launcher  android.view.View.onApplyWindowInsets
-0.51%     com.zpic.launcher  ex0.L
-0.50%     RenderThread       [kernel.kallsyms][+ffffffffac8c9a05]
-0.49%     com.zpic.launcher  jb.a
-0.49%     com.zpic.launcher  art_quick_alloc_array_resolved32_region_tlab
-0.49%     com.zpic.launcher  n02.n
-0.49%     RenderThread       SkSL::Parser::unaryExpression()
-0.47%     com.zpic.launcher  jj0.f
-0.47%     com.zpic.launcher  clock_gettime
-0.46%     com.zpic.launcher  vk.equals
-0.45%     com.zpic.launcher  java.util.Collections.sort
-0.45%     com.zpic.launcher  android.os.Message.recycleUnchecked
-0.44%     com.zpic.launcher  wz1.c
-0.44%     com.zpic.launcher  java.lang.Thread.getId
-0.44%     com.zpic.launcher  s82.a
-0.43%     com.zpic.launcher  artAllocStringFromCharsFromCodeRegionTLAB
-0.42%     com.zpic.launcher  [kernel.kallsyms][+ffffffffac3ee14c]
-0.41%     RenderThread       QemuPipeStream::commitBufferAndReadFully(unsigned long, void*, unsigned long)
-0.41%     com.zpic.launcher  ce0.e
-0.41%     RenderThread       [kernel.kallsyms][+ffffffffac5ecb4a]
-0.41%     RenderThread       memcpy
-0.41%     com.zpic.launcher  if0.j
-0.41%     com.zpic.launcher  nterp_op_invoke_static
-0.40%     RenderThread       [kernel.kallsyms][+ffffffffac4976c2]
+Overhead  Command       Symbol
+79.36%    RenderThread  [kernel.kallsyms][+ffffffffc0742d71]
+8.68%     RenderThread  [kernel.kallsyms][+ffffffff88fefd80]
+0.90%     RenderThread  [kernel.kallsyms][+ffffffff89cab748]
+0.67%     RenderThread  [kernel.kallsyms][+ffffffff8a0000ca]
+0.60%     RenderThread  [kernel.kallsyms][+ffffffff88fece40]
+0.52%     RenderThread  [kernel.kallsyms][+ffffffff88fece88]
