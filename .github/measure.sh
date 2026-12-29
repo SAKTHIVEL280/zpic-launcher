@@ -77,7 +77,19 @@ for spec in "$@"; do
   closePages() { adb shell input keyevent KEYCODE_BACK; sleep 1.5; }
   arrange() { adb shell input swipe $cx $((H * 45 / 100)) $cx $((H * 45 / 100)) 900; sleep 1.5; adb shell input keyevent KEYCODE_BACK; sleep 1.5; }
   phase "swipe home pages" homeSwipes
-  phase "open app pages (first)" openPages
+  if [ "$spec" = "${@: -1}" ]; then
+    # The last build: the first opening of the app pages sampled with simpleperf, to see where those frames go.
+    adb shell rm -f /data/local/tmp/open.data
+    adb shell simpleperf record --app $pkg -g --duration 4 -f 2000 -o /data/local/tmp/open.data > /dev/null 2>&1 &
+    rec=$!
+    sleep 1
+    phase "open app pages (first, sampled)" openPages
+    wait $rec
+    adb shell simpleperf report -i /data/local/tmp/open.data --sort comm,symbol --percent-limit 0.4 > open-self.txt 2>&1
+    adb shell simpleperf report -i /data/local/tmp/open.data --children --sort comm,symbol --percent-limit 1.5 > open-children.txt 2>&1
+  else
+    phase "open app pages (first)" openPages
+  fi
   phase "scroll app pages" scrollPages
   phase "close app pages" closePages
   phase "open app pages (again)" openPages

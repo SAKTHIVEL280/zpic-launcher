@@ -34,6 +34,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Zpic">
 
+        <!-- Lets adb sample the release build (simpleperf, Perfetto) to find slow frames, as Android recommends for
+             measuring real builds. It opens nothing else: no debugger, no access to Zpic's data. -->
+        <profileable android:shell="true" />
+
         <activity
             android:name=".MainActivity"
             android:clearTaskOnLaunch="true"
