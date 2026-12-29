@@ -48,6 +48,10 @@ android {
     // Nothing reads these at run time: licence texts, Kotlin's reflection metadata (no kotlin-reflect here) and
     // version files only made the APK bigger. The dependency list is Google Play's, and F-Droid asks for it gone.
     packaging {
+        // The code compressed in the APK. Stored raw (the default) it was 4.6 of the APK's 4.8 MB, and Zpic is
+        // downloaded whole, from GitHub and by its own updater, with no store compressing it on the way. Android unpacks
+        // it once at install; it runs the same after.
+        dex { useLegacyPackaging = true }
         resources {
             excludes += listOf(
                 "META-INF/**/LICENSE*", "META-INF/*.version", "META-INF/*.kotlin_module", "META-INF/**/*.properties",
