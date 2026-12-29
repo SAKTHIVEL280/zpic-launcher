@@ -1,0 +1,42 @@
+Cmdline: /system/bin/simpleperf record --app com.zpic.launcher --add-meta-info app_type=profileable --in-app --tracepoint-events /data/local/tmp/tracepoint_events --out-fd 3 --stop-signal-fd 4 -g --duration 4 -f 2000
+Arch: x86_64
+Event: cpu-cycles (type 0, config 0)
+Samples: 1780
+Event count: 281219728
+
+Overhead  Command            Symbol
+7.75%     RenderThread       [kernel.kallsyms][+ffffffffa79ecae2]
+7.03%     RenderThread       [kernel.kallsyms][+ffffffffa79ecb3d]
+5.88%     RenderThread       [kernel.kallsyms][+ffffffffa79ef67c]
+5.64%     RenderThread       [kernel.kallsyms][+ffffffffa79ece88]
+3.09%     RenderThread       [kernel.kallsyms][+ffffffffc0496d71]
+1.29%     RenderThread       [kernel.kallsyms][+ffffffffa880002b]
+1.13%     RenderThread       read
+1.00%     RenderThread       [kernel.kallsyms][+ffffffffa79d50ea]
+0.87%     RenderThread       [kernel.kallsyms][+ffffffffa79d5114]
+0.83%     RenderThread       __errno
+0.82%     RenderThread       scudo::Allocator<scudo::AndroidConfig, &(scudo_malloc_postinit)>::allocate(unsigned long, scudo::Chunk::Origin, unsigned long, bool)
+0.82%     RenderThread       [kernel.kallsyms][+ffffffffa79d5141]
+0.78%     RenderThread       [kernel.kallsyms][+ffffffffa880018d]
+0.77%     RenderThread       [kernel.kallsyms][+ffffffffa79d50d0]
+0.69%     com.zpic.launcher  x03.r
+0.67%     RenderThread       [kernel.kallsyms][+ffffffffa79ef6af]
+0.67%     RenderThread       QemuPipeStream::commitBufferAndReadFully(unsigned long, void*, unsigned long)
+0.63%     RenderThread       [kernel.kallsyms][+ffffffffa79ec990]
+0.61%     RenderThread       [kernel.kallsyms][+ffffffffa8800029]
+0.56%     RenderThread       [kernel.kallsyms][+ffffffffa880000c]
+0.56%     RenderThread       [kernel.kallsyms][+ffffffffa79ef7a8]
+0.54%     RenderThread       [kernel.kallsyms][+ffffffffa79d514f]
+0.53%     RenderThread       [kernel.kallsyms][+ffffffffa79ece00]
+0.52%     RenderThread       [kernel.kallsyms][+ffffffffa79ece40]
+0.51%     RenderThread       __set_errno_internal
+0.50%     RenderThread       qemu_pipe_try_again
+0.50%     RenderThread       @plt
+0.50%     RenderThread       [kernel.kallsyms][+ffffffffa79ef6fa]
+0.49%     RenderThread       [kernel.kallsyms][+ffffffffa79d50fe]
+0.47%     RenderThread       qemu_pipe_read
+0.45%     RenderThread       [kernel.kallsyms][+ffffffffa79ef805]
+0.45%     RenderThread       [kernel.kallsyms][+ffffffffa79ecb4a]
+0.44%     com.zpic.launcher  [DEDUPED] ?.<init>
+0.42%     binder:7630_3      [kernel.kallsyms][+ffffffffa86b2d6f]
+0.40%     RenderThread       [kernel.kallsyms][+ffffffffa7a9415d]
