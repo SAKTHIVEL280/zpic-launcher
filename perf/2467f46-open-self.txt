@@ -1,0 +1,13 @@
+Cmdline: /system/bin/simpleperf record --app com.zpic.launcher --add-meta-info app_type=profileable --in-app --tracepoint-events /data/local/tmp/tracepoint_events --out-fd 3 --stop-signal-fd 4 -g --duration 4 -f 2000
+Arch: x86_64
+Event: cpu-clock (type 1, config 0)
+Samples: 755
+Event count: 377500000
+
+Overhead  Command       Symbol
+80.66%    RenderThread  [kernel.kallsyms][+ffffffffc05ded71]
+6.75%     RenderThread  [kernel.kallsyms][+ffffffff84befd80]
+1.59%     RenderThread  [kernel.kallsyms][+ffffffff858ab748]
+1.19%     RenderThread  [kernel.kallsyms][+ffffffff85c000ca]
+0.66%     RenderThread  [kernel.kallsyms][+ffffffff849f5717]
+0.53%     RenderThread  read
