@@ -1,95 +1,89 @@
 Cmdline: /system/bin/simpleperf record --app com.zpic.launcher --add-meta-info app_type=profileable --in-app --tracepoint-events /data/local/tmp/tracepoint_events --out-fd 3 --stop-signal-fd 4 -g --duration 4 -f 2000
 Arch: x86_64
 Event: cpu-clock (type 1, config 0)
-Samples: 1052
-Event count: 526000000
+Samples: 984
+Event count: 492000000
 
 Children  Self    Command            Symbol
-97.81%    0.00%   RenderThread       __pthread_start(void*)
-97.81%    0.00%   RenderThread       __start_thread
-97.81%    0.00%   RenderThread       android::Thread::_threadLoop(void*)
-97.81%    0.00%   RenderThread       android::uirenderer::renderthread::RenderThread::threadLoop()
-97.62%    0.00%   RenderThread       android::uirenderer::renderthread::DrawFrameTask::run()
-97.43%    0.00%   RenderThread       android::uirenderer::renderthread::CanvasContext::draw(bool)
-95.44%    0.00%   RenderThread       [kernel.kallsyms][+ffffffffb060009a]
-95.06%    0.00%   RenderThread       [kernel.kallsyms][+ffffffffb049d781]
-94.39%    0.00%   RenderThread       QemuPipeStream::commitBufferAndReadFully(unsigned long, void*, unsigned long)
-93.35%    0.00%   RenderThread       qemu_pipe_read
-93.25%    0.10%   RenderThread       read
-92.49%    0.00%   RenderThread       [kernel.kallsyms][+ffffffffaf868c95]
-92.21%    0.00%   RenderThread       [kernel.kallsyms][+ffffffffaf868bfb]
-91.54%    0.00%   RenderThread       [kernel.kallsyms][+ffffffffaf868007]
-91.54%    0.00%   RenderThread       [kernel.kallsyms][+ffffffffc03da1fa]
-78.80%    78.80%  RenderThread       [kernel.kallsyms][+ffffffffc03dad71]
-52.85%    0.00%   RenderThread       android::eglSwapBuffersWithDamageKHRImpl(void*, void*, int*, int)
-52.85%    0.00%   RenderThread       android::uirenderer::renderthread::EglManager::swapBuffers(android::uirenderer::renderthread::Frame const&, SkRect const&)
-52.85%    0.00%   RenderThread       android::uirenderer::skiapipeline::SkiaOpenGLPipeline::swapBuffers(android::uirenderer::renderthread::Frame const&, bool, SkRect const&, android::uirenderer::FrameInfo*, bool*)
-52.85%    0.00%   RenderThread       eglSwapBuffers
-52.85%    0.00%   RenderThread       eglSwapBuffersWithDamageKHR
-52.85%    0.00%   RenderThread       egl_window_surface_t::swapBuffers()
-52.66%    0.00%   RenderThread       createNativeSync(unsigned int, int const*, int, bool, int, int*)
-52.47%    0.00%   RenderThread       (anonymous namespace)::rcCreateSyncKHR_enc(void*, unsigned int, int*, unsigned int, int, unsigned long*, unsigned long*)
-44.49%    0.00%   RenderThread       android::uirenderer::skiapipeline::SkiaOpenGLPipeline::draw(android::uirenderer::renderthread::Frame const&, SkRect const&, SkRect const&, android::uirenderer::LightGeometry const&, android::uirenderer::LayerUpdateQueue*, android::uirenderer::Rect const&, bool, android::uirenderer::LightInfo const&, std::__1::vector<android::sp<android::uirenderer::RenderNode>, std::__1::allocator<android::sp<android::uirenderer::RenderNode> > > const&, android::uirenderer::FrameInfoVisualizer*, android::uirenderer::renderthread::HardwareBufferRenderParams const&)
-44.11%    0.00%   RenderThread       GrDrawingManager::flush(SkSpan<GrSurfaceProxy*>, SkSurface::BackendSurfaceAccess, GrFlushInfo const&, skgpu::MutableTextureState const*)
-42.49%    0.00%   RenderThread       SkSurface_Gpu::onFlush(SkSurface::BackendSurfaceAccess, GrFlushInfo const&, skgpu::MutableTextureState const*)
-39.64%    0.00%   RenderThread       GrDrawingManager::executeRenderTasks(GrOpFlushState*)
-37.83%    0.00%   RenderThread       skgpu::v1::OpsTask::onExecute(GrOpFlushState*)
-37.74%    0.00%   RenderThread       GrGLGpu::ProgramCache::findOrCreateProgram(GrDirectContext*, GrProgramInfo const&)
-37.74%    0.00%   RenderThread       GrGLGpu::ProgramCache::findOrCreateProgramImpl(GrDirectContext*, GrProgramDesc const&, GrProgramInfo const&, GrThreadSafePipelineBuilder::Stats::ProgramCacheResult*)
-37.74%    0.00%   RenderThread       GrGLGpu::flushGLState(GrRenderTarget*, bool, GrProgramInfo const&)
-37.74%    0.00%   RenderThread       GrGLProgramBuilder::CreateProgram(GrDirectContext*, GrProgramDesc const&, GrProgramInfo const&, GrGLPrecompiledProgram const*)
-31.75%    0.00%   RenderThread       GL2Encoder::s_glCreateProgram(void*)
-31.65%    0.00%   RenderThread       (anonymous namespace)::glCreateProgram_enc(void*)
-18.92%    0.00%   RenderThread       (anonymous namespace)::FillRectOpImpl::onExecute(GrOpFlushState*, SkRect const&) (.__uniq.296536696735338101786510625415314891244.62264dec65fc9c064f235ca0df54d2b3)
-17.11%    0.00%   RenderThread       (anonymous namespace)::TextureOpImpl::onExecute(GrOpFlushState*, SkRect const&) (.__uniq.170285229738785928445666313265313550490.43f43ba01cd7aa0d9ae4201f87452eef)
-6.18%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffc03dacc5]
-6.08%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffaf7f00cb]
-5.99%     5.99%   RenderThread       [kernel.kallsyms][+ffffffffaf7efd80]
-4.47%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffc03dad96]
-4.37%     0.00%   RenderThread       GrGLGpu::onCreateTexture(SkISize, GrBackendFormat const&, GrRenderable, int, skgpu::Budgeted, GrProtected, int, unsigned int, std::__1::basic_string_view<char, std::__1::char_traits<char> >)
-4.37%     0.00%   RenderThread       GrGpu::createTextureCommon(SkISize, GrBackendFormat const&, GrTextureType, GrRenderable, int, skgpu::Budgeted, GrProtected, int, unsigned int, std::__1::basic_string_view<char, std::__1::char_traits<char> >)
-4.37%     0.00%   RenderThread       GrSurfaceProxy::createSurfaceImpl(GrResourceProvider*, int, GrRenderable, skgpu::Mipmapped) const
-4.37%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffaf7ecda5]
-4.09%     0.00%   RenderThread       GrGLGpu::createTexture(SkISize, GrGLFormat, unsigned int, GrRenderable, GrGLTextureParameters::SamplerOverriddenState*, int, GrProtected, std::__1::basic_string_view<char, std::__1::char_traits<char> >)
-3.99%     0.00%   RenderThread       (anonymous namespace)::glGenTextures_enc(void*, int, unsigned int*)
-3.80%     0.00%   RenderThread       GrResourceProvider::createApproxTexture(SkISize, GrBackendFormat const&, GrTextureType, GrRenderable, int, GrProtected, std::__1::basic_string_view<char, std::__1::char_traits<char> >)
-3.80%     0.00%   RenderThread       virtual thunk to GrTextureProxy::createSurface(GrResourceProvider*) const
-3.04%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffc03dad70]
-2.57%     0.00%   RenderThread       GL2Encoder::s_glLinkProgram(void*, unsigned int)
-2.57%     0.00%   RenderThread       GrGLCompileAndAttachShader(GrGLContext const&, unsigned int, unsigned int, std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> > const&, GrThreadSafePipelineBuilder::Stats*, skgpu::ShaderErrorHandler*)
-2.57%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffb0600c66]
-2.28%     0.00%   RenderThread       (anonymous namespace)::glGetShaderiv_enc(void*, unsigned int, unsigned int, int*)
-2.28%     0.00%   RenderThread       GL2Encoder::s_glGetShaderiv(void*, unsigned int, unsigned int, int*)
-2.19%     0.10%   RenderThread       write
-2.19%     0.00%   RenderThread       qemu_pipe_write
-2.19%     0.00%   RenderThread       qemu_pipe_write_fully
-2.09%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffaf5b93e8]
-2.09%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffaf5b943f]
-2.09%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffaf8688eb]
-2.09%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffaf868d4b]
-2.09%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffaf868de5]
-2.09%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffc03da22d]
-2.00%     0.00%   RenderThread       android::uirenderer::skiapipeline::SkiaPipeline::renderFrame(android::uirenderer::LayerUpdateQueue const&, SkRect const&, std::__1::vector<android::sp<android::uirenderer::RenderNode>, std::__1::allocator<android::sp<android::uirenderer::RenderNode> > > const&, bool, android::uirenderer::Rect const&, sk_sp<SkSurface>, SkMatrix const&)
-1.90%     0.00%   com.zpic.launcher  _JNIEnv::CallStaticVoidMethod(_jclass*, _jmethodID*, ...)
-1.90%     0.00%   com.zpic.launcher  __libc_init
-1.90%     0.00%   com.zpic.launcher  _jobject* art::InvokeMethod<(art::PointerSize)8>(art::ScopedObjectAccessAlreadyRunnable const&, _jobject*, _jobject*, _jobject*, unsigned long)
-1.90%     0.00%   com.zpic.launcher  android.app.ActivityThread.main
-1.90%     0.00%   com.zpic.launcher  android.os.Looper.loop
-1.90%     0.00%   com.zpic.launcher  android.os.Looper.loopOnce
-1.90%     0.00%   com.zpic.launcher  android::AndroidRuntime::start(char const*, android::Vector<android::String8> const&, bool)
-1.90%     0.00%   com.zpic.launcher  art::ArtMethod::Invoke(art::Thread*, unsigned int*, unsigned int, art::JValue*, char const*)
-1.90%     0.00%   com.zpic.launcher  art::JNI<true>::CallStaticVoidMethodV(_JNIEnv*, _jclass*, _jmethodID*, __va_list_tag*)
-1.90%     0.00%   com.zpic.launcher  art::JValue art::InvokeWithVarArgs<art::ArtMethod*>(art::ScopedObjectAccessAlreadyRunnable const&, _jobject*, art::ArtMethod*, __va_list_tag*)
-1.90%     0.00%   com.zpic.launcher  art::Method_invoke(_JNIEnv*, _jobject*, _jobject*, _jobjectArray*) (.__uniq.165753521025965369065708152063621506277)
-1.90%     0.00%   com.zpic.launcher  art_jni_trampoline
-1.90%     0.00%   com.zpic.launcher  art_quick_invoke_static_stub
-1.90%     0.00%   com.zpic.launcher  com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run
-1.90%     0.00%   com.zpic.launcher  com.android.internal.os.ZygoteInit.main
-1.90%     0.00%   com.zpic.launcher  main
-1.81%     0.00%   RenderThread       CircularRRectOp::onExecute(GrOpFlushState*, SkRect const&)
-1.81%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffb049f683]
-1.71%     1.71%   RenderThread       [kernel.kallsyms][+ffffffffb08000ca]
-1.71%     0.00%   com.zpic.launcher  android.os.Handler.dispatchMessage
-1.62%     0.10%   RenderThread       (anonymous namespace)::glGetProgramiv_enc(void*, unsigned int, unsigned int, int*)
-1.62%     0.00%   RenderThread       android::uirenderer::skiapipeline::SkiaPipeline::renderLayersImpl(android::uirenderer::LayerUpdateQueue const&, bool)
-1.52%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffaf7ece71]
+97.36%    0.00%   RenderThread       __pthread_start(void*)
+97.36%    0.00%   RenderThread       __start_thread
+97.36%    0.00%   RenderThread       android::Thread::_threadLoop(void*)
+97.36%    0.00%   RenderThread       android::uirenderer::renderthread::RenderThread::threadLoop()
+97.26%    0.00%   RenderThread       android::uirenderer::renderthread::CanvasContext::draw(bool)
+97.26%    0.00%   RenderThread       android::uirenderer::renderthread::DrawFrameTask::run()
+95.12%    0.00%   RenderThread       [kernel.kallsyms][+ffffffffb6e0009a]
+94.61%    0.00%   RenderThread       [kernel.kallsyms][+ffffffffb6c9d781]
+94.00%    0.00%   RenderThread       QemuPipeStream::commitBufferAndReadFully(unsigned long, void*, unsigned long)
+93.50%    0.00%   RenderThread       qemu_pipe_read
+93.39%    0.30%   RenderThread       read
+92.48%    0.00%   RenderThread       [kernel.kallsyms][+ffffffffb6068c95]
+92.07%    0.00%   RenderThread       [kernel.kallsyms][+ffffffffb6068bfb]
+91.57%    0.00%   RenderThread       [kernel.kallsyms][+ffffffffb6068007]
+91.57%    0.00%   RenderThread       [kernel.kallsyms][+ffffffffc03ee1fa]
+82.52%    82.52%  RenderThread       [kernel.kallsyms][+ffffffffc03eed71]
+48.78%    0.00%   RenderThread       android::uirenderer::skiapipeline::SkiaOpenGLPipeline::draw(android::uirenderer::renderthread::Frame const&, SkRect const&, SkRect const&, android::uirenderer::LightGeometry const&, android::uirenderer::LayerUpdateQueue*, android::uirenderer::Rect const&, bool, android::uirenderer::LightInfo const&, std::__1::vector<android::sp<android::uirenderer::RenderNode>, std::__1::allocator<android::sp<android::uirenderer::RenderNode> > > const&, android::uirenderer::FrameInfoVisualizer*, android::uirenderer::renderthread::HardwareBufferRenderParams const&)
+48.48%    0.00%   RenderThread       android::eglSwapBuffersWithDamageKHRImpl(void*, void*, int*, int)
+48.48%    0.00%   RenderThread       android::uirenderer::renderthread::EglManager::swapBuffers(android::uirenderer::renderthread::Frame const&, SkRect const&)
+48.48%    0.00%   RenderThread       android::uirenderer::skiapipeline::SkiaOpenGLPipeline::swapBuffers(android::uirenderer::renderthread::Frame const&, bool, SkRect const&, android::uirenderer::FrameInfo*, bool*)
+48.48%    0.00%   RenderThread       eglSwapBuffers
+48.48%    0.00%   RenderThread       eglSwapBuffersWithDamageKHR
+48.48%    0.00%   RenderThread       egl_window_surface_t::swapBuffers()
+48.27%    0.00%   RenderThread       (anonymous namespace)::rcCreateSyncKHR_enc(void*, unsigned int, int*, unsigned int, int, unsigned long*, unsigned long*)
+48.27%    0.00%   RenderThread       createNativeSync(unsigned int, int const*, int, bool, int, int*)
+48.17%    0.00%   RenderThread       GrDrawingManager::flush(SkSpan<GrSurfaceProxy*>, SkSurface::BackendSurfaceAccess, GrFlushInfo const&, skgpu::MutableTextureState const*)
+46.44%    0.00%   RenderThread       SkSurface_Gpu::onFlush(SkSurface::BackendSurfaceAccess, GrFlushInfo const&, skgpu::MutableTextureState const*)
+42.48%    0.00%   RenderThread       GrDrawingManager::executeRenderTasks(GrOpFlushState*)
+40.55%    0.00%   RenderThread       GrGLGpu::ProgramCache::findOrCreateProgram(GrDirectContext*, GrProgramInfo const&)
+40.55%    0.00%   RenderThread       GrGLGpu::ProgramCache::findOrCreateProgramImpl(GrDirectContext*, GrProgramDesc const&, GrProgramInfo const&, GrThreadSafePipelineBuilder::Stats::ProgramCacheResult*)
+40.55%    0.00%   RenderThread       GrGLGpu::flushGLState(GrRenderTarget*, bool, GrProgramInfo const&)
+40.55%    0.00%   RenderThread       GrGLProgramBuilder::CreateProgram(GrDirectContext*, GrProgramDesc const&, GrProgramInfo const&, GrGLPrecompiledProgram const*)
+40.55%    0.00%   RenderThread       skgpu::v1::OpsTask::onExecute(GrOpFlushState*)
+35.57%    0.00%   RenderThread       (anonymous namespace)::glCreateProgram_enc(void*)
+35.57%    0.00%   RenderThread       GL2Encoder::s_glCreateProgram(void*)
+21.75%    0.00%   RenderThread       (anonymous namespace)::TextureOpImpl::onExecute(GrOpFlushState*, SkRect const&) (.__uniq.170285229738785928445666313265313550490.43f43ba01cd7aa0d9ae4201f87452eef)
+13.92%    0.00%   RenderThread       (anonymous namespace)::FillRectOpImpl::onExecute(GrOpFlushState*, SkRect const&) (.__uniq.296536696735338101786510625415314891244.62264dec65fc9c064f235ca0df54d2b3)
+6.10%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffb5ff00cb]
+6.10%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffc03eecc5]
+5.89%     5.89%   RenderThread       [kernel.kallsyms][+ffffffffb5fefd80]
+5.59%     0.00%   RenderThread       GrGLGpu::onCreateTexture(SkISize, GrBackendFormat const&, GrRenderable, int, skgpu::Budgeted, GrProtected, int, unsigned int, std::__1::basic_string_view<char, std::__1::char_traits<char> >)
+5.59%     0.00%   RenderThread       GrGpu::createTextureCommon(SkISize, GrBackendFormat const&, GrTextureType, GrRenderable, int, skgpu::Budgeted, GrProtected, int, unsigned int, std::__1::basic_string_view<char, std::__1::char_traits<char> >)
+5.59%     0.00%   RenderThread       GrSurfaceProxy::createSurfaceImpl(GrResourceProvider*, int, GrRenderable, skgpu::Mipmapped) const
+5.18%     0.00%   RenderThread       (anonymous namespace)::glGenTextures_enc(void*, int, unsigned int*)
+5.18%     0.00%   RenderThread       GrGLGpu::createTexture(SkISize, GrGLFormat, unsigned int, GrRenderable, GrGLTextureParameters::SamplerOverriddenState*, int, GrProtected, std::__1::basic_string_view<char, std::__1::char_traits<char> >)
+4.98%     0.00%   RenderThread       GrResourceProvider::createApproxTexture(SkISize, GrBackendFormat const&, GrTextureType, GrRenderable, int, GrProtected, std::__1::basic_string_view<char, std::__1::char_traits<char> >)
+4.98%     0.00%   RenderThread       virtual thunk to GrTextureProxy::createSurface(GrResourceProvider*) const
+4.88%     0.00%   RenderThread       CircularRRectOp::onExecute(GrOpFlushState*, SkRect const&)
+2.34%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffb5fecda5]
+2.34%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffc03eed96]
+2.34%     0.00%   RenderThread       android::uirenderer::skiapipeline::SkiaPipeline::renderFrame(android::uirenderer::LayerUpdateQueue const&, SkRect const&, std::__1::vector<android::sp<android::uirenderer::RenderNode>, std::__1::allocator<android::sp<android::uirenderer::RenderNode> > > const&, bool, android::uirenderer::Rect const&, sk_sp<SkSurface>, SkMatrix const&)
+2.24%     0.10%   com.zpic.launcher  art_jni_trampoline
+2.24%     0.00%   RenderThread       GL2Encoder::s_glLinkProgram(void*, unsigned int)
+2.24%     0.00%   com.zpic.launcher  _JNIEnv::CallStaticVoidMethod(_jclass*, _jmethodID*, ...)
+2.24%     0.00%   com.zpic.launcher  __libc_init
+2.24%     0.00%   com.zpic.launcher  _jobject* art::InvokeMethod<(art::PointerSize)8>(art::ScopedObjectAccessAlreadyRunnable const&, _jobject*, _jobject*, _jobject*, unsigned long)
+2.24%     0.00%   com.zpic.launcher  android.app.ActivityThread.main
+2.24%     0.00%   com.zpic.launcher  android.os.Looper.loop
+2.24%     0.00%   com.zpic.launcher  android.os.Looper.loopOnce
+2.24%     0.00%   com.zpic.launcher  android::AndroidRuntime::start(char const*, android::Vector<android::String8> const&, bool)
+2.24%     0.00%   com.zpic.launcher  art::ArtMethod::Invoke(art::Thread*, unsigned int*, unsigned int, art::JValue*, char const*)
+2.24%     0.00%   com.zpic.launcher  art::JNI<true>::CallStaticVoidMethodV(_JNIEnv*, _jclass*, _jmethodID*, __va_list_tag*)
+2.24%     0.00%   com.zpic.launcher  art::JValue art::InvokeWithVarArgs<art::ArtMethod*>(art::ScopedObjectAccessAlreadyRunnable const&, _jobject*, art::ArtMethod*, __va_list_tag*)
+2.24%     0.00%   com.zpic.launcher  art::Method_invoke(_JNIEnv*, _jobject*, _jobject*, _jobjectArray*) (.__uniq.165753521025965369065708152063621506277)
+2.24%     0.00%   com.zpic.launcher  art_quick_invoke_static_stub
+2.24%     0.00%   com.zpic.launcher  com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run
+2.24%     0.00%   com.zpic.launcher  com.android.internal.os.ZygoteInit.main
+2.24%     0.00%   com.zpic.launcher  main
+2.03%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffb60688eb]
+2.03%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffb6068d4b]
+2.03%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffb6068de5]
+2.03%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffc03ee22d]
+2.03%     0.00%   RenderThread       qemu_pipe_write
+2.03%     0.00%   RenderThread       qemu_pipe_write_fully
+2.03%     0.00%   RenderThread       write
+1.93%     0.00%   RenderThread       android::uirenderer::skiapipeline::SkiaPipeline::renderLayersImpl(android::uirenderer::LayerUpdateQueue const&, bool)
+1.73%     0.00%   RenderThread       GrGLCompileAndAttachShader(GrGLContext const&, unsigned int, unsigned int, std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> > const&, GrThreadSafePipelineBuilder::Stats*, skgpu::ShaderErrorHandler*)
+1.73%     0.00%   com.zpic.launcher  android.os.Handler.dispatchMessage
+1.63%     0.00%   RenderThread       [kernel.kallsyms][+ffffffffc03eed70]
+1.63%     0.00%   com.zpic.launcher  android.view.Choreographer$FrameDisplayEventReceiver.run
+1.63%     0.00%   com.zpic.launcher  android.view.Choreographer.doFrame
+1.52%     0.00%   com.zpic.launcher  android.view.Choreographer.doCallbacks
