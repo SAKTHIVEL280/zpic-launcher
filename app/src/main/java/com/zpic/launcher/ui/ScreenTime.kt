@@ -112,7 +112,7 @@ internal fun readScreenDay(context: Context): ScreenDay? {
     val e = UsageEvents.Event()
     while (raw.hasNextEvent()) {
         raw.getNextEvent(e)
-        if (e.eventType in setOf(USE_RESUMED, USE_PAUSED, USE_STOPPED, USE_SCREEN_OFF, USE_SHUTDOWN)) events += UseEvent(e.packageName ?: "", e.eventType, e.timeStamp)
+        if (e.eventType == USE_RESUMED || e.eventType == USE_PAUSED || e.eventType == USE_STOPPED || e.eventType == USE_SCREEN_OFF || e.eventType == USE_SHUTDOWN) events += UseEvent(e.packageName ?: "", e.eventType, e.timeStamp)
     }
     val times = foregroundTimes(events, from, now, skip = setOf(context.packageName))
     val pm = context.packageManager

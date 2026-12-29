@@ -94,6 +94,8 @@ class WallpaperController(
     /** What the moving wallpaper reports about its home moment: how bright each part is, and its accent for the theme. */
     fun publish(home: Bitmap) {
         val id = runCatching { manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM) }.getOrDefault(-1)
+        // The copy first: home reloads it as soon as it hears of the new wallpaper.
+        WallpaperCopy.save(context, id, home)
         runCatching { onMeasured(measureWallpaper(home).copy(id = id)) }
         runCatching { onApplied(accentOf(android.app.WallpaperColors.fromBitmap(home))) }
     }
@@ -110,6 +112,9 @@ class WallpaperController(
         if (target != WallpaperTarget.Lock) {
             val id = manager.setStream(ByteArrayInputStream(png), null, true, WallpaperManager.FLAG_SYSTEM)
             // Remember how bright each part is, so the clock and text stay readable wherever they sit.
+            // A small copy, so arranging can show the wallpaper zoomed out with the page; kept first, since home
+            // reloads it as soon as it hears of the new wallpaper.
+            WallpaperCopy.save(context, id, bitmap)
             runCatching { onMeasured(measureWallpaper(bitmap).copy(id = id)) }
         }
         if (target != WallpaperTarget.Home) manager.setStream(ByteArrayInputStream(png), null, true, WallpaperManager.FLAG_LOCK)

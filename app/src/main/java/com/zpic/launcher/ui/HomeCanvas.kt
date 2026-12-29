@@ -155,6 +155,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.geometry.CornerRadius
@@ -869,6 +871,9 @@ private fun ContextPill(actions: List<Triple<ImageVector, String, () -> Unit>>) 
     }
 }
 
+/** Items that are text straight on the wallpaper: made once, not for every item on every recomposition. */
+private val TEXT_ON_WALLPAPER = java.util.EnumSet.of(HomeKind.Clock, HomeKind.Pins, HomeKind.Intention)
+
 @Composable
 private fun PageCanvas(
     page: Int, items: List<HomeCell>, editor: ArrangeSession, env: HomeItemEnv, ink: Color,
@@ -978,13 +983,13 @@ private fun PageCanvas(
                     ),
             ) {
                 // Text-like items get a little inset, so they never touch the page edge or sit under the resize handles.
-                val inset = cell.kind in setOf(HomeKind.Clock, HomeKind.Pins, HomeKind.Intention)
+                val inset = cell.kind in TEXT_ON_WALLPAPER
                 val pad = if (inset) DpSize(10.dp, 6.dp) else if (cell.kind.isBuiltInWidget || cell.kind == HomeKind.Shelf) DpSize(4.dp, 4.dp) else DpSize(0.dp, 0.dp)
                 // Text sitting straight on the wallpaper takes its colour from the wallpaper right behind it, and a
                 // soft shade when even the better colour isn't readable enough there (busy or mid-tone areas).
                 // Items with nothing to show yet (no pinned apps, no intention) get no shade either.
                 val empty = (cell.kind == HomeKind.Pins && s.favorites.isEmpty()) || (cell.kind == HomeKind.Intention && s.intention.isBlank())
-                val onWallpaper = !empty && (cell.kind in setOf(HomeKind.Clock, HomeKind.Pins, HomeKind.Intention) || (cell.kind.isBuiltInWidget && cell.currentLook(s.baseWidgetLook()) == WidgetLook.Clear))
+                val onWallpaper = !empty && (cell.kind in TEXT_ON_WALLPAPER || (cell.kind.isBuiltInWidget && cell.currentLook(s.baseWidgetLook()) == WidgetLook.Clear))
                 val region = if (onWallpaper) LocalInkAt.current(Rect(at.x.toFloat(), at.y.toFloat(), at.x + cell.spanX * cwPx, at.y + cell.spanY * chPx)) else null
                 // An item's own text colour, when it has one, wins over the colour picked for the wallpaper behind it.
                 val itemInk = cell.tint?.let { Color(it) } ?: s.homeTextColor?.let { Color(it) } ?: region?.ink ?: ink
@@ -1403,11 +1408,11 @@ fun HomePages(
     val wallpaper = rememberWallpaper()
     val luma = wallpaper.measured(s.wallLuma)
     val fallback = if (luma == null) wallpaper.protection() * (1f - s.wallpaperDim * 2f).coerceAtLeast(0f) else 0f
-    val inkAt: (Rect) -> com.zpic.launcher.system.RegionInk? = remember(luma, frame, screen, s.wallpaperDim, fallback, ink) {
-        { r ->
-            if (luma == null) com.zpic.launcher.system.RegionInk(ink, fallback).takeIf { fallback > 0f }
-            else if (screen.width <= 0 || screen.height <= 0) null
-            else luma.inkFor(Rect((frame.left + r.left) / screen.width, (frame.top + r.top) / screen.height, (frame.left + r.right) / screen.width, (frame.top + r.bottom) / screen.height), s.wallpaperDim)
+    // The home wallpaper's picture, when Zpic knows it: arranging draws it in the zoomed-out card, so the card shows the
+    // wallpaper shrunk with the page, exactly as it will be once arranging ends, rather than the wrong part of it.
+    val wallCopy by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, wallpaper.id) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.zpic.launcher.system.WallpaperCopy.load(context, wallpaper.id)?.asImageBitmap()?.also { it.prepareToDraw() }
         }
     }
     var topBarBottom by remember { mutableFloatStateOf(0f) }
@@ -1416,8 +1421,26 @@ fun HomePages(
     val room = toolbarTop - topBarBottom - gap * 2
     val measured = frame.height > 0f && topBarBottom > 0f && room > 0f
     // Eased, so the page settles into a new size rather than snapping when the top bar grows a line (Undo, the grid).
-    val fit by animateFloatAsState(if (measured) (room / frame.height).coerceIn(.55f, .9f) else .8f, motion.settle(), label = "fit")
+    val fitTarget = if (measured) (room / frame.height).coerceIn(.55f, .9f) else .8f
+    val fit by animateFloatAsState(fitTarget, motion.settle(), label = "fit")
     val shiftY by animateFloatAsState(if (measured) topBarBottom + gap + (room - frame.height * fit) / 2 - frame.top else frame.height * .1f, motion.settle(), label = "shift")
+    val shiftTarget = if (measured) topBarBottom + gap + (room - frame.height * fitTarget) / 2 - frame.top else frame.height * .1f
+    // Without the wallpaper's picture the zoomed-out card sits over another part of the real wallpaper, so text is
+    // coloured for where it really is on screen then, not where it was before the page shrank.
+    val zoomedOver = editor.editing && !editor.holdZoom && wallCopy == null
+    val inkAt: (Rect) -> com.zpic.launcher.system.RegionInk? = remember(luma, frame, screen, s.wallpaperDim, fallback, ink, zoomedOver, fitTarget, shiftTarget) {
+        val z = if (zoomedOver) fitTarget else 1f
+        val dy = if (zoomedOver) shiftTarget else 0f
+        val mid = frame.width / 2f
+        fun x(v: Float) = (frame.left + mid + (v - mid) * z) / screen.width
+        fun y(v: Float) = (frame.top + v * z + dy) / screen.height
+        val at: (Rect) -> com.zpic.launcher.system.RegionInk? = { r ->
+            if (luma == null) com.zpic.launcher.system.RegionInk(ink, fallback).takeIf { fallback > 0f }
+            else if (screen.width <= 0 || screen.height <= 0) null
+            else luma.inkFor(Rect(x(r.left), y(r.top), x(r.right), y(r.bottom)), s.wallpaperDim)
+        }
+        at
+    }
     val zoomAt = { 1f + (fit - 1f) * zoomT.value }
     SideEffect { editor.zoom = if (editor.editing && !editor.holdZoom) fit else 1f }
     var pageWidth by remember { mutableFloatStateOf(1f) }
@@ -1537,7 +1560,26 @@ fun HomePages(
                         }
                         .nestedScroll(edge).onGloballyPositioned { pagesSpace[0] = it; frame = local(it); screen = it.findRootCoordinates().size }
                         .graphicsLayer { val z = zoomAt(); scaleX = z; scaleY = z; translationY = shiftY * zoomT.value; transformOrigin = TransformOrigin(.5f, 0f) }
-                        .onGloballyPositioned { pageRect = local(it) },
+                        .onGloballyPositioned { pageRect = local(it) }
+                        // The wallpaper zoomed out with the page, faded in as it shrinks: at the start the copy sits right
+                        // over the real wallpaper, so nothing jumps, and once small the card is a true picture of home.
+                        .drawWithCache {
+                            // The card's shape, made once for its size rather than on every frame of the zoom.
+                            val clip = Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(28.dp.toPx()))) }
+                            onDrawBehind {
+                            val pic = wallCopy ?: return@onDrawBehind
+                            val a = zoomT.value
+                            if (a <= .005f || screen.width <= 0 || screen.height <= 0) return@onDrawBehind
+                            clipPath(clip) {
+                                drawImage(
+                                    pic, dstOffset = IntOffset(-frame.left.roundToInt(), -frame.top.roundToInt()),
+                                    dstSize = androidx.compose.ui.unit.IntSize(screen.width, screen.height), alpha = a,
+                                    filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium,
+                                )
+                                if (s.wallpaperDim > 0f) drawRect(Color.Black, alpha = a * s.wallpaperDim)
+                            }
+                            }
+                        },
                 ) {
                     pageWidth = constraints.maxWidth.toFloat()
                     val measured = androidx.compose.ui.unit.IntSize(constraints.maxWidth, constraints.maxHeight)

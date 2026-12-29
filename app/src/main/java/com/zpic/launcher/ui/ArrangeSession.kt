@@ -277,7 +277,7 @@ fun arrangeActions(c: HomeCell, s: Settings, canSetup: Boolean, appKnown: Boolea
         if (c.kind.scalesToFit(s)) { if (fits) add(ArrangeAction.Fit) }
         else if ((c.kind != HomeKind.Widget || widgetSpansWidth) && !(c.col == 0 && c.spanX == s.homeColumns)) add(if (widens) ArrangeAction.FullWidth else ArrangeAction.FullWidthBlocked)
     }
-    if (c.kind in setOf(HomeKind.App, HomeKind.Folder, HomeKind.Pins, HomeKind.Intention, HomeKind.Shelf)) add(ArrangeAction.Colour)
+    if (c.kind in COLOURABLE) add(ArrangeAction.Colour)
     if (!locked) add(if (c.kind == HomeKind.Widget && c.stack.isNotEmpty()) ArrangeAction.RemoveStack else ArrangeAction.Remove)
 }
 
@@ -291,3 +291,6 @@ internal fun snappedDrop(items: List<HomeCell>, c: HomeCell, cols: Int, rows: In
     val ax = appSpanX(cols); val ay = appSpanY(rows)
     return c.copy(col = ((c.col.toFloat() / ax).roundToInt() * ax).coerceIn(0, (cols - c.spanX).coerceAtLeast(0)), row = ((c.row.toFloat() / ay).roundToInt() * ay).coerceIn(0, (rows - c.spanY).coerceAtLeast(0)))
 }
+
+/** Items that take a colour of their own. */
+private val COLOURABLE = java.util.EnumSet.of(HomeKind.App, HomeKind.Folder, HomeKind.Pins, HomeKind.Intention, HomeKind.Shelf)
