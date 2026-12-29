@@ -652,22 +652,7 @@ class MainActivity : ComponentActivity() {
             // Built once, a moment after home first shows, and kept: building the app pages on the first frame of a swipe
             // was the hitch as they opened. While closed they're kept out of sight below the screen (see below).
             var drawerBuilt by remember { mutableStateOf(false) }
-            // Built, they were still never drawn while closed (placed off screen, fully transparent), so the first
-            // opening did every first-draw job at once: each row's drawing recorded, every icon sent to the GPU, the
-            // drawing code loaded. Measured on the emulator, that first opening was four frames of 200 to 400 ms. So
-            // once the icons have had time to arrive, the pages are drawn for a few frames where they'd be, all but
-            // invisible (1% opacity, touches held back), and the first real opening finds all of that done.
-            var drawerWarming by remember { mutableStateOf(false) }
-            LaunchedEffect(Unit) {
-                kotlinx.coroutines.delay(1500); drawerBuilt = true
-                kotlinx.coroutines.delay(1500)
-                if (!drawer.isShown) {
-                    drawerWarming = true
-                    repeat(3) { androidx.compose.runtime.withFrameNanos { } }
-                    drawerWarming = false
-                }
-            }
-            val warmingNow = drawerWarming && !drawerShown
+            LaunchedEffect(Unit) { kotlinx.coroutines.delay(1500); drawerBuilt = true }
             // Above compact pages, home (or the clock) is still there to see: a tap on it, or a drag down, puts the
             // pages away. No shade over it: home looks just as it did.
             if (clockAbove && drawerShown) com.zpic.launcher.ui.PagesClock(settings, ink, resume, Modifier.fillMaxWidth().fillMaxHeight(1f - com.zpic.launcher.data.COMPACT_PAGES).graphicsLayer {
@@ -689,11 +674,7 @@ class MainActivity : ComponentActivity() {
                     // touches. Measured but not placed at all, as they were, Compose stopped redrawing them: after quick
                     // swipes the pages came back showing an old picture of the list while the real one moved under the
                     // finger, so it looked as if nothing scrolled and taps opened the wrong apps.
-                    .then(if (drawerShown || warmingNow) Modifier else Modifier.layout { m, c -> val pl = m.measure(c); layout(pl.width, pl.height) { pl.place(0, c.maxHeight.coerceAtLeast(pl.height) * 2) } })
-                    // The warm-up's few frames take no touches: one landing then would open an app nobody saw.
-                    .then(if (warmingNow) Modifier.pointerInput(Unit) {
-                        awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() } }
-                    } else Modifier)
+                    .then(if (drawerShown) Modifier else Modifier.layout { m, c -> val pl = m.measure(c); layout(pl.width, pl.height) { pl.place(0, c.maxHeight.coerceAtLeast(pl.height) * 2) } })
                     .fillMaxSize()
                     // Compact: only the lower part of the screen, home in view above it.
                     .then(if (compactPages) Modifier.layout { m, c ->
@@ -714,7 +695,7 @@ class MainActivity : ComponentActivity() {
                         // Grows from just under full size, from the middle, as it fades in: no travel at all.
                         com.zpic.launcher.data.DrawerEffect.Grow -> scaleX = sheetGrow(p)
                     }
-                    alpha = if (warmingNow) .01f else sheetAlpha(effect, p)
+                    alpha = sheetAlpha(effect, p)
                     scaleY = when (effect) {
                         com.zpic.launcher.data.DrawerEffect.Fade -> .94f + .06f * p.coerceIn(0f, 1f)
                         com.zpic.launcher.data.DrawerEffect.Grow -> sheetGrow(p)
@@ -732,7 +713,7 @@ class MainActivity : ComponentActivity() {
                     .drawBehind { drawRect(sheetColor) },
             ) {
                 // The sheet arrives first and its contents follow, so the list never floats over home's widgets mid-pull.
-                Box(Modifier.graphicsLayer { alpha = if (warmingNow) 1f else ((drawer.value - .28f) / .32f).coerceIn(0f, 1f) }) {
+                Box(Modifier.graphicsLayer { alpha = ((drawer.value - .28f) / .32f).coerceIn(0f, 1f) }) {
                     AppDrawer(backdrop = false, compact = compactPages, tall = raisedNow,
                         onHandle = { d -> when { d > 0 -> pagesTall = true; d < 0 && pagesTall -> pagesTall = false; d < 0 -> drawer.close(); else -> pagesTall = !pagesTall } },
                         apps = apps, settings = settings, visibility = visibility, dots = dots, controller = drawer, haptics = haptics, onLaunch = open,
