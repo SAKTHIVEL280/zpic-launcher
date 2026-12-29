@@ -28,6 +28,12 @@ swipe() { adb shell input swipe "$1" "$2" "$3" "$4" "${5:-250}"; sleep 0.6; }
   echo "|---|---|---|---|---|---|---|---|---|"
 } > "$out"
 
+{
+  echo
+  echo "| Build | Gesture | Frames | Janky | p50 ms | p90 ms | p99 ms |"
+  echo "|---|---|---|---|---|---|---|"
+} > phases.md
+
 for spec in "$@"; do
   label=${spec%%=*}; apk=${spec#*=}
   [ -f "$apk" ] || { echo "| $label | no APK | | | | | | | |" >> "$out"; continue; }
@@ -44,13 +50,35 @@ for spec in "$@"; do
     sleep 6
     cpus="$cpus $(cpu)"
   done
-  # Frames: swipe the home pages, open the app pages, scroll them up and down, put them away.
+  # Frames, gesture by gesture, so a slow one can be found: each phase starts from a fresh count.
+  phases=""
+  phase() {  # name, then the commands to run
+    local name=$1; shift
+    adb shell dumpsys gfxinfo $pkg reset > /dev/null
+    "$@"
+    local g; g=$(adb shell dumpsys gfxinfo $pkg | tr -d '\r')
+    local f j p50 p90 p99 mx
+    f=$(echo "$g" | awk -F': ' '/^Total frames rendered/{print $2; exit}')
+    j=$(echo "$g" | awk -F': ' '/^Janky frames:/{print $2; exit}' | awk '{print $1}')
+    p50=$(echo "$g" | awk '/^50th percentile/{print $3; exit}' | tr -d 'ms')
+    p90=$(echo "$g" | awk '/^90th percentile/{print $3; exit}' | tr -d 'ms')
+    p99=$(echo "$g" | awk '/^99th percentile/{print $3; exit}' | tr -d 'ms')
+    echo "| $label | $name | ${f:-?} | ${j:-?} | ${p50:-?} | ${p90:-?} | ${p99:-?} |" >> phases.md
+  }
+  homeSwipes() { for i in 1 2; do swipe $((W * 8 / 10)) $((H / 2)) $((W * 2 / 10)) $((H / 2)); swipe $((W * 2 / 10)) $((H / 2)) $((W * 8 / 10)) $((H / 2)); done; }
+  openPages() { swipe $cx $((H * 85 / 100)) $cx $((H * 25 / 100)) 300; sleep 1.5; }
+  scrollPages() { for i in 1 2 3 4; do swipe $cx $((H * 75 / 100)) $cx $((H * 30 / 100)) 200; done; for i in 1 2 3 4; do swipe $cx $((H * 30 / 100)) $cx $((H * 75 / 100)) 200; done; }
+  closePages() { adb shell input keyevent KEYCODE_BACK; sleep 1.5; }
+  arrange() { adb shell input swipe $cx $((H * 45 / 100)) $cx $((H * 45 / 100)) 900; sleep 1.5; adb shell input keyevent KEYCODE_BACK; sleep 1.5; }
+  phase "swipe home pages" homeSwipes
+  phase "open app pages (first)" openPages
+  phase "scroll app pages" scrollPages
+  phase "close app pages" closePages
+  phase "open app pages (again)" openPages
+  phase "close again" closePages
+  phase "hold to arrange, back" arrange
   adb shell dumpsys gfxinfo $pkg reset > /dev/null
-  for i in 1 2; do swipe $((W * 8 / 10)) $((H / 2)) $((W * 2 / 10)) $((H / 2)); swipe $((W * 2 / 10)) $((H / 2)) $((W * 8 / 10)) $((H / 2)); done
-  swipe $cx $((H * 85 / 100)) $cx $((H * 25 / 100)) 300; sleep 1
-  for i in 1 2 3 4; do swipe $cx $((H * 75 / 100)) $cx $((H * 30 / 100)) 200; done
-  for i in 1 2 3 4; do swipe $cx $((H * 30 / 100)) $cx $((H * 75 / 100)) 200; done
-  adb shell input keyevent KEYCODE_BACK; sleep 1.5
+  homeSwipes; openPages; scrollPages; closePages
   g=$(adb shell dumpsys gfxinfo $pkg | tr -d '\r')
   frames=$(echo "$g" | awk -F': ' '/^Total frames rendered/{print $2; exit}')
   janky=$(echo "$g" | awk -F': ' '/^Janky frames:/{print $2; exit}')
@@ -61,4 +89,5 @@ for spec in "$@"; do
   echo "| $label | $(echo $starts | median) ($starts ) | $(echo $cpus | median) | ${frames:-?} | ${janky:-?} | ${p50:-?} | ${p90:-?} | ${p99:-?} | ${pss:-?} |" >> "$out"
 done
 adb uninstall $pkg > /dev/null 2>&1
+cat phases.md >> "$out"
 cat "$out"
