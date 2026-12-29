@@ -16,7 +16,3 @@
     public static int v(...);
     public static int d(...);
 }
-
-# One flat package and widened access let R8 inline and merge more across classes: a smaller dex that loads faster.
--repackageclasses
--allowaccessmodification
