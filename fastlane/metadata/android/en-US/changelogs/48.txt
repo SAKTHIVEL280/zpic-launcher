@@ -1,0 +1,5 @@
+2.5.1
+- Faster back to home: icons are kept between restarts, so after Android closes Zpic in the background, home and the app pages come back whole at once instead of redrawing every icon.
+- Smoother while apps update: a run of store updates refreshes the app list once, not once per app.
+- Icons appear sooner after a cold start.
+- Arranging home shows your wallpaper zoomed out with the page, and uses no memory for it until you arrange.
