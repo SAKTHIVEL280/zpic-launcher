@@ -1410,8 +1410,11 @@ fun HomePages(
     val fallback = if (luma == null) wallpaper.protection() * (1f - s.wallpaperDim * 2f).coerceAtLeast(0f) else 0f
     // The home wallpaper's picture, when Zpic knows it: arranging draws it in the zoomed-out card, so the card shows the
     // wallpaper shrunk with the page, exactly as it will be once arranging ends, rather than the wrong part of it.
-    val wallCopy by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, wallpaper.id) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    // Read the first time arranging opens, not at start: most visits to home never arrange, and it's a screenful of pixels.
+    var wantCopy by remember { mutableStateOf(false) }
+    LaunchedEffect(editor.editing) { if (editor.editing) wantCopy = true }
+    val wallCopy by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, wallpaper.id, wantCopy) {
+        value = if (!wantCopy) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             com.zpic.launcher.system.WallpaperCopy.load(context, wallpaper.id)?.asImageBitmap()?.also { it.prepareToDraw() }
         }
     }

@@ -89,12 +89,12 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         launcher.registerCallback(object : LauncherApps.Callback() {
             override fun onPackageRemoved(p: String?, u: UserHandle?) {
                 if (p != null && u != null) onUninstalled?.invoke(p, users.getSerialNumberForUser(u))
-                refresh()
+                refresh(soon = true)
             }
-            override fun onPackageAdded(p: String?, u: UserHandle?) { p?.let { onUpdated?.invoke(it) }; refresh() }
-            override fun onPackageChanged(p: String?, u: UserHandle?) { p?.let { onUpdated?.invoke(it) }; refresh() }
-            override fun onPackagesAvailable(p: Array<out String>?, u: UserHandle?, r: Boolean) = refresh()
-            override fun onPackagesUnavailable(p: Array<out String>?, u: UserHandle?, r: Boolean) = refresh()
+            override fun onPackageAdded(p: String?, u: UserHandle?) { p?.let { onUpdated?.invoke(it) }; refresh(soon = true) }
+            override fun onPackageChanged(p: String?, u: UserHandle?) { p?.let { onUpdated?.invoke(it) }; refresh(soon = true) }
+            override fun onPackagesAvailable(p: Array<out String>?, u: UserHandle?, r: Boolean) = refresh(soon = true)
+            override fun onPackagesUnavailable(p: Array<out String>?, u: UserHandle?, r: Boolean) = refresh(soon = true)
         }, Handler(Looper.getMainLooper()))
         // A work profile added, removed, paused or resumed changes the list without any package callback.
         val profiles = android.content.IntentFilter().apply {
@@ -103,7 +103,7 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
             addAction(Intent.ACTION_MANAGED_PROFILE_UNLOCKED)
         }
         androidx.core.content.ContextCompat.registerReceiver(context, object : android.content.BroadcastReceiver() {
-            override fun onReceive(c: Context?, i: Intent?) = refresh()
+            override fun onReceive(c: Context?, i: Intent?) = refresh(soon = true)
         }, profiles, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         refresh()
     }
@@ -148,9 +148,15 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         if (loadedFor != context.resources.configuration.locales[0]) refresh()
     }
 
-    fun refresh() {
+    /**
+     * [soon]: from a system callback. Those come in bursts (the store updating twenty apps, a profile coming back
+     * with all its apps), and each used to read the whole list again and redraw home; a short wait first lets the
+     * burst end, and only the last one reads.
+     */
+    fun refresh(soon: Boolean = false) {
         job?.cancel()
         job = scope.launch(serial) {
+            if (soon) kotlinx.coroutines.delay(300)
             val collator = Collator.getInstance()
             val capabilities = readCapabilities()
             ensureActive()

@@ -134,6 +134,9 @@ class MainActivity : ComponentActivity() {
     private val closePages = MutableStateFlow(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The app list starts reading in the background now, alongside the window and the first composition, instead
+        // of only once home's composition first asks for it: icons are ready sooner after a cold start.
+        app.apps
         // Once per start, a while after: widget bindings no item holds any more are given back. A widget removed and the
         // app then killed inside its undo window kept its binding allocated for good, its provider still updating it.
         if (!widgetsSwept && android.os.Build.VERSION.SDK_INT >= 26) {

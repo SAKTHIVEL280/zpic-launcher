@@ -49,6 +49,25 @@ class IconEngine(private val context: Context) {
     // Concurrent, and read without a lock: a big pack's list takes a while to read, and every other icon used to wait.
     private val packs = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
 
+    /** Finished icons kept across restarts (see IconDisk), in the cache folder, so Android can reclaim it if short. */
+    private val disk = IconDisk(java.io.File(context.cacheDir, "icons"))
+    /**
+     * What a kept icon also depends on beyond its memory key: this build of Zpic (its drawing may change), night mode
+     * (an app may give its icon a dark variant) and each icon pack's own install, so an updated pack is read again.
+     */
+    private val diskSalt by lazy {
+        val build = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrDefault(0L)
+        "v1|$build"
+    }
+    private val packStamps = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private fun packStamp(pack: String?): String = if (pack == null) "" else packStamps.getOrPut(pack) {
+        runCatching { context.packageManager.getApplicationInfo(pack, 0).sourceDir.orEmpty() }.getOrDefault("")
+    }
+    private fun diskKey(id: String, pack: String?): String {
+        val night = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        return "$diskSalt|$night|${packStamp(pack)}|$id"
+    }
+
     fun clear() = cache.evictAll()
 
     /** Gives memory back when Android asks: half the icons kept while Zpic waits in the background, all when it's short. */
@@ -96,9 +115,16 @@ class IconEngine(private val context: Context) {
     ): ImageBitmap =
         withContext(Dispatchers.Default) {
             val id = keyOf(app, label, style, pack, px, c, override, tintPictures, if (override == IconOverride.Custom) customFile(app.key).lastModified() else 0L, design)
-            // One app's broken icon (a drawable that throws as it draws) shows as its monogram, never takes home down.
-            cache.get(id) ?: (runCatching { render(app, label, style, pack, px, c, override, tintPictures, design) }.getOrNull() ?: monogram(label, px, c, c.tonalBg, c.tonalFg))
-                .asImageBitmap().also { cache.put(id, it) }
+            cache.get(id) ?: run {
+                // Kept from an earlier run: read back rather than drawn again.
+                val name = disk.name(diskKey(id, pack))
+                disk.read(name)?.takeIf { it.width == px }?.let { return@run it.asImageBitmap().also { b -> cache.put(id, b) } }
+                // One app's broken icon (a drawable that throws as it draws) shows as its monogram, never takes home
+                // down; only a properly drawn icon is kept, so a passing failure (an app mid-update) isn't remembered.
+                val drawn = runCatching { render(app, label, style, pack, px, c, override, tintPictures, design) }.getOrNull()
+                if (drawn != null) disk.write(name, drawn)
+                (drawn ?: monogram(label, px, c, c.tonalBg, c.tonalFg)).asImageBitmap().also { cache.put(id, it) }
+            }
         }
 
     /**
@@ -448,6 +474,7 @@ class IconEngine(private val context: Context) {
     fun packChanged(pkg: String) {
         val read = packs.remove(pkg) != null
         val seen = covered.keys.removeIf { it.startsWith("$pkg|") }
+        packStamps.remove(pkg)
         if (read || seen) { cache.evictAll(); customVersion.value++ }
     }
 

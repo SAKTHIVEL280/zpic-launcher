@@ -13,14 +13,23 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+      # The release build too (shrunk by R8, debug-signed here), so a shrinking problem shows on every push, not first
+      # at release time.
       - name: Build and unit test
         run: |
           set -o pipefail
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug --continue 2>&1 | tee build.log
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease --continue 2>&1 | tee build.log
       # Compile errors and failed tests as annotations on the run, readable without opening the log.
       - name: Report what failed
         if: failure()
         run: .github/report-failures.sh build.log
+      # The download size, on every run's summary, so a change that makes Zpic bigger is seen when it's made.
+      - name: Release APK size
+        if: success()
+        run: |
+          for f in app/build/outputs/apk/release/*.apk; do
+            echo "Release APK: $(basename "$f") $(( $(stat -c%s "$f") / 1024 )) KiB" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: zpic-debug
